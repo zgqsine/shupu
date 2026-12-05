@@ -1,4 +1,4 @@
-import { introduction, manualText } from './manual-content.js';
+import { introduction, manualText, versionHistory } from './manual-content.js';
 import { symbolGroups } from './workbench.js';
 import { keyName } from './shortcuts.js';
 
@@ -8,8 +8,8 @@ const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getEle
 type Outline = { level: number; node: HTMLElement }[];
 
 export function mountHelpPages(keys: (id: string) => string[], download: (file: Blob, name: string) => void,
-  print: (pages: HTMLElement) => void) {
-  const keyLabels = (ids: string) => ids.split(',').map(id => keys(id).map(keyName).join(' / ') || '未绑定');
+  print: (pages: HTMLElement, output: 'manual' | 'history') => void) {
+  const keyLabels = (ids: string) => ids.split(',').map(id => keys(id).map(key => keyName(key, id)).join(' / ') || '未绑定');
   const quote = String.fromCharCode(96);
   function fullText() {
     const groups = symbolGroups.map(group => '## ' + group.title + '\n\n' + group.entries.map(entry => {
@@ -19,7 +19,10 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
     }).join('\n\n')).join('\n\n');
     return manualText.trim() + '\n\n# 附录　符号面板索引\n\n按面板分类列出符号和命令。已分配的快捷键显示在名称后。需要查看锚点、参数与输出效果时，可从正文对应章节阅读。\n\n' + groups;
   }
-  const markdown = () => '# 数谱功能手册\n\n' + fullText().replace(/^(#{1,3}) /gm, '#$1 ')
+  let readerName = '功能手册';
+  let readSource = fullText;
+  const readerTitle = () => '数谱' + readerName;
+  const markdown = () => '# ' + readerTitle() + '\n\n' + readSource().replace(/^(#{1,3}) /gm, '#$1 ')
     .replace(token, (_, ids: string) => keyLabels(ids).map(label => label.includes(quote)
       ? quote.repeat(2) + ' ' + label + ' ' + quote.repeat(2) : quote + label + quote).join('、')) + '\n';
   function render(source: string, prefix: string) {
@@ -170,52 +173,61 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
   new ResizeObserver(refreshRail).observe(body);
   document.fonts?.ready.then(refreshRail);
 
-  get('manual-markdown').onclick = () => download(new Blob([markdown()], { type: 'text/markdown;charset=utf-8' }), '数谱功能手册.md');
+  get('manual-markdown').onclick = () => download(new Blob([markdown()], { type: 'text/markdown;charset=utf-8' }), readerTitle() + '.md');
   get('manual-pdf').onclick = () => {
-    const { article } = render(fullText(), 'print-manual');
+    const { article } = render(readSource(), 'print-manual');
     const title = document.createElement('h1');
-    title.textContent = '数谱功能手册';
+    title.textContent = readerTitle();
     article.prepend(title);
-    print(article);
+    print(article, readerName === '版本历史' ? 'history' : 'manual');
   };
+  function openReader(name: string, source: () => string) {
+    readerName = name;
+    readSource = source;
+    get('manual-title').textContent = name;
+    find.placeholder = name === '功能手册' ? '搜索手册全文' : '搜索版本历史';
+    find.setAttribute('aria-label', find.placeholder);
+    body.setAttribute('aria-label', name + '正文');
+    outline.setAttribute('aria-label', name + '大纲');
+    const doc = render(readSource(), 'manual-topic');
+    body.replaceChildren(doc.article);
+    // Outline groups entries by heading depth while the reading pane remains one continuous document.
+    const root = document.createElement('ul');
+    const lists = [root];
+    for (const { level, node } of doc.outline) {
+      while (lists.length < level) {
+        const list = document.createElement('ul');
+        lists.at(-1)?.lastElementChild?.append(list);
+        lists.push(list);
+      }
+      lists.length = level;
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#' + node.id;
+      link.textContent = node.textContent;
+      link.onclick = event => {
+        event.preventDefault();
+        body.scrollTop = offset(node) - 12;
+        node.tabIndex = -1;
+        node.focus({ preventScroll: true });
+      };
+      item.append(link);
+      lists.at(-1)!.append(item);
+    }
+    outline.replaceChildren(root);
+    matches = [];
+    find.value = '';
+    rail.replaceChildren();
+    dialog.showModal();
+    body.scrollTop = 0;
+    search();
+  }
   return {
     openIntro() {
       get('guide-content').replaceChildren(render(introduction, 'intro').article);
       get<HTMLDialogElement>('guide').showModal();
     },
-    openManual() {
-      const doc = render(fullText(), 'manual-topic');
-      body.replaceChildren(doc.article);
-      // Outline groups entries by heading depth while the reading pane remains one continuous document.
-      const root = document.createElement('ul');
-      const lists = [root];
-      for (const { level, node } of doc.outline) {
-        while (lists.length < level) {
-          const list = document.createElement('ul');
-          lists.at(-1)?.lastElementChild?.append(list);
-          lists.push(list);
-        }
-        lists.length = level;
-        const item = document.createElement('li');
-        const link = document.createElement('a');
-        link.href = '#' + node.id;
-        link.textContent = node.textContent;
-        link.onclick = event => {
-          event.preventDefault();
-          body.scrollTop = offset(node) - 12;
-          node.tabIndex = -1;
-          node.focus({ preventScroll: true });
-        };
-        item.append(link);
-        lists.at(-1)!.append(item);
-      }
-      outline.replaceChildren(root);
-      matches = [];
-      find.value = '';
-      rail.replaceChildren();
-      dialog.showModal();
-      body.scrollTop = 0;
-      search();
-    }
+    openManual() { openReader('功能手册', fullText); },
+    openVersionHistory() { openReader('版本历史', () => versionHistory); }
   };
 }

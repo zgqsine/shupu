@@ -7,7 +7,7 @@ createServer(async (request, response) => {
     return;
   }
   try {
-    const body = await readFile(new URL('数谱-简谱工作台-1.0.html', import.meta.url));
+    const body = await readFile(new URL('数谱-简谱工作台-1.1.html', import.meta.url));
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(body);
   } catch {
     response.writeHead(500).end();

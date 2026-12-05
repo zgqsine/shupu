@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindingsFile, parseBindings, shortcutKeys, shortcutMatches, specialShortcuts } from '../dist/shortcuts.js';
+import { bindingsFile, keyName, parseBindings, shortcutKeys, shortcutMatches, specialShortcuts } from '../dist/shortcuts.js';
 
 const entry = { id: 'lyrics', name: '开始编辑歌词', scopes: ['edit'], defaults: ['L'] };
 const entries = new Map([[entry.id, entry]]);
@@ -13,6 +13,20 @@ test('shortcut matching uses every word across the title and all bindings', () =
   assert.ok(!shortcutMatches(entry.name, ['Ctrl+Shift+Delete'], '歌词 alt'));
   assert.deepEqual(key('?', { code: 'Slash', shiftKey: true }), ['?']);
   assert.deepEqual(key('+', { code: 'NumpadAdd' }), ['NumAdd', '+']);
+});
+
+test('shortcut labels retain symbol actions and show the modifier for dot-and-fill', () => {
+  assert.equal(keyName('>', 'dots-fill'), 'Shift+.');
+  assert.equal(keyName('>', 'other-command'), '>');
+  assert.equal(keyName('?', 'help'), '?');
+  assert.equal(keyName('+', 'slur-key'), '+');
+  assert.equal(keyName('NumAdd', 'slur-key'), '小键盘 +');
+  assert.equal(keyName('(', 'duration-half'), '(');
+  assert.equal(keyName(')', 'duration-double'), ')');
+  assert.equal(keyName('.', 'dots-toggle'), '.');
+  assert.equal(keyName('Ctrl+Alt+:', 'custom'), 'Ctrl+Alt+:');
+  assert.deepEqual(key('>', { code: 'Period', shiftKey: true }), ['>']);
+  assert.deepEqual(parseBindings(bindingsFile({ lyrics: ['>'] }), entries).bindings.lyrics, ['>']);
 });
 
 test('bindings files preserve a deliberate empty list and report unknown commands', () => {

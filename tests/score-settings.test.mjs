@@ -5,8 +5,66 @@ import { lyricPlainText } from '../dist/lyric-input.js';
 import { exportMusicXML } from '../dist/musicxml-export.js';
 import { addSideLane, beatStarts, boundaryAt, deleteMeasures, insertBlankMeasure, keyName, measureTable, newScore, openScore, removeLanes, setBoundaryBreak, setBoundaryStyle, setKeySignature, setMeasureLength, sound, tonicAt, writeNote } from '../dist/score.js';
 
+test('an invalid key write leaves the project and the following measure unchanged', () => {
+  const score = newScore();
+  const before = JSON.stringify(score);
+  for (const key of [{ degree: 0, fifths: 0 }, { degree: 2, fifths: 0 }, { degree: 6, fifths: 8 }]) {
+    assert.throws(() => setKeySignature(score, 0, key, true), /唱名基准和调号/);
+    assert.equal(JSON.stringify(score), before);
+  }
+  setKeySignature(score, 0, { degree: 6, fifths: -2 }, true);
+  assert.deepEqual(openScore(JSON.stringify(score)).measures[0].key, { degree: 6, fifths: -2 });
+});
+
 const cursor = { lane: 'S', at: 0 };
 const pitch = { degree: 1, octave: 4, alter: 0 };
+
+test('inserting next to a pickup creates a full bar and preserves deliberate numbering', () => {
+  for (const after of [false, true]) for (const numberStep of [undefined, 0, 1]) {
+    const score = newScore(4, 4, 96);
+    score.measures[0].numberStep = numberStep;
+    score.measures[0].actualMeter = { numerator: 1, denominator: 4, groups: [1] };
+    insertBlankMeasure(score, 0, after);
+    const loaded = openScore(JSON.stringify(score));
+    const [first, second] = measureTable(loaded);
+    const pickup = after ? first : second, inserted = after ? second : first;
+    assert.deepEqual([inserted.length, inserted.pickup, inserted.actualMeter], [384, false, undefined]);
+    assert.deepEqual([pickup.length, pickup.pickup, pickup.actualMeter.numerator], [96, true, 1]);
+    assert.equal(pickup.number, after ? numberStep ?? 0 : 1 + (numberStep ?? 1));
+    assert.equal(inserted.number, after ? (numberStep ?? 0) + 1 : 1);
+  }
+});
+
+test('deleting the only pickup retains its actual meter', () => {
+  const score = newScore(4, 4, 96);
+  const actualMeter = { numerator: 1, denominator: 4, groups: [1] };
+  score.measures = [{ length: 96, pickup: true, actualMeter }];
+  deleteMeasures(score, [0]);
+  const [measure] = measureTable(openScore(JSON.stringify(score)));
+  assert.deepEqual([measure.length, measure.pickup, measure.actualMeter], [96, true, actualMeter]);
+});
+
+test('unsupported project content reports the project error, including invalid grace link data', () => {
+  const expected = /不是受支持的简谱工程/;
+  assert.throws(() => openScore('{'), expected);
+  for (const key of ['measures', 'lanes', 'notes', 'tuplets', 'tempoMarks', 'tempoLines', 'spans', 'endings', 'chordSymbols', 'importNotices']) {
+    const score = newScore();
+    score[key] = [null];
+    assert.throws(() => openScore(JSON.stringify(score)), expected, key);
+  }
+
+  const score = newScore();
+  writeNote(score, { lane: 'S', at: 0 }, [pitch], 96, 0);
+  const group = { notes: [{ id: 'a', value: 48, pitches: [pitch] }, { id: 'b', value: 48, pitches: [pitch] }],
+    links: [{ id: 'link', from: 'a', to: 'b', fromPitch: 0, toPitch: 0, kind: 'tie' }] };
+  score.notes[0].grace = { before: group };
+  assert.doesNotThrow(() => openScore(JSON.stringify(score)));
+  group.notes[0].pitches = null;
+  assert.throws(() => openScore(JSON.stringify(score)), expected);
+  group.notes[0].pitches = [pitch];
+  group.links[0] = null;
+  assert.throws(() => openScore(JSON.stringify(score)), expected);
+});
 
 test('inserting from the bar template leaves the new interval empty and rebases boundary objects', () => {
   const score = newScore();

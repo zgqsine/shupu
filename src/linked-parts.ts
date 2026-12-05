@@ -250,7 +250,7 @@ export function mergePartEdit(master: Score, partId: string, view: Score): Score
   const laneById = new Map(view.lanes.map(lane => [lane.id, lane]));
   result.lanes = result.lanes.map(lane => {
     const edited = laneById.get(lane.id);
-    return edited ? { ...lane, name: edited.name, shortName: edited.shortName } : lane;
+    return edited ? { ...lane, name: edited.name, shortName: edited.shortName, playbackSound: edited.playbackSound } : lane;
   });
   const originalNotes = new Map(result.notes.map(note => [note.id, note]));
   const partNotes = new Set(result.notes.filter(note => lanes.has(note.lane)).map(note => note.id));

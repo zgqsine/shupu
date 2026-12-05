@@ -106,6 +106,38 @@ export function distributeLyrics(text: string, words: Map<number, string>, joins
   }
 }
 
+export function distributePastedLyrics(text: string, words: Map<number, string>, joins: Set<number>,
+  caret: { at: number; offset: number }, held: boolean, next: (at: number) => number | undefined) {
+  if (held) { distributeLyrics(text, words, joins, caret, true, next); return false; }
+  let pending = false;
+  let exhausted = false;
+  const advance = (at: number) => {
+    const after = next(at);
+    exhausted = after === undefined;
+    pending = false;
+    return after;
+  };
+  for (const character of graphemes(text.replace(/[\u200b\ufeff]/gu, ''))) {
+    if (/^\s+$/u.test(character)) {
+      if (pending) {
+        const after = advance(caret.at);
+        if (after !== undefined) Object.assign(caret, { at: after, offset: 0 });
+      }
+      continue;
+    }
+    const advances = advancesSyllable(character);
+    if (advances && pending) {
+      const after = advance(caret.at);
+      if (after !== undefined) Object.assign(caret, { at: after, offset: 0 });
+    }
+    if (exhausted && (!isPunctuation(character) || !caret.offset)) return true;
+    const before = caret.at;
+    distributeLyrics(character, words, joins, caret, false, advance);
+    if (!exhausted && before === caret.at && !advances && !isPunctuation(character)) pending = true;
+  }
+  return false;
+}
+
 export function lyricPlainText(verses: { text?: string; syllabicNext?: boolean }[]) {
   let output = '';
   let joins = false;

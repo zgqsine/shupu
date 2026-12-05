@@ -40,6 +40,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shupu-single-file
-          path: 数谱-简谱工作台-1.0.html
+          path: 数谱-简谱工作台-1.1.html
           if-no-files-found: error
           retention-days: 7

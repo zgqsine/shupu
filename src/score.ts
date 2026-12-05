@@ -31,11 +31,15 @@ const MAJOR_KEYS = ['C♭', 'G♭', 'D♭', 'A♭', 'E♭', 'B♭', 'F', 'C', 'G
 const MINOR_KEYS = ['A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'A♯'];
 const DEFAULT_FIFTHS = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
 export interface KeySignature { fifths: number; degree: 1 | 6 }
+export function isKeySignature(key: KeySignature | undefined): key is KeySignature {
+  return !!key && (key.degree === 1 || key.degree === 6) && Number.isInteger(key.fifths) && key.fifths >= -7 && key.fifths <= 7;
+}
 export const keyTonic = (key: KeySignature) => (key.fifths * 7 % 12 + 12) % 12;
 export const keyName = (key: KeySignature) => `${key.degree}=${(key.degree === 1 ? MAJOR_KEYS : MINOR_KEYS)[key.fifths + 7]}`;
 const keyForTonic = (tonic: number): KeySignature => ({ fifths: DEFAULT_FIFTHS[tonic], degree: 1 });
 export const sameKey = (a: KeySignature, b: KeySignature) => a.fifths === b.fifths && a.degree === b.degree;
 export function setKeySignature(score: Score, index: number, key: KeySignature, only = false, transpose = false) {
+  if (!isKeySignature(key)) throw Error('请选择有效的唱名基准和调号。');
   const old = measureTable(score);
   const after = old[index + 1]?.key;
   if (only && after && !score.measures[index + 1].key && score.measures[index + 1].tonic === undefined)
@@ -79,10 +83,10 @@ export interface GraceGroup { notes: GraceNote[]; borrow?: number; links?: Grace
 export interface Verse { number: number; text?: string; extend?: 'start' | 'continue' | 'stop'; syllabicNext?: boolean }
 export type LyricFlow = 'auto' | 'each' | 'first';
 export type CurveHandle = 'from' | 'to' | 'height';
-export interface Placement { x?: number; y?: number; from?: number; to?: number; fromY?: number; toY?: number; height?: number; edge?: 'from' | 'to'; spaced?: boolean }
+export interface Placement { x?: number; y?: number; from?: number; to?: number; fromY?: number; toY?: number; height?: number; edge?: 'from' | 'to'; spaced?: boolean; manualX?: number; manualY?: number }
 export interface TextFace { font?: string; size?: number; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; align?: 'start' | 'middle' | 'end' }
 export interface TextFormat extends TextFace { runs?: { from: number; to: number; face: TextFace }[] }
-export interface Appearance { playback?: boolean; visible?: boolean; layout?: boolean; placement?: Placement; text?: TextFormat; independentPosition?: boolean; noteSide?: 'left' | 'right'; alignment?: RhythmAlignment; alignDynamics?: boolean; arcShape?: 'long' | 'short' }
+export interface Appearance { playback?: boolean; visible?: boolean; layout?: boolean; placement?: Placement; text?: TextFormat; independentPosition?: boolean; noteSide?: 'left' | 'right'; alignment?: RhythmAlignment; alignDynamics?: boolean; arcShape?: 'long' | 'short'; arcSide?: 'inside' | 'outside'; stackOrder?: number }
 export type BeamMode = 'auto' | 'isolated' | 'break' | 'one' | 'two' | 'three' | 'join';
 export type BarStyle = 'normal' | 'double' | 'final' | 'repeat-start' | 'repeat-end' | 'repeat-both';
 export interface Boundary {
@@ -101,11 +105,15 @@ export const ORNAMENT_KINDS = ['trill', 'upper-mordent', 'lower-mordent', 'turn'
 export const ORNAMENT_LABELS = ['颤音', '上波音', '下波音', '回音', '逆回音', '单音震音'] as const;
 export type OrnamentKind = typeof ORNAMENT_KINDS[number];
 export interface Ornament { upper?: number; lower?: number; strokes?: number; fromUpper?: boolean; delayed?: boolean; wave?: boolean }
+import { validDefinition } from './custom-symbols.js';
+import type { CustomMark } from './custom-symbols.js';
+
 export interface Note {
   id: string; lane: string; at: number; length: number; pitches: Pitch[];
   unpitched?: true;
   unpitchedContinuation?: true;
   ornaments?: Partial<Record<OrnamentKind, Ornament>>;
+  customMarks?: CustomMark[];
   value?: number; dots?: number; lyric?: string; accent?: boolean; staccato?: boolean;
   fermata?: boolean; dynamic?: string; text?: string; interNoteText?: string; beam?: 'break' | 'join'; split?: boolean;
   extensionText?: Record<number, Partial<Record<ExtensionTextField, string>>>;
@@ -116,8 +124,13 @@ export interface Note {
 export type BreathShape = 'upbow' | 'comma' | 'tick' | 'salzedo';
 export const breathShape = (mark: Note['breath']) => mark === true ? 'upbow' : mark || undefined;
 export type LaneDisplay = 'show' | 'hide' | 'rest';
-export interface Lane { id: string; name: string; octave: number; shortName?: string; displayOctave?: number; parent?: string; start?: number; end?: number; splitStart?: boolean; fullNoteVolume?: boolean;
+export interface Lane { id: string; name: string; octave: number; shortName?: string; displayOctave?: number; parent?: string; start?: number; end?: number; splitStart?: boolean; fullNoteVolume?: boolean; playbackSound?: string;
   display?: LaneDisplay; nameText?: TextFormat; shortNameText?: TextFormat; sharedNamePlacement?: Placement }
+export function notationOctaveCenter(lane: Lane, parent?: Lane, grace = false) {
+  return (grace ? lane.displayOctave ?? parent?.displayOctave : parent?.displayOctave ?? lane.displayOctave) ?? lane.octave;
+}
+export const boundedOctave = (value: number) => Math.min(8, Math.max(0, value));
+
 export interface Meter { numerator: number; denominator: number; groups: number[] }
 export const meterLength = (meter: Meter) => meter.numerator * QUARTER * 4 / meter.denominator;
 export type NumberDisplay = 'auto' | 'show' | 'hide';
@@ -577,6 +590,7 @@ export function removeLanes(score: Score, ids: Set<string>) {
   }
   score.notes = score.notes.filter(note => remaining.has(note.lane));
   score.chordSymbols = score.chordSymbols?.filter(symbol => remaining.has(symbol.lane));
+  if (score.tempoLines) score.tempoLines = score.tempoLines.filter(line => !line.lane || remaining.has(line.lane));
   if (score.tuplets) score.tuplets = score.tuplets.filter(group => remaining.has(group.lane));
   for (const measure of score.measures) if (measure.highlights) {
     for (const lane of Object.keys(measure.highlights)) if (!remaining.has(lane)) delete measure.highlights[lane];
@@ -600,6 +614,7 @@ export const noteAt = (score: Score, cursor: Cursor) => score.notes.find(
 
 export function pruneTies(score: Score) {
   const notes = new Map(score.notes.map(note => [note.id, note]));
+  const temporaryLanes = new Map(score.lanes.filter(lane => lane.parent).map(lane => [lane.id, lane]));
   score.spans = score.spans.filter(span => {
     const from = notes.get(span.from);
     const to = notes.get(span.to);
@@ -609,7 +624,14 @@ export function pruneTies(score: Score) {
         (span.kind !== 'tremolo' || tickEnd(from) === to.at && from.length === to.length &&
           from.pitches.length === 1 && to.pitches.length === 1) &&
         (span.kind !== 'slide' || !!from.pitches[span.pitch ?? 0] && !!to.pitches[span.targetPitch ?? 0]);
-    if (span.kind !== 'tie') return (span.fromAt ?? from.at) < (span.toAt ?? to.at);
+    if (span.kind === 'crescendo' || span.kind === 'diminuendo') {
+      const lane = temporaryLanes.get(from.lane);
+      if (lane) {
+        if (span.fromAt !== undefined) span.fromAt = Math.max(lane.start!, span.fromAt);
+        if (span.toAt !== undefined) span.toAt = Math.min(lane.end!, span.toAt);
+      }
+      return (span.fromAt ?? from.at) < (span.toAt ?? to.at);
+    }
     const first = from.pitches[span.pitch!];
     const last = to.pitches[span.targetPitch!];
     return first && last && tickEnd(from) === to.at
@@ -998,8 +1020,12 @@ export function insertBlankMeasure(score: Score, anchor: number, after: boolean)
   const prior = bars[index - 1] ?? { key: score.key ?? keyForTonic(score.tonic), meter: score };
   if (!score.measures[anchor].meter && sameMeter(prior.meter, template.meter)) delete bar.meter;
   if (!score.measures[anchor].key && sameKey(prior.key, template.key)) delete bar.key;
-  const step = template.sequence - (bars[anchor - 1]?.sequence ?? 0);
-  bar.numberStep = step;
+  if (template.pickup) {
+    bar.length = meterLength(template.meter);
+    delete bar.pickup;
+    delete bar.actualMeter;
+    bar.numberStep = 1;
+  } else bar.numberStep = template.sequence - (bars[anchor - 1]?.sequence ?? 0);
   const boundaries = Array.from({ length: bars.length + 1 }, (_, i) => boundaryAt(score, i));
   const splitAnchors = new Map<string, SplitAnchor>();
   for (const note of [...score.notes]) if (note.at < at && tickEnd(note) > at) {
@@ -1023,7 +1049,7 @@ export function insertBlankMeasure(score: Score, anchor: number, after: boolean)
   if (bars[index]) {
     inheritBarContext(score, index + 1, bars[index]);
     const following = score.measures[index + 1];
-    if (following.numberStep === undefined) {
+    if (following.numberStep === undefined && !(index === 0 && bars[0].pickup)) {
       const oldStep = bars[index].sequence - (bars[index - 1]?.sequence ?? 0);
       if (oldStep !== 1) following.numberStep = oldStep;
     }
@@ -1319,14 +1345,6 @@ export function swapTemporaryVoices(score: Score, cursor: Cursor, first: number,
   for (const note of score.notes) if (note.at >= from && note.at < to && destinations.has(note.lane)) note.lane = destinations.get(note.lane)!;
   for (const symbol of score.chordSymbols ?? []) if (symbol.at >= from && symbol.at < to && destinations.has(symbol.lane))
     symbol.lane = destinations.get(symbol.lane)!;
-  const notes = new Map(score.notes.map(note => [note.id, note]));
-  for (const span of score.spans) {
-    const start = notes.get(span.from), end = notes.get(span.to);
-    if (!start || !end || start.lane !== end.lane || !destinations.has(start.lane)) continue;
-    const lane = stack.find(lane => lane.id === start.lane)!;
-    if (span.fromAt !== undefined) span.fromAt = Math.max(lane.start ?? 0, span.fromAt);
-    if (span.toAt !== undefined) span.toAt = Math.min(lane.end ?? Infinity, span.toAt);
-  }
   if (score.appearance) score.appearance = Object.fromEntries(Object.entries(score.appearance).map(([key, value]) => {
     const parts = JSON.parse(key);
     const rest = typeof parts[1] === 'string' && /^rest:(.+):(\d+)$/.exec(parts[1]);
@@ -1340,10 +1358,16 @@ export function swapTemporaryVoices(score: Score, cursor: Cursor, first: number,
 }
 
 export function openScore(json: string): Score {
-  const score: Score = JSON.parse(json);
+  const invalid = () => new Error('不是受支持的简谱工程，或工程内容不完整。');
+  let score: Score;
+  try { score = JSON.parse(json); }
+  catch { throw invalid(); }
   const valid = (condition: unknown) => {
-    if (!condition) throw new Error('不是受支持的简谱工程，或工程内容不完整。');
+    if (!condition) throw invalid();
   };
+  const record = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
+  const records = (value: unknown, maximum: number) =>
+    Array.isArray(value) && value.length <= maximum && value.every(record);
   const integer = (value: number, minimum: number, maximum: number) =>
     Number.isInteger(value) && value >= minimum && value <= maximum;
   const time = (value: number, minimum: number, maximum: number) =>
@@ -1363,12 +1387,14 @@ export function openScore(json: string): Score {
     [undefined, 'left', 'right'].includes(value.noteSide) &&
     [undefined, 'full', 'half', 'none'].includes(value.alignment) &&
     [undefined, 'long', 'short'].includes(value.arcShape) &&
+    [undefined, 'inside', 'outside'].includes(value.arcSide) &&
+    (value.stackOrder === undefined || coordinate(value.stackOrder)) &&
     (value.placement === undefined || !!value.placement && typeof value.placement === 'object' && !Array.isArray(value.placement) &&
       Object.entries(value.placement).every(([key, setting]) => key === 'edge' ? setting === 'from' || setting === 'to' :
-        key === 'spaced' ? typeof setting === 'boolean' : ['x', 'y', 'from', 'to', 'fromY', 'toY', 'height'].includes(key) && coordinate(setting))) &&
+        key === 'spaced' ? typeof setting === 'boolean' : ['x', 'y', 'from', 'to', 'fromY', 'toY', 'height', 'manualX', 'manualY'].includes(key) && coordinate(setting))) &&
     textFormat(value.text);
   const flow = (value: unknown) => [undefined, 'auto', 'each', 'first'].includes(value as LyricFlow | undefined);
-  const validKey = (key?: KeySignature) => key === undefined || key && integer(key.fifths, -7, 7) && [1, 6].includes(key.degree);
+  const validKey = (key?: KeySignature) => key === undefined || isKeySignature(key);
   const validMeter = (meter?: Meter) => meter === undefined || meter && integer(meter.numerator, 1, 16) &&
     [2, 4, 8, 16].includes(meter.denominator) && Array.isArray(meter.groups) && meter.groups.every(group => integer(group, 1, 16)) &&
     meter.groups.reduce((sum, group) => sum + group, 0) === meter.numerator;
@@ -1382,7 +1408,7 @@ export function openScore(json: string): Score {
     (rule.by !== 'position' || rule.start >= 1) && integer(rule.count, 1, 600) &&
     ['position', 'number'].includes(rule.by) && ['continue', 'restart'].includes(rule.overflow);
   valid(validLineRule(score.lineRule));
-  valid(Array.isArray(score.measures) && score.measures.every(bar => bar?.lineSection === undefined || bar.lineSection &&
+  valid(records(score.measures, 600) && score.measures.every(bar => bar.lineSection === undefined || bar.lineSection &&
     text(bar.lineSection.id) && validLineRule({ ...bar.lineSection, start: 1 })));
   if (score.spacing !== undefined) valid(score.spacing && Object.entries(SPACING_LIMITS).every(([key, [min, max]]) => {
     const value = score.spacing![key as keyof Spacing];
@@ -1390,7 +1416,6 @@ export function openScore(json: string): Score {
   }));
   const flag = (value: unknown) => value === undefined || typeof value === 'boolean';
   valid(score.titleSignatures === undefined || score.titleSignatures && flag(score.titleSignatures.key) && flag(score.titleSignatures.meter));
-  const record = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
   valid(flag(score.justifyBottom));
   valid(score.paper === undefined || record(score.paper) && time(score.paper.width, 80, 1200) && time(score.paper.height, 80, 1200));
   valid(score.folio === undefined || score.folio === false || record(score.folio) && integer(score.folio.start, 1, 9999) &&
@@ -1411,7 +1436,7 @@ export function openScore(json: string): Score {
           const [min, max] = SPACING_LIMITS[key as keyof Spacing];
           return integer(value, min, max);
         }))));
-  valid(Array.isArray(score.measures) && score.measures.length > 0 && score.measures.length <= 600
+  valid(score.measures.length > 0
     && score.measures.every(measure => time(measure.length, 1e-8, 3072)
       && [undefined, 'line', 'page'].includes(measure.system)
       && (measure.number === undefined || text(measure.number))
@@ -1427,7 +1452,7 @@ export function openScore(json: string): Score {
       && validKey(measure.key) && validMeter(measure.meter) && validMeter(measure.actualMeter) && flag(measure.pickup) && flag(measure.meterHidden) && flag(measure.keyHidden)
       && (!measure.actualMeter || meterLength(measure.actualMeter) === measure.length)));
   const measures = measureTable(score);
-  if (score.endings !== undefined) valid(Array.isArray(score.endings) && score.endings.length <= 600 &&
+  if (score.endings !== undefined) valid(records(score.endings, 600) &&
     score.endings.every(ending => integer(ending.start, 0, score.measures.length - 1) &&
       integer(ending.end, ending.start, score.measures.length - 1) && Array.isArray(ending.passes) &&
       ending.passes.length > 0 && ending.passes.every(pass => integer(pass, 1, 8)) && appearance(ending.appearance) &&
@@ -1437,7 +1462,7 @@ export function openScore(json: string): Score {
       (ending.open === undefined || typeof ending.open === 'boolean')));
   const end = measures.at(-1)!.end;
   const rate = (value: number) => Number.isFinite(value) && value > 0 && value <= 1200;
-  if (score.tempoMarks !== undefined) valid(Array.isArray(score.tempoMarks) && score.tempoMarks.length <= 5000 &&
+  if (score.tempoMarks !== undefined) valid(records(score.tempoMarks, 5000) &&
     new Set(score.tempoMarks.map(mark => mark.id)).size === score.tempoMarks.length &&
     new Set(score.tempoMarks.map(mark => `${mark.at}:${mark.kind === 'swing' || mark.kind === 'straight'}`)).size === score.tempoMarks.length && score.tempoMarks.every(mark =>
       text(mark.id) && time(mark.at, 0, end) && mark.at < end && appearance(mark.appearance) && (mark.label === undefined || text(mark.label)) &&
@@ -1448,7 +1473,7 @@ export function openScore(json: string): Score {
           TEMPO_UNITS.includes(mark.rightUnit as typeof TEMPO_UNITS[number]) && integer(mark.dots, 0, 2) && integer(mark.rightDots, 0, 2) ||
         mark.kind === 'metronome' && TEMPO_UNITS.includes(mark.unit as typeof TEMPO_UNITS[number]) &&
         integer(mark.dots, 0, 2) && rate(mark.bpm) && (mark.writtenRate === undefined || text(mark.writtenRate)))));
-  if (score.tempoLines !== undefined) valid(Array.isArray(score.tempoLines) && score.tempoLines.length <= 5000 &&
+  if (score.tempoLines !== undefined) valid(records(score.tempoLines, 5000) &&
     new Set(score.tempoLines.map(line => line.id)).size === score.tempoLines.length && score.tempoLines.every(line =>
       text(line.id) && time(line.from, 0, end) && time(line.to, line.from, end) && line.to > line.from && TEMPO_LINE_KINDS.includes(line.kind) &&
       (line.label === undefined || text(line.label)) && (line.target === undefined || rate(line.target)) &&
@@ -1466,14 +1491,15 @@ export function openScore(json: string): Score {
       (boundary.repeats === undefined || integer(boundary.repeats, 0, 7)) &&
       [undefined, 'line', 'page'].includes(boundary.break) && flag(boundary.fermata) && appearance(boundary.appearance) &&
       appearance(boundary.breakAppearance) && appearance(boundary.fermataAppearance)));
-  valid(Array.isArray(score.lanes) && score.lanes.length > 0 && score.lanes.length <= 100
+  valid(records(score.lanes, 100) && score.lanes.length > 0
     && score.lanes.every(lane => text(lane.id) && text(lane.name) && integer(lane.octave, 1, 7) && flag(lane.splitStart) && flag(lane.fullNoteVolume) &&
+      (lane.playbackSound === undefined || text(lane.playbackSound)) &&
       (lane.shortName === undefined || text(lane.shortName)) && (lane.displayOctave === undefined || integer(lane.displayOctave, 1, 7))
       && [undefined, 'show', 'hide', 'rest'].includes(lane.display) && textFormat(lane.nameText) && textFormat(lane.shortNameText) &&
       (lane.sharedNamePlacement === undefined || appearance({ placement: lane.sharedNamePlacement }))));
   const lanes = new Map(score.lanes.map(lane => [lane.id, lane]));
   valid(lanes.size === score.lanes.length && score.lanes.some(lane => lane.parent === undefined));
-  if (score.chordSymbols !== undefined) valid(Array.isArray(score.chordSymbols) && score.chordSymbols.length <= 5000 &&
+  if (score.chordSymbols !== undefined) valid(records(score.chordSymbols, 5000) &&
     new Set(score.chordSymbols.map(symbol => symbol.id)).size === score.chordSymbols.length &&
     score.chordSymbols.every(symbol => text(symbol.id) && text(symbol.text) &&
       (symbol.actual === undefined || text(symbol.actual) && parseChord(symbol.actual)) &&
@@ -1514,7 +1540,7 @@ export function openScore(json: string): Score {
       (bar.layout.brackets === undefined || record(bar.layout.brackets) && Object.entries(bar.layout.brackets).every(([id, bracket]) =>
         bracket === null ? text(id) : validBracket(bracket) && bracket.id === id)))));
   valid(score.measures.every(measure => Object.keys(measure.highlights ?? {}).every(lane => lanes.has(lane))));
-  if (score.importNotices !== undefined) valid(Array.isArray(score.importNotices) && score.importNotices.length <= 5000 &&
+  if (score.importNotices !== undefined) valid(records(score.importNotices, 5000) &&
     score.importNotices.every(notice => text(notice.text) &&
       (notice.measure === undefined || integer(notice.measure, 0, score.measures.length - 1)) &&
       (notice.offset === undefined || notice.measure !== undefined && time(notice.offset, 0, end)) &&
@@ -1523,11 +1549,11 @@ export function openScore(json: string): Score {
     valid(lanes.has(lane.parent) && !lanes.get(lane.parent)!.parent
       && time(lane.start!, 0, end) && time(lane.end!, lane.start!, end) && lane.start! < lane.end!);
   }
-  valid(Array.isArray(score.notes) && score.notes.length <= 30000);
+  valid(records(score.notes, 30000));
   const notes = new Map<string, Note>();
   const laneEnds = new Map<string, number>();
   if (score.tuplets !== undefined) {
-    valid(Array.isArray(score.tuplets) && score.tuplets.length <= 30000);
+    valid(records(score.tuplets, 30000));
     const groups = new Map(score.tuplets.map(group => [group.id, group]));
     const stacks = new Map<string, Tuplet[]>();
     const bars = measureTable(score);
@@ -1557,37 +1583,40 @@ export function openScore(json: string): Score {
       && Array.isArray(note.pitches) && note.pitches.length <= 8
       && (note.unpitched === undefined || note.unpitched === true)
       && (note.unpitchedContinuation === undefined || note.unpitchedContinuation === true && note.unpitched === true)
+      && (note.customMarks === undefined || records(note.customMarks, 30) &&
+        new Set(note.customMarks.map(mark => mark.id)).size === note.customMarks.length &&
+        note.customMarks.every(mark => text(mark.id) && validDefinition(mark)))
       && (note.ornaments === undefined || record(note.ornaments) && Object.entries(note.ornaments).every(([kind, item]) =>
         ORNAMENT_KINDS.includes(kind as OrnamentKind) && record(item) &&
         (item.upper === undefined || integer(item.upper, -2, 2)) && (item.lower === undefined || integer(item.lower, -2, 2)) &&
         (item.strokes === undefined || integer(item.strokes, 1, 3)) && [item.fromUpper, item.delayed, item.wave].every(flag)))
-      && note.pitches.every(pitch => integer(pitch.degree, 1, 7) && integer(pitch.octave, 0, 8)
+      && note.pitches.every(pitch => record(pitch) && integer(pitch.degree, 1, 7) && integer(pitch.octave, 0, 8)
         && integer(pitch.alter, -2, 2) && flag(pitch.natural) && flag(pitch.courtesy) && [undefined, 'show', 'hide'].includes(pitch.signStyle))
       && (note.value === undefined || [...VALUES, 6, 3].some(value => value === note.value))
       && (note.dots === undefined || integer(note.dots, 0, 2))
       && (note.grace === undefined || record(note.grace) && (note.pitches.length > 0 || note.unpitched) && Object.entries(note.grace).every(([side, group]) =>
-        GRACE_SIDES.some(item => item === side) && record(group) && Array.isArray(group.notes) && group.notes.length > 0 && group.notes.length <= 64 &&
+        GRACE_SIDES.some(item => item === side) && record(group) && records(group.notes, 64) && group.notes.length > 0 &&
         new Set(group.notes.map(item => item.id)).size === group.notes.length &&
         (group.borrow === undefined || time(group.borrow, 0, 100)) &&
         (group.layout === undefined || record(group.layout) &&
           (group.layout.y === undefined || time(group.layout.y, -160, 160)) &&
           (group.layout.x === undefined || record(group.layout.x) && Object.values(group.layout.x).every(value => time(value, -160, 160)))) &&
-        (group.links === undefined || Array.isArray(group.links) && group.links.length <= 512 && group.links.every(link => {
-          const from = group.notes.findIndex(event => event.id === link.from), to = group.notes.findIndex(event => event.id === link.to);
-          return text(link.id) && from >= 0 && to > from && integer(link.fromPitch, 0, group.notes[from].pitches.length - 1) &&
-            integer(link.toPitch, 0, group.notes[to].pitches.length - 1) && (link.kind === 'slur' || link.kind === 'tie' && to === from + 1);
-        })) &&
         group.notes.every(item => text(item.id) && VALUES.some(value => value === item.value) &&
           (item.beam === undefined || BEAM_MODES.includes(item.beam)) &&
           [item.staccato, item.accent, item.tenuto, item.fermata].every(flag) &&
           [undefined, 'upbow', 'comma', 'tick', 'salzedo'].includes(item.breath) &&
           (item.dots === undefined || integer(item.dots, 0, 2)) && Array.isArray(item.pitches) && item.pitches.length > 0 && item.pitches.length <= 8 &&
-          item.pitches.every(pitch => integer(pitch.degree, 1, 7) && integer(pitch.octave, 0, 8) &&
-            integer(pitch.alter, -2, 2) && flag(pitch.natural) && flag(pitch.courtesy) && [undefined, 'show', 'hide'].includes(pitch.signStyle)))))
+          item.pitches.every(pitch => record(pitch) && integer(pitch.degree, 1, 7) && integer(pitch.octave, 0, 8) &&
+            integer(pitch.alter, -2, 2) && flag(pitch.natural) && flag(pitch.courtesy) && [undefined, 'show', 'hide'].includes(pitch.signStyle))) &&
+        (group.links === undefined || records(group.links, 512) && group.links.every(link => {
+          const from = group.notes.findIndex(event => event.id === link.from), to = group.notes.findIndex(event => event.id === link.to);
+          return text(link.id) && from >= 0 && to > from && integer(link.fromPitch, 0, group.notes[from].pitches.length - 1) &&
+            integer(link.toPitch, 0, group.notes[to].pitches.length - 1) && (link.kind === 'slur' || link.kind === 'tie' && to === from + 1);
+        }))))
       && [note.lyric, note.dynamic, note.text, note.interNoteText, note.rehearsal].every(value => value === undefined || text(value))
       && (note.extensionText === undefined || record(note.extensionText) && Object.entries(note.extensionText).every(([offset, row]) =>
         time(Number(offset), 0, note.length) && Number(offset) > 0 && Number(offset) < note.length && record(row) && Object.entries(row).every(([key, value]) => isExtensionText(key) && text(value))))
-      && (note.verses === undefined || Array.isArray(note.verses) && note.verses.length <= 20 &&
+      && (note.verses === undefined || records(note.verses, 20) &&
         new Set(note.verses.map(verse => verse.number)).size === note.verses.length &&
         note.verses.every(verse => integer(verse.number, 1, 20) && (verse.text === undefined || text(verse.text)) &&
           [undefined, 'start', 'continue', 'stop'].includes(verse.extend) && flag(verse.syllabicNext)))
@@ -1602,7 +1631,7 @@ export function openScore(json: string): Score {
     notes.set(note.id, note);
     laneEnds.set(note.lane, tickEnd(note));
   }
-  valid(Array.isArray(score.spans) && score.spans.length <= 30000);
+  valid(records(score.spans, 30000));
   for (const span of score.spans) {
     const from = notes.get(span.from);
     const to = notes.get(span.to);

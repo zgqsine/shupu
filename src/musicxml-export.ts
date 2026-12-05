@@ -65,7 +65,7 @@ export function exportMusicXML(score: Score) {
   const importedLaneId = new Map(parts.flatMap((main, index) => [[main.id, `xml-${index}`] as const, ...score.lanes.filter(lane => lane.parent === main.id)
     .map((lane, voice) => [lane.id, `xml-${index}:1/${voice + 2}`] as const)]));
   const tempoAt = scoreTempoMap(score);
-  const tempoDirections: { at: number; phase: number; content: string; sound?: number; swing?: string; lane?: string }[] = [];
+  const tempoDirections: { at: number; phase: number; content: string; sound?: number; swing?: string; lane?: string; id?: string }[] = [];
   const tempoMarks = score.tempoMarks ?? [];
   const tempoLines = score.tempoLines ?? [];
   const markedTimes = new Set(tempoMarks.filter(mark => mark.appearance?.playback !== false && !isSwing(mark)).map(mark => mark.at));
@@ -88,13 +88,13 @@ export function exportMusicXML(score: Score) {
         tag('words', tempoLabel(mark));
     tempoDirections.push({ at: mark.at, phase: 1, sound: mark.appearance?.playback === false ? undefined : tempoAt(mark.at), content });
   }
-  for (const line of tempoLines) {
+  for (const [index, line] of tempoLines.entries()) {
     const enabled = line.playback !== false;
     const to = enabled ? tempoLineEnd(score, line) : line.to;
     const printedEnd = line.lane ? line.to : to;
     const show = line.appearance?.visible !== false;
     const dashes = show && line.dashVisible !== false;
-    if (show) tempoDirections.push({ at: line.from, lane: line.lane, phase: 2, content: tag('words', line.label || line.kind) +
+    if (show) tempoDirections.push({ at: line.from, lane: line.lane, phase: 2, id: `shupu-tempo-line-${index + 1}`, content: tag('words', line.label || line.kind) +
       (dashes ? '</direction-type><direction-type><dashes type="start" number="1"/>' : '') });
     if (dashes) tempoDirections.push({ at: printedEnd, lane: line.lane, phase: 0, content: '<dashes type="stop" number="1"/>' });
     if (enabled && !markedTimes.has(to)) tempoDirections.push({ at: to, phase: 0, content: '', sound: tempoAt(to, false) });
@@ -278,8 +278,8 @@ export function exportMusicXML(score: Score) {
           const offset = xmlTicks(item.at - measure.start);
           const soundAttr = item.sound === undefined ? '' : ` tempo="${xmlTempo(item.sound)}"`;
           if (!item.content && (item.sound !== undefined || item.swing)) body += `<sound${soundAttr}>${item.swing ?? ''}${offset ? tag('offset', offset) : ''}</sound>`;
-          else if (item.content) body += `<direction placement="above"><direction-type>${item.content.replace('</words><metronome>', '</words></direction-type><direction-type><metronome>')}</direction-type>${
-            offset ? `<offset sound="yes">${offset}</offset>` : ''}${item.swing ? `<sound>${item.swing}</sound>` : soundAttr ? `<sound${soundAttr}/>` : ''}</direction>`;
+          else if (item.content) body += `<direction placement="above"${item.id ? ` id="${item.id}"` : ''}><direction-type>${item.content.replace('</words><metronome>', '</words></direction-type><direction-type><metronome>')}</direction-type>${
+            offset ? `<offset sound="yes">${offset}</offset>` : ''}${item.lane ? tag('voice', voice) : ''}${item.swing ? `<sound>${item.swing}</sound>` : soundAttr ? `<sound${soundAttr}/>` : ''}</direction>`;
         }
         const directions: { at: number; xml: string; id?: string }[] = (wedges.get(lane.id) ?? []).filter(item =>
           (item.at >= measure.start && item.at < measure.end) || item.at === measure.end && index === measures.length - 1)
@@ -291,6 +291,7 @@ export function exportMusicXML(score: Score) {
             directions.push({ at: token.at, xml: `<dynamics>${content}</dynamics>` });
           }
           if (token.note.text) directions.push({ at: token.at, xml: tag('words', token.note.text) });
+          for (const mark of token.note.customMarks ?? []) directions.push({ at: token.at, xml: tag('words', mark.text || mark.name) });
           if (token.note.interNoteText) directions.push({ at: token.at, xml: tag('words', token.note.interNoteText) });
           if (token.note.rehearsal) directions.push({ at: token.at, xml: tag('rehearsal', token.note.rehearsal) });
         }
@@ -487,8 +488,9 @@ export function exportMusicXML(score: Score) {
       titleSignatures: !index ? score.titleSignatures : undefined }]] : []));
   const metadata = [Object.keys(actual).length ? `<miscellaneous-field name="shupu-bar-settings">${esc(JSON.stringify(actual))}</miscellaneous-field>` : '',
     Object.keys(chordLabels).length ? `<miscellaneous-field name="shupu-chord-labels">${esc(JSON.stringify(chordLabels))}</miscellaneous-field>` : '',
-    tempoMarks.length || tempoLines.length ? `<miscellaneous-field name="shupu-tempo">${esc(JSON.stringify({ base: score.tempo, marks: tempoMarks, lines: tempoLines.map(line => ({ ...line, lane: line.lane && importedLaneId.get(line.lane) })) }))}</miscellaneous-field>` : ''].join('');
+    tempoMarks.length || tempoLines.length ? `<miscellaneous-field name="shupu-tempo">${esc(JSON.stringify({ base: score.tempo, marks: tempoMarks, lineWordIds: 1, lines: tempoLines.map(line => ({ ...line, lane: line.lane && importedLaneId.get(line.lane) })) }))}</miscellaneous-field>` : ''].join('');
   const details = metadata ? `<miscellaneous>${metadata}</miscellaneous>` : '';
+  if (score.notes.some(note => note.customMarks?.length)) warnings.add('民乐与自定义图形符号在 MusicXML 中以文字表示。');
   if (tempoLines.length) warnings.add('渐快渐慢的播放速度按若干时间点写入 MusicXML。数谱重新导入时恢复连续渐变。');
   if (extensionDirections) warnings.add('增时线文字按实际拍位写入；其他软件可能显示在所属音符附近。保留方向记号的 ID 后，数谱可识别原来的文字类型与挂载位置。');
   return {

@@ -31,8 +31,11 @@ const groupedRows = [
   { name: '临时低八度', ids: lowerOctaveSlots },
   { name: '两位多连音（10–19）', ids: ['tuplet-prefix', ...tupletDigitSlots] }
 ];
-export const keyName = (key: string) => (({ NumDivide: '小键盘 /', NumMultiply: '小键盘 *', NumAdd: '小键盘 +' }[key] ?? key)
-  .replace(/WheelUp$/, '滚轮向上').replace(/WheelDown$/, '滚轮向下'));
+// The legacy ">" binding is the Shift-modified form of the dot command.
+export const keyCombination = (key: string, command?: string) => command === 'dots-fill' && key === '>' ? 'Shift+.' : key;
+export const keyName = (key: string, command?: string) => keyCombination(key, command)
+  .replace(/NumDivide$/, '小键盘 /').replace(/NumMultiply$/, '小键盘 *').replace(/NumAdd$/, '小键盘 +')
+  .replace(/WheelUp$/, '滚轮向上').replace(/WheelDown$/, '滚轮向下');
 const wheelPattern = /^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?Wheel(?:Up|Down)$/;
 export function wheelShortcut(event: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'deltaY' | 'deltaX'>) {
   const direction = event.deltaY || event.deltaX;
@@ -124,7 +127,7 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
   });
   const browser = !('desktopScore' in window);
   const agent = navigator.userAgent;
-  const browserKeys = new Set(browser ? ['Ctrl+N', 'Ctrl+O', 'Ctrl+Shift+D'] : []);
+  const browserKeys = new Set(browser ? ['Ctrl+N', 'Ctrl+O', 'Ctrl+Shift+D', 'Ctrl+Shift+C'] : []);
   if (browser && /Edg\//.test(agent)) browserKeys.add('Ctrl+Shift+S');
   const browserConflict = (key: string) => browserKeys.has(key) ? '可能被浏览器占用' : '';
   const conflictText = (entry: Shortcut, key: string, overrides: Bindings) => [
@@ -143,10 +146,10 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
     const matches = conflicts(entry, next, draft);
     const locked = matches.find(match => match.other.fixed);
     if (locked) {
-      feedback.textContent = `${keyName(locked.key)} 已用于「${locked.other.name}」。请先给该按键换一个绑定。`;
+      feedback.textContent = `${keyName(locked.key, locked.other.id)} 已用于「${locked.other.name}」。请先给该按键换一个绑定。`;
       return;
     }
-    if (matches.length && !confirm(`此绑定已用于 ${matches.map(({ other, key }) => `${other.name}（${key}）`).join('、')}。替换原绑定？`)) {
+    if (matches.length && !confirm(`此绑定已用于 ${matches.map(({ other, key }) => `${other.name}（${keyName(key, other.id)}）`).join('、')}。替换原绑定？`)) {
       feedback.textContent = '保留原来的按键设置。';
       return;
     }
@@ -205,7 +208,7 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
       const slots = definition.ids.flatMap(id => byId.get(id) ?? []);
       if (conflictOnly.checked && !slots.some(hasConflict)) return [];
       const values = slots.flatMap(entry => effective(entry, draft));
-      if (!slots.length || !shortcutMatches(definition.name, [...values, ...values.map(keyName)], filter.value)) return [];
+      if (!slots.length || !shortcutMatches(definition.name, [...values, ...values.map(value => keyName(value))], filter.value)) return [];
       const row = document.createElement('tr');
       const title = document.createElement('th'), scope = document.createElement('td');
       const controls = document.createElement('td'), reset = document.createElement('td');
@@ -215,7 +218,7 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
       controls.className = 'shortcut-bindings special-bindings';
       const chip = (i: number) => {
         const entry = slots[i], current = effective(entry, draft)[0];
-        const control = button(keyName(current), () => startCapture(entry, current), `更改 ${entry.name}`);
+        const control = button(keyName(current, entry.id), () => startCapture(entry, current), `更改 ${entry.name}`);
         markConflict(control, entry, current);
         return control;
       };
@@ -254,7 +257,7 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
       return [row];
     });
     get('shortcut-rows').replaceChildren(...groups, ...entries.filter(entry => !entry.fixed && (!conflictOnly.checked || hasConflict(entry)) &&
-      shortcutMatches(entry.name, effective(entry, draft).flatMap(key => [key, keyName(key)]), filter.value)).map(entry => {
+      shortcutMatches(entry.name, effective(entry, draft).flatMap(key => [key, keyName(key, entry.id)]), filter.value)).map(entry => {
       const row = document.createElement('tr');
       const name = document.createElement('th'), scope = document.createElement('td');
       const controls = document.createElement('td'), reset = document.createElement('td');
@@ -266,9 +269,9 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
       for (const key of effective(entry, draft)) {
         const tag = document.createElement('span');
         tag.className = 'shortcut-binding';
-        const current = button(keyName(key), () => startCapture(entry, key), `更改 ${entry.name} 的 ${keyName(key)}`);
+        const current = button(keyName(key, entry.id), () => startCapture(entry, key), `更改 ${entry.name} 的 ${keyName(key, entry.id)}`);
         markConflict(current, entry, key);
-        const remove = button('×', () => change(entry, effective(entry, draft).filter(value => value !== key)), `删除 ${key}`);
+        const remove = button('×', () => change(entry, effective(entry, draft).filter(value => value !== key)), `删除 ${keyName(key, entry.id)}`);
         tag.append(current, remove);
         controls.append(tag);
       }
@@ -293,8 +296,8 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
     // Prefer imported entries, then use the visible command order for imported conflicts.
     for (const [index, entry] of order.entries()) for (const key of effective(entry, next))
       for (const other of order.slice(index + 1)) if (overlaps(entry, other) && effective(other, next).includes(key)) {
-        if (other.fixed) { feedback.textContent = `无法导入。${keyName(key)} 同时用于两个组合操作位置。`; return; }
-        fixes.push(`${key} 保留给 ${entry.name}，移除 ${other.name} 的绑定`);
+        if (other.fixed) { feedback.textContent = `无法导入。${keyName(key, entry.id)} 同时用于两个组合操作位置。`; return; }
+        fixes.push(`${keyName(key, entry.id)} 保留给 ${entry.name}，移除 ${other.name} 的绑定`);
         next[other.id] = effective(other, next).filter(value => value !== key);
       }
     if (fixes.length && !confirm('处理这些快捷键冲突？\n' + fixes.join('\n'))) return;

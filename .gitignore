@@ -4,5 +4,6 @@ dist/
 .preview-profile/
 output/
 /数谱-简谱工作台-1.0.html
+/数谱-简谱工作台-1.1.html
 *.shupu
 *.jianpu.json

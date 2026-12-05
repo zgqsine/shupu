@@ -12,6 +12,252 @@ export function noteLineIcon(kind: 'tie' | 'slur') {
   return `<svg viewBox="0 0 ${slur ? 36 : 28} 28" aria-hidden="true" focusable="false">${digits}<path class="tool-stroke" d="${slur ? 'M7 9Q18 0 29 9' : 'M7 9Q14 2 21 9'}"/></svg>`;
 }
 
+type ToolbarName = 'notation' | 'playback';
+type ToolbarLayout = { order: string[]; hidden: string[] };
+
+export function mountToolbarDisplay() {
+  const storageKey = 'shupu-toolbar-layout-v1';
+  const byId = (id: string) => document.getElementById(id)!;
+  const trigger = byId('toolbar-display');
+  const panel = byId('toolbar-display-panel');
+  const list = byId('toolbar-display-list');
+  const hosts = { notation: byId('notation-toolbar-items'), playback: byId('playback-toolbar-items') };
+  const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[data-toolbar-tab]')];
+  const remove = byId('toolbar-remove-divider') as HTMLButtonElement;
+  const up = byId('toolbar-move-up') as HTMLButtonElement;
+  const down = byId('toolbar-move-down') as HTMLButtonElement;
+  const divider = (key: string) => key.startsWith('divider:');
+  const labels = { play: '播放／暂停', stop: '停止／回位' };
+  const eye = (visible: boolean) => '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    (visible ? '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>'
+      : '<path d="M3 10c2 3 5 4.5 9 4.5s7-1.5 9-4.5M7 14l-2 3m7-2.5v4m5-4.5 2 3"/>') + '</svg>';
+
+  function register(host: HTMLElement, groups: HTMLElement[][]) {
+    const controls = new Map(groups.flat().map(control => [control.id, {
+      control,
+      defaultHidden: control.hasAttribute('data-toolbar-default-hidden'),
+      label: labels[control.id as keyof typeof labels] ?? control.getAttribute('aria-label') ?? control.textContent!.trim()
+    }]));
+    const defaults = groups.flatMap((group, i) => [
+      ...(i ? [`divider:default-${i}`] : []), ...group.map(control => control.id)
+    ]);
+    const hiddenByDefault = [...controls].filter(([, item]) => item.defaultHidden).map(([key]) => key);
+    return { host, controls, defaults, hiddenByDefault };
+  }
+
+  const toolbars = {
+    notation: register(hosts.notation, [...hosts.notation.children].map(group =>
+      [...group.children].flatMap(child => child.id === 'values' ? [...child.children] : [child]) as HTMLElement[])),
+    playback: register(hosts.playback, [[...hosts.playback.children] as HTMLElement[]])
+  };
+  let saved: Partial<Record<ToolbarName, ToolbarLayout>> | undefined;
+  try { saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null'); } catch { /* Use defaults. */ }
+
+  function restore(name: ToolbarName): ToolbarLayout {
+    const { controls, defaults, hiddenByDefault } = toolbars[name];
+    const stored = saved?.[name];
+    if (!Array.isArray(stored?.order)) return { order: [...defaults], hidden: [...hiddenByDefault] };
+    const order = new Set<string>();
+    for (const key of stored.order.slice(0, 200)) {
+      if (typeof key === 'string' && (controls.has(key) || /^divider:[a-z0-9-]+$/i.test(key))) order.add(key);
+    }
+    const hidden = new Set(Array.isArray(stored.hidden) ? stored.hidden.filter(key => controls.has(key)) : []);
+    for (const key of hiddenByDefault) if (!order.has(key)) hidden.add(key);
+    const merged = [...order];
+    if (name === 'notation') {
+      const performance = performanceSymbols.map(symbol => 'toolbar-' + symbol.command);
+      const previousTail = merged.slice(merged.lastIndexOf('divider:default-6'));
+      const afterUndo = previousTail.slice(3).filter(key => key !== 'divider:default-7');
+      if (previousTail[0] === 'divider:default-6' && previousTail[1] === 'undo' && previousTail[2] === 'redo' &&
+          (!afterUndo.length || afterUndo.join('|') === performance.join('|'))) {
+        merged.splice(merged.length - previousTail.length, previousTail.length,
+          'divider:default-6', ...performance, 'divider:default-7', 'undo', 'redo');
+      }
+    }
+    for (const [index, key] of defaults.entries()) {
+      if (!controls.has(key) || merged.includes(key)) continue;
+      const next = defaults.slice(index + 1).find(candidate => merged.includes(candidate));
+      if (next === undefined) merged.push(key);
+      else merged.splice(merged.indexOf(next), 0, key);
+    }
+    return { order: merged, hidden: [...hidden] };
+  }
+
+  const layouts = { notation: restore('notation'), playback: restore('playback') };
+  let current: ToolbarName = 'notation';
+  let selected = layouts.notation.order[0];
+  let nextDivider = 1;
+
+  function apply(name: ToolbarName) {
+    const { host, controls } = toolbars[name];
+    const { order, hidden } = layouts[name];
+    let afterVisibleControl = false;
+    host.replaceChildren(...order.map((key, i) => {
+      const item = controls.get(key);
+      if (item) {
+        item.control.hidden = hidden.includes(key);
+        if (!item.control.hidden) afterVisibleControl = true;
+        return item.control;
+      }
+      const separator = document.createElement('span');
+      separator.className = 'toolbar-divider';
+      separator.setAttribute('aria-hidden', 'true');
+      separator.hidden = !afterVisibleControl || !order.slice(i + 1).some(key => controls.has(key) && !hidden.includes(key));
+      if (!separator.hidden) afterVisibleControl = false;
+      return separator;
+    }));
+  }
+
+  function updateActions() {
+    const index = layouts[current].order.indexOf(selected);
+    remove.disabled = !divider(selected);
+    up.disabled = index < 1;
+    down.disabled = index < 0 || index >= layouts[current].order.length - 1;
+  }
+
+  function select(row: HTMLLIElement, key: string) {
+    selected = key;
+    list.querySelector('.is-selected')?.classList.remove('is-selected');
+    row.classList.add('is-selected');
+    updateActions();
+  }
+
+  function draw() {
+    const { order, hidden } = layouts[current];
+    list.replaceChildren(...order.map(key => {
+      const item = toolbars[current].controls.get(key);
+      const row = document.createElement('li');
+      row.dataset.toolbarItem = key;
+      row.classList.toggle('is-selected', key === selected);
+      const choose = document.createElement('button');
+      choose.type = 'button';
+      choose.className = 'toolbar-display-item';
+      choose.onclick = () => select(row, key);
+      if (item) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'toolbar-display-eye';
+        const renderEye = () => {
+          const visible = !hidden.includes(key);
+          const action = visible ? '隐藏' : '显示';
+          toggle.title = action + item.label;
+          toggle.setAttribute('aria-label', item.label + '在工具栏中显示');
+          toggle.setAttribute('aria-pressed', String(visible));
+          toggle.innerHTML = eye(visible);
+          row.classList.toggle('is-hidden', !visible);
+        };
+        toggle.onclick = () => {
+          select(row, key);
+          const index = hidden.indexOf(key);
+          if (index < 0) hidden.push(key);
+          else hidden.splice(index, 1);
+          renderEye();
+          commit();
+        };
+        renderEye();
+        const icon = document.createElement('span');
+        icon.className = 'toolbar-display-icon';
+        icon.classList.toggle('notation-tool', item.control.classList.contains('notation-tool'));
+        icon.setAttribute('aria-hidden', 'true');
+        const glyph = item.control.querySelector('svg');
+        if (glyph) icon.append(glyph.cloneNode(true));
+        else if (key === 'hear-one' || item.control.dataset.command) icon.textContent = item.control.textContent;
+        choose.append(icon, item.label);
+        row.append(toggle, choose);
+      } else {
+        choose.textContent = '分隔线';
+        row.classList.add('is-divider');
+        row.append(choose);
+      }
+      return row;
+    }));
+    updateActions();
+  }
+
+  function commit(redraw = false) {
+    apply(current);
+    try { localStorage.setItem(storageKey, JSON.stringify(layouts)); } catch { /* Keep this session's layout. */ }
+    if (redraw) {
+      const focused = document.activeElement;
+      draw();
+      const row = [...list.children].find(row => (row as HTMLElement).dataset.toolbarItem === selected);
+      row?.scrollIntoView({ block: 'nearest' });
+      if (focused instanceof HTMLButtonElement && focused.disabled) row?.querySelector('button')?.focus();
+    }
+  }
+
+  function move(direction: number) {
+    const { order } = layouts[current];
+    const index = order.indexOf(selected);
+    const next = index + direction;
+    if (index < 0 || next < 0 || next >= order.length) return;
+    [order[index], order[next]] = [order[next], order[index]];
+    commit(true);
+  }
+
+  byId('toolbar-add-divider').onclick = () => {
+    const { order } = layouts[current];
+    if (order.length >= 100) return;
+    const index = order.indexOf(selected);
+    do { selected = `divider:custom-${nextDivider++}`; } while (order.includes(selected));
+    order.splice(index + 1, 0, selected);
+    commit(true);
+  };
+  remove.onclick = () => {
+    if (!divider(selected)) return;
+    const { order } = layouts[current];
+    const index = order.indexOf(selected);
+    order.splice(index, 1);
+    selected = order[Math.min(index, order.length - 1)];
+    commit(true);
+  };
+  up.onclick = () => move(-1);
+  down.onclick = () => move(1);
+  byId('toolbar-reset').onclick = () => {
+    const { defaults, hiddenByDefault } = toolbars[current];
+    layouts[current] = { order: [...defaults], hidden: [...hiddenByDefault] };
+    selected = layouts[current].order[0];
+    commit(true);
+  };
+  for (const tab of tabs) tab.onclick = () => {
+    current = tab.dataset.toolbarTab as ToolbarName;
+    selected = layouts[current].order[0];
+    tabs.forEach(button => button.setAttribute('aria-pressed', String(button === tab)));
+    list.scrollTop = 0;
+    draw();
+  };
+
+  function position() {
+    const anchor = trigger.getBoundingClientRect();
+    const width = Math.min(340, innerWidth - 16);
+    panel.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - width - 8))}px`;
+    panel.style.top = `${anchor.bottom + 5}px`;
+    panel.style.maxHeight = `${Math.max(0, innerHeight - anchor.bottom - 13)}px`;
+  }
+  panel.addEventListener('beforetoggle', event => {
+    if ((event as ToggleEvent).newState === 'open') {
+      position();
+      draw();
+    }
+  });
+  panel.addEventListener('keydown', event => {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      panel.hidePopover();
+      trigger.focus({ preventScroll: true });
+    }
+  });
+  trigger.addEventListener('keydown', event => {
+    if (event.key === ' ' || event.key === 'Enter') event.stopPropagation();
+  });
+  window.addEventListener('resize', () => {
+    if (panel.matches(':popover-open')) position();
+  });
+  apply('notation');
+  apply('playback');
+}
+
 export function mountResizablePanels() {
   const key = 'shupu-workspace-layout-v1';
   let settings: { sidebar?: number; windows: Record<string, WindowBounds> } = { windows: {} };
@@ -187,7 +433,7 @@ export interface Command {
   enabled?: () => boolean;
   pressed?: () => boolean;
 }
-export interface SymbolEntry { command: string; glyph: string; title: string; search?: string }
+export interface SymbolEntry { command: string; glyph: string; title: string; search?: string; preview?: string }
 const symbol = (command: string, glyph: string, title: string, search?: string): SymbolEntry =>
   ({ command, glyph, title, search });
 export const beamLabels = {
@@ -203,6 +449,16 @@ const gradualTempo = [
   symbol('tempo-line:allarg.', 'allarg.', '渐慢放宽', 'allargando 速度'),
   symbol('tempo-line:rall.', 'rall. ┄', '渐慢（rall.）', 'rallentando 速度'),
   symbol('tempo-line:rit.', 'rit. ┄', '渐慢（rit.）', 'ritardando 速度')
+];
+export const performanceSymbols = [
+  symbol('staccato', '▾', '顿音', '跳音 staccato'), symbol('accent', '＞', '重音', 'accent'),
+  symbol('tenuto', '–', '保持音', 'tenuto'), symbol('fermata', '𝄐', '延长记号', '停顿 fermata'),
+  symbol('breath', '∨', 'V 形换气', '呼吸 breath upbow'), symbol('breath-comma', 'ʼ', '逗号换气', '呼吸 breath comma')
+];
+export const dynamicSymbols = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz', 'fp'];
+const textDynamics = [
+  symbol('crescendo-text', 'cresc. ┄', '文字渐强线', '力度 渐强 crescendo'),
+  symbol('diminuendo-text', 'dim. ┄', '文字渐弱线', '力度 渐弱 diminuendo')
 ];
 const groupsByName = [
   { title: '装饰音与滑音', entries: [
@@ -225,8 +481,7 @@ const groupsByName = [
     symbol('tie', '⌣', '同音线', '延音 同音连线 tie'),
     symbol('slur', '⌒', '连音线', '圆滑线 弧线 slur'),
     symbol('crescendo', '＜', '渐强', '力度 楔形 crescendo cresc'),
-    symbol('crescendo-text', 'cresc. ┄', '文字渐强线', '力度 渐强 crescendo'),
-    symbol('diminuendo-text', 'dim. ┄', '文字渐弱线', '力度 渐弱 diminuendo'),
+    ...textDynamics,
     symbol('diminuendo', '＞', '渐弱', '力度 楔形 diminuendo dim decrescendo'),
     symbol('lyric-extension', '＿', '歌词延长线', '一字多音 延音 melisma'),
     ...gradualTempo
@@ -236,15 +491,11 @@ const groupsByName = [
     symbol('staff-bracket:brace', '{', '花括号', '谱表 连接 brace'),
     symbol('staff-bracket:square', '[', '细方括号', '谱表 连接 square')
   ] },
-  { title: '力度记号', entries: ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz']
+  { title: '力度记号', entries: dynamicSymbols
     .map(name => symbol('dynamic:' + name, name, name, '力度 强弱 dynamics')).concat(
       symbol('crescendo', '＜', '渐强', '力度 楔形 crescendo cresc'),
-      symbol('diminuendo', '＞', '渐弱', '力度 楔形 diminuendo dim decrescendo')) },
-  { title: '演奏与换气', entries: [
-    symbol('staccato', '▾', '顿音', '跳音 staccato'), symbol('accent', '＞', '重音', 'accent'),
-    symbol('tenuto', '–', '保持音', 'tenuto'), symbol('fermata', '𝄐', '延长记号', '停顿 fermata'),
-    symbol('breath', '∨', 'V 形换气', '呼吸 breath upbow'), symbol('breath-comma', 'ʼ', '逗号换气', '呼吸 breath comma')
-  ] },
+      symbol('diminuendo', '＞', '渐弱', '力度 楔形 diminuendo dim decrescendo'), ...textDynamics) },
+  { title: '演奏与换气', entries: performanceSymbols },
   { title: '文字', entries: [
     symbol('lyric-edit', '词', '谱面填词', '歌词 L lyrics'),
     symbol('expression', 'Aa', '表情文字', 'solo tutti 说明'),
@@ -352,7 +603,7 @@ export function mountWorkbench(commands: Record<string, Command>, panelChanged: 
   function sync() {
     for (const control of document.querySelectorAll<HTMLButtonElement>('button[data-command]')) {
       const command = commands[control.dataset.command!];
-      control.disabled = !command || (command.enabled ? !command.enabled() : false);
+      control.disabled = control.hasAttribute('data-context-disabled') || !command || (command.enabled ? !command.enabled() : false);
       if (command?.pressed) control.setAttribute('aria-pressed', String(command.pressed()));
     }
   }
@@ -412,6 +663,7 @@ export function mountWorkbench(commands: Record<string, Command>, panelChanged: 
         control.title = entry.title;
         const glyph = document.createElement('strong');
         glyph.textContent = entry.glyph;
+        if (entry.preview) glyph.innerHTML = entry.preview;
         if (entry.command === 'tie' || entry.command === 'slur') {
           glyph.classList.add('notation-tool', 'palette-line-tool');
           glyph.innerHTML = noteLineIcon(entry.command);
@@ -442,11 +694,12 @@ export function mountWorkbench(commands: Record<string, Command>, panelChanged: 
     query.select();
   }
 
-  function showContext(items: { command: string; label: string }[], x: number, y: number) {
+  function showContext(items: { command: string; label: string; disabled?: boolean }[], x: number, y: number) {
     context.replaceChildren(...items.map(item => {
       const control = document.createElement('button');
       control.setAttribute('role', 'menuitem');
       control.dataset.command = item.command;
+      control.toggleAttribute('data-context-disabled', !!item.disabled);
       control.textContent = item.label;
       return control;
     }));
@@ -509,5 +762,5 @@ export function mountWorkbench(commands: Record<string, Command>, panelChanged: 
   };
   setPanel('palette', false);
   drawPalette();
-  return { setPanel, search, showContext, sync, toggleSidebar: () => setSidebar(sidebar.hidden), isHidden: () => sidebar.hidden };
+  return { setPanel, search, showContext, sync, drawPalette, toggleSidebar: () => setSidebar(sidebar.hidden), isHidden: () => sidebar.hidden };
 }

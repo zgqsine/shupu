@@ -1,4 +1,4 @@
-import { alignmentOf, appearanceKey, appearanceOf, engrave, rhythmPick, titleSignature } from './engrave.js';
+import { alignmentOf, appearanceKey, appearanceOf, engrave, MARK_LAYERS, markLayerOrder, rhythmPick, titleSignature } from './engrave.js';
 import { DYNAMIC_STEPS } from './score.js';
 import type { DynamicStep } from './score.js';
 import type { LineRule } from './line-layout.js';
@@ -8,7 +8,7 @@ import { doubleSharpPath } from './accidental-outline.js';
 import type { RouteKind, RouteMark } from './roadmap.js';
 import { capturePartPresentation, editablePart, ensurePartAnchors, independentPart, mergePartEdit, partScore } from './linked-parts.js';
 import type { LinkedPart } from './linked-parts.js';
-import type { ElementSelection } from './engrave.js';
+import type { ElementSelection, EngravedPage, MarkLayer } from './engrave.js';
 import type { GraceCaret } from './engrave.js';
 import { beamMode, displayedDuration, editInAccidentalOrder, notation, pitchInMeasure, pitchOrder, rhythmAlignment } from './notation.js';
 import { ORNAMENT_KINDS, ORNAMENT_LABELS } from './score.js';
@@ -17,12 +17,13 @@ import { packPages, pageRange, rasterPage } from './sheet-output.js';
 import { DEFAULT_FOLIO, paperSize, tiedPitchEditor } from './score.js';
 import type { Ornament, OrnamentKind } from './score.js';
 import type { Token } from './notation.js';
-import { distributeLyrics, graphemes, lyricGroups, lyricPlainText, lyricStops, lyricValue } from './lyric-input.js';
-import { barLabels, beamLabels, meterPresets, mountResizablePanels, mountWorkbench, noteLineIcon, symbolGroups } from './workbench.js';
+import { distributeLyrics, distributePastedLyrics, graphemes, lyricGroups, lyricPlainText, lyricStops, lyricValue } from './lyric-input.js';
+import { barLabels, beamLabels, dynamicSymbols, meterPresets, mountResizablePanels, mountToolbarDisplay, mountWorkbench, noteLineIcon, performanceSymbols, symbolGroups } from './workbench.js';
 import type { Command } from './workbench.js';
-import { accidentalSlots, lowerOctaveSlots, mountShortcuts, shortcutKeys, specialShortcuts, tupletDigitSlots, wheelShortcut } from './shortcuts.js';
+import { accidentalSlots, keyCombination, keyName as shortcutKeyName, lowerOctaveSlots, mountShortcuts, shortcutKeys, specialShortcuts, tupletDigitSlots, wheelShortcut } from './shortcuts.js';
 import type { Shortcut, ShortcutScope } from './shortcuts.js';
 import { mountHelpPages } from './help-pages.js';
+import { mountCommandSearch, mountInspirations } from './discovery.js';
 import { exampleScore } from './sample.js';
 import { importMusicXML, readMusicFile } from './musicxml.js';
 import { exportMusicXML } from './musicxml-export.js';
@@ -30,12 +31,18 @@ import type { ImportResult } from './musicxml.js';
 import { arrangePlayback, metronome, Player, preCount, repeatIntervals, scoreTones } from './playback.js';
 import type { MixChannel } from './playback.js';
 import { defaultTempoPercent, isSwing, placeTempoLine, RHYTHM_TEMPO, scoreTempoAt, setTempoLinePlayback, tempoClock, tempoLabel, TEMPO_GLYPHS, TEMPO_PRESETS } from './tempo.js';
-import { createTuplet, ENGRAVING_LIMITS, isExtensionText, respellNote, sliceExtensionText, TEMPO_LINE_KINDS, TEMPO_UNITS, tick, tickEnd, tupletAt, tupletScale, tupletUnit } from './score.js';
+import { boundedOctave, notationOctaveCenter, createTuplet, ENGRAVING_LIMITS, isExtensionText, respellNote, sliceExtensionText, TEMPO_LINE_KINDS, TEMPO_UNITS, tick, tickEnd, tupletAt, tupletScale, tupletUnit } from './score.js';
 import type { RhythmAlignment, Tuplet } from './score.js';
 import type { GraceNote, GraceSide } from './score.js';
 import type { CurveHandle, TempoLine, TempoLineKind, TempoMark } from './score.js';
+import { addSoundFont, defaultChoir, factorySounds, importedSounds, knownSound, soundFontStore } from './instruments.js';
+import { copyRhythm, pasteRhythm, shortenIntoNext } from './rhythm-edit.js';
+import type { RhythmClipboard } from './rhythm-edit.js';
+import { readSymbolSvg, symbolDrawing, symbolWidth, traditionalSymbols, validDefinition } from './custom-symbols.js';
+import type { SymbolDefinition } from './custom-symbols.js';
+import { encodeMp3, encodeWav, exportMidi, renderAudio } from './audio-output.js';
 import { addSideLane, BAR_STYLES, BEAM_MODES, boundaryAt, DEFAULT_SPACING, editTiedPitch, endingRange, endsRepeat, isolateFragment, measureTable, moveSpanEnd, newScore, noteAt, noteVerses, openScore, pruneTies, QUARTER, resizeNote, setBoundaryBreak, setBoundaryStyle, setEndingRange, setSpanEnd, setSpanTime, sound, SPACING_LIMITS, toggleTemporaryVoiceSplit, deleteTemporaryVoiceInterval, mergeTemporaryVoices, startsRepeat, TONICS, tonicAt, uid, VALUES, writeNote } from './score.js';
-import { beatStarts, BRACKET_TYPES, breathShape, defaultGroups, deleteMeasures, dotted, editTiedPitches, ENGRAVING_STYLE, eraseInterval, faceAfterEdit, insertBlankMeasure, insertCopiedNote, keyName, laneNameValue, meterLength, pageLayout, PAPER_WIDTH, pitchAtSound, removeLanes, sameKey, scoreBrackets, SCORE_SCALE_RANGE, setKeySignature, setMeasureLength, STYLE_ROLES, swapTemporaryVoices, systemBrackets, temporaryStack, textFontStack, TEXT_STYLES } from './score.js';
+import { beatStarts, BRACKET_TYPES, breathShape, defaultGroups, deleteMeasures, dotted, editTiedPitches, ENGRAVING_STYLE, eraseInterval, faceAfterEdit, insertBlankMeasure, insertCopiedNote, isKeySignature, keyName, laneNameValue, meterLength, pageLayout, PAPER_WIDTH, pitchAtSound, removeLanes, sameKey, scoreBrackets, SCORE_SCALE_RANGE, setKeySignature, setMeasureLength, STYLE_ROLES, swapTemporaryVoices, systemBrackets, temporaryStack, textFontStack, TEXT_STYLES } from './score.js';
 import type { BracketType, BreathShape, EngravingStyle, KeySignature, Lane, LaneDisplay, Measure, MeasureHighlight, Meter, NumberDisplay, StaffBracket, StyleRole, Verse, Appearance, BarStyle, BeamMode, Boundary, Cursor, Ending, LyricFlow, Note, PageLayout, Pitch, Placement, Score, Span, Spacing, TextFace, TextFormat } from './score.js';
 
 const get = <ElementType extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as ElementType;
@@ -77,7 +84,7 @@ const preferenceFields = preferenceGroups.flatMap<PreferenceField>(([, entries])
 const defaults = Object.fromEntries(preferenceFields.map(([key, , value]) => [key, value])) as Preferences;
 const styleFields = ['spacing', 'justifyBottom', 'scalePercent', 'measureNumbers', 'textStyles', 'engravingStyle', 'paper', 'folio'] as const;
 type DefaultStyle = Pick<Score, typeof styleFields[number]>;
-type PreferenceData = Preferences & { defaultStyle?: DefaultStyle };
+type PreferenceData = Preferences & { defaultStyle?: DefaultStyle; markLayers?: MarkLayer[] };
 function preferenceValue(spec: PreferenceField, value: unknown) {
   const [, , fallback, options] = spec;
   if (typeof fallback === 'boolean') return typeof value === 'boolean' ? value : fallback;
@@ -101,6 +108,7 @@ function parsePreferences(raw: string): PreferenceData {
     const checked = openScore(JSON.stringify(base));
     values.defaultStyle = Object.fromEntries(styleFields.map(key => [key, checked[key]]));
   }
+  if (document.values.markLayers !== undefined) values.markLayers = markLayerOrder(document.values.markLayers);
   return values;
 }
 const preferenceFile = (values: PreferenceData) => JSON.stringify({ format: 'shupu-preferences', version: 1, values }, null, 2);
@@ -177,6 +185,8 @@ let temporaryOctave = 0;
 let inputSlur: { id: string; lane: string; at: number } | undefined;
 let chord = false;
 let input = false;
+let repitch = false;
+let repitchIndex = 0;
 const pendingMarks = new Map<string, string>();
 let selection: ElementSelection | null = null;
 let selectedItems: ElementSelection[] | null = null;
@@ -290,11 +300,62 @@ const player = new Player((at, bpm, arranged) => {
 });
 const mixPanel = get<HTMLDialogElement>('mix-panel');
 const primaryLanes = () => score.lanes.filter(lane => !lane.parent);
+const laneSound = (lane?: Lane, resolve = true): string => {
+  const main = lane?.parent ? score.lanes.find(item => item.id === lane.parent) : lane;
+  const requested = main?.playbackSound;
+  return requested && (!resolve || knownSound(requested)) ? requested : defaultChoir(main?.name ?? '') ? 'choir' : 'piano';
+};
+const soundError = (error: unknown) => error instanceof Error ? error.message : String(error);
+const soundFontStatus = get('soundfont-status');
+let soundFontStatusTimer = 0;
+function reportSoundFont(message: string, duration?: number) {
+  window.clearTimeout(soundFontStatusTimer);
+  soundFontStatus.textContent = message;
+  soundFontStatus.hidden = !message;
+  if (duration) soundFontStatusTimer = window.setTimeout(() => reportSoundFont(''), duration);
+}
+button('soundfont-import').onclick = () => field('soundfont-file').click();
+field('soundfont-file').onchange = async () => {
+  const file = field('soundfont-file').files?.[0];
+  field('soundfont-file').value = '';
+  if (!file) return;
+  reportSoundFont('正在载入音色库…');
+  try {
+    if (file.size > 128 * 1024 * 1024) throw Error('音色库超过 128 MB。');
+    const data = await file.arrayBuffer();
+    const presets = addSoundFont(data, file.name.replace(/\.sf2$/i, ''));
+    const loaded = `已载入 ${presets.length} 个音色。`;
+    reportSoundFont(loaded, 3500);
+    drawMixer();
+    updateMix();
+    try {
+      const database = await soundFontStore();
+      const transaction = database.transaction('banks', 'readwrite');
+      transaction.objectStore('banks').put({ data, name: file.name.replace(/\.sf2$/i, '') }, presets[0].id.split(':').slice(0, 3).join(':'));
+      transaction.oncomplete = () => database.close();
+      transaction.onabort = () => { database.close(); reportSoundFont(loaded + ' 浏览器未能保存音色库，下次可重新导入。'); };
+    } catch { reportSoundFont(loaded + ' 浏览器未能保存音色库，下次可重新导入。'); }
+  } catch (error) { reportSoundFont(soundError(error)); }
+};
+async function restoreSoundFonts() {
+  try {
+    const database = await soundFontStore();
+    const request = database.transaction('banks').objectStore('banks').getAll();
+    request.onsuccess = () => {
+      for (const { data, name } of request.result) try { addSoundFont(data, name); } catch { /* A stale or unsupported bank can be imported again. */ }
+      if (mixPanel.open) drawMixer();
+      updateMix();
+      database.close();
+    };
+    request.onerror = () => database.close();
+  } catch { /* File origins can restrict browser storage. */ }
+}
+void restoreSoundFonts();
 const activeMain = () => score.lanes.find(lane => lane.id === cursor.lane)?.parent ?? cursor.lane;
 
 function channels() {
   for (const lane of primaryLanes()) if (!mix.has(lane.id)) mix.set(lane.id, { volume: .8, muted: false, solo: false });
-  return score.lanes.map(lane => [lane.id, mix.get(lane.parent ?? lane.id)!] as const);
+  return score.lanes.map(lane => [lane.id, { ...mix.get(lane.parent ?? lane.id)!, sound: laneSound(lane) }] as const);
 }
 
 function updateMix() { button('hear-one').setAttribute('aria-pressed', String(soloFocus)); player.applyMix(playbackMix()); }
@@ -314,7 +375,31 @@ function drawMixer() {
     volume.value = String(settings.volume * 100);
     volume.setAttribute('aria-label', lane.name + ' 音量');
     volume.oninput = () => { settings.volume = Number(volume.value) / 100; updateMix(); };
-    row.append(name, volume);
+    const sound = document.createElement('select');
+    const selected = laneSound(lane, false);
+    sound.setAttribute('aria-label', lane.name + ' 音色');
+    const imported = importedSounds();
+    for (const [label, choices] of [['内置音色', factorySounds], ['导入的音色库', imported]] as const) {
+      if (!choices.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = label;
+      group.append(...choices.map(item => new Option(item.label, item.id)));
+      sound.append(group);
+    }
+    if (![...factorySounds, ...imported].some(item => item.id === selected)) {
+      const legacy = knownSound(selected);
+      sound.add(new Option(legacy ? '旧版 · ' + legacy.label : '音色库缺失 · 重新导入', selected));
+    }
+    sound.value = selected;
+    sound.onchange = () => {
+      const target = score.lanes.find(item => item.id === lane.id);
+      if (target) commit(() => { target.playbackSound = sound.value; }, '已更改声部音色。', false);
+      updateMix();
+    };
+    const audition = document.createElement('button');
+    audition.textContent = '试听';
+    audition.onclick = () => { void player.preview([60, 64, 67], true, .85, .85, sound.value); };
+    row.append(name, sound, audition, volume);
     for (const [property, label] of [['muted', '静音'], ['solo', '独听']] as const) {
       const toggle = document.createElement('button');
       toggle.textContent = label;
@@ -433,7 +518,7 @@ button('stop').onclick = () => { stopOrSeek(); focus(); };
 function playbackMix() {
   const current = channels();
   const anySolo = current.some(([, channel]) => channel.solo);
-  return new Map(current.map(([lane, channel]) => [lane, { volume: channel.volume, solo: false,
+  return new Map(current.map(([lane, channel]) => [lane, { volume: channel.volume, solo: false, sound: channel.sound,
     muted: channel.muted || anySolo && !channel.solo || !!soloLanes && !soloLanes.has(lane) }]));
 }
 const updateClick = () => player.setClick(Number(field('click-level').value) / 100, field('play-click').checked);
@@ -528,6 +613,73 @@ function scrollInput() {
 }
 
 let engravingWarnings: string[] = [];
+let scorePageMarkup: EngravedPage[] = [];
+let plainScoreView = false;
+let liveInputCaret: SVGLineElement | undefined;
+const restoredPickClasses = new Map<SVGElement, boolean>();
+
+function setPicked(element: SVGElement, picked: boolean) {
+  const original = element.classList.contains('picked');
+  if (original === picked) return;
+  if (!restoredPickClasses.has(element)) restoredPickClasses.set(element, original);
+  element.classList.toggle('picked', picked);
+}
+
+function clearFocusPaint() {
+  for (const [element, picked] of restoredPickClasses) element.classList.toggle('picked', picked);
+  restoredPickClasses.clear();
+  liveInputCaret?.remove();
+  for (const frame of get('score').querySelectorAll('.passage-frame')) frame.remove();
+  for (const mark of get('score').querySelectorAll('.inline-editing')) mark.classList.remove('inline-editing');
+}
+
+function replaceMarkup(host: Element, index: number, markup: string) {
+  const previous = host.children[index];
+  if (previous) previous.insertAdjacentHTML('afterend', markup);
+  else host.insertAdjacentHTML('beforeend', markup);
+  previous?.remove();
+}
+
+function updateScorePages(next: EngravedPage[]) {
+  const host = get('score');
+  while (host.children.length > next.length) host.lastElementChild!.remove();
+  next.forEach((page, index) => {
+    const oldPage = scorePageMarkup[index];
+    const rowHost = host.children[index]?.querySelector('.score-systems');
+    if (!rowHost || page.before !== oldPage?.before || page.after !== oldPage.after) {
+      replaceMarkup(host, index, page.before + page.systems.join('') + page.after);
+      return;
+    }
+    while (rowHost.children.length > page.systems.length) rowHost.lastElementChild!.remove();
+    page.systems.forEach((row, i) => {
+      if (row !== oldPage.systems[i]) replaceMarkup(rowHost, i, row);
+    });
+  });
+  scorePageMarkup = next;
+}
+
+function paintNoteFocus(index: number) {
+  if (unfocused) return;
+  if (!input && selectedItems) { paintSelections(); return; }
+  const root = systemAtIndex(index)?.root;
+  const row = root?.querySelector<SVGGElement>(`.voice-row[data-lane="${CSS.escape(cursor.lane)}"]`);
+  const anchor = row?.querySelector<SVGGElement>(`[data-caret-at="${cursor.at}"]`);
+  if (input) {
+    if (!anchor) return;
+    const [x, y1, y2] = anchor.dataset.caretPosition!.split(',');
+    liveInputCaret ??= document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    liveInputCaret.setAttribute('class', 'input-cursor');
+    liveInputCaret.setAttribute('x1', x);
+    liveInputCaret.setAttribute('x2', x);
+    liveInputCaret.setAttribute('y1', y1);
+    liveInputCaret.setAttribute('y2', y2);
+    row!.append(liveInputCaret);
+    return;
+  }
+  const target = selection ? row?.querySelector<SVGGElement>(
+    `[data-element="${CSS.escape(JSON.stringify(selection))}"]`) : anchor;
+  if (target) setPicked(target, true);
+}
 function applyScoreStyles(target: CSSStyleDeclaration, view: Score) {
   for (const role of STYLE_ROLES) {
     const style = view.textStyles?.[role] ?? TEXT_STYLES[role];
@@ -541,10 +693,15 @@ function applyScoreStyles(target: CSSStyleDeclaration, view: Score) {
   for (const role of ['arc', 'wedge', 'divisi'] as const)
     target.setProperty('--' + role + '-stroke', String(view.engravingStyle?.[role] ?? ENGRAVING_STYLE[role]));
 }
-function render() {
+function render(reflow = true) {
   if (!input) pendingMarks.clear();
   get('score').classList.toggle('hide-layout-marks', !preferences.layoutMarks);
-  prepared = notation(score);
+  const plain = !inline && !graceEdit && !inputSlur && !signSelection && !pickedEndpoint &&
+    (!selection || selection.kind === 'pitch' || selection.kind === 'extension') &&
+    (!selectedItems || selectedItems.every(pick => pick.kind === 'pitch' || pick.kind === 'extension'));
+  reflow ||= !plain || !plainScoreView;
+  if (reflow) prepared = notation(score);
+  clearFocusPaint();
   if (graceEdit) {
     const host = graceHost();
     if (!host) graceEdit = undefined;
@@ -552,20 +709,25 @@ function render() {
   }
   if (!range) rangeTip = null;
   cursor = snap(cursor);
-  const chordDraft = inline?.kind === 'text' && inline.element.kind === 'chord-symbol' && inline.chordAnchor ?
-    { ...inline.chordAnchor, id: inline.element.id, text: '♪' } : undefined;
-  const view = chordDraft ? { ...score, chordSymbols: [...(score.chordSymbols ?? []), chordDraft] } : score;
-  const partDisplay = activeDocument.master.linkedParts?.find(part => part.id === activePart);
-  const drawScore = () => engrave(view, cursor, range, selection, input, prepared,
-    inline?.kind === 'lyric' ? { lane: inline.lane, at: inline.caret.at, verse: inline.verse, rows: inline.rows } : undefined,
-    pickedEndpoint, graceEdit, inputSlur, partDisplay);
-  const layout = drawScore();
-  engravingWarnings = layout.warnings;
-  const sheetHost = get('score');
-  applyScoreStyles(sheetHost.style, view);
-  sheetHost.innerHTML = layout.pages;
-  paintSelections();
-  const measures = playbackMeasures = measureTable(score);
+  const drawScore = () => {
+    const chordDraft = inline?.kind === 'text' && inline.element.kind === 'chord-symbol' && inline.chordAnchor ?
+      { ...inline.chordAnchor, id: inline.element.id, text: '♪' } : undefined;
+    const view = chordDraft ? { ...score, chordSymbols: [...(score.chordSymbols ?? []), chordDraft] } : score;
+    const partDisplay = activeDocument.master.linkedParts?.find(part => part.id === activePart);
+    const layout = engrave(view, plain ? { lane: '', at: -1 } : cursor, plain ? null : range, plain ? null : selection, plain || input, prepared,
+      inline?.kind === 'lyric' ? { lane: inline.lane, at: inline.caret.at, verse: inline.verse, rows: inline.rows } : undefined,
+      pickedEndpoint, graceEdit, inputSlur, partDisplay, preferences.markLayers, true);
+    engravingWarnings = layout.warnings;
+    applyScoreStyles(get('score').style, view);
+    updateScorePages(layout.pageMarkup);
+  };
+  if (reflow) {
+    drawScore();
+    plainScoreView = plain;
+    playbackMeasures = prepared.measures;
+  }
+  if (!plain) paintSelections();
+  const measures = playbackMeasures;
   for (const id of ['loop-from', 'loop-to']) field(id).max = String(measures.length);
   const measure = measures.find(item => cursor.at >= item.start && cursor.at < item.end) ?? measures.at(-1)!;
   if (systemFocus !== undefined) systemFocus = Math.min(systemFocus, measures.length - 1);
@@ -573,9 +735,11 @@ function render() {
   const beforeStaff = selection?.kind === 'staff-bracket' ? selection.first : undefined;
   reconcileVisibleSelection(measure.index);
   if (beforeStaff !== undefined && selection?.kind === 'staff-bracket' && selection.first !== beforeStaff) {
-    sheetHost.innerHTML = drawScore().pages;
+    clearFocusPaint();
+    drawScore();
     paintSelections();
   }
+  if (plain) paintNoteFocus(measure.index);
   if (soloFocus && player.active) {
     const lanes = playbackFocus().lanes;
     soloLanes = lanes.length ? new Set(lanes) : undefined;
@@ -588,7 +752,9 @@ function render() {
   const noteChoices = digitTargets();
   const lane = score.lanes.find(item => item.id === cursor.lane);
   get('desk').classList.toggle('writing', input);
-  button('input-mode').textContent = '音符输入(N)';
+  get('desk').classList.toggle('repitch', input && repitch);
+  button('input-mode').textContent = input && repitch ? '仅改音高(Shift+N)' : '音符输入(N)';
+  if (input && repitch) button('toolbar-tuplet').disabled = true;
   button('input-mode').setAttribute('aria-pressed', String(input));
   const spanPicks = picks.filter(pick => pick.kind === 'span' || pick.kind === 'generated-tie');
   const arcs = picks.length > 0 && picks.every(hasArcShape);
@@ -600,20 +766,16 @@ function render() {
   get('lyric-flow-label').hidden = !flows.length || flows.some(group => !group);
   for (const id of ['span-left', 'span-right', 'element-delete']) button(id).disabled = !allSpans || spanPicks.some(pick => pick.kind !== 'span');
   displaySelect(selectField('lyric-flow'), flows.map(group => group?.flow ?? 'auto'));
-  const position = describePosition(selection?.kind === 'extension' ? selection.at : cursor.at);
-  const elementLabel = describeSelection(token);
-  get('status').textContent = [graceEdit ? (graceEdit.side === 'before' ? '前倚音输入' : '后倚音输入') : input ? '音符输入' : inline ? '文字编辑' : '常规编辑',
-    elementLabel, pickedEndpoint === 'from' ? '起点方柄' : pickedEndpoint === 'to' ? '终点方柄' : pickedEndpoint === 'height' ? '弧高方柄' : '',
+  const summary = selectionSummary(picks, token, lane?.name);
+  get('status').textContent = [graceEdit ? (graceEdit.side === 'before' ? '前倚音输入' : '后倚音输入') : input ? repitch ? '仅改音高' : '音符输入' : inline ? '文字编辑' : '常规编辑',
+    summary.title, summary.location, pickedEndpoint === 'from' ? '起点方柄' : pickedEndpoint === 'to' ? '终点方柄' : pickedEndpoint === 'height' ? '弧高方柄' : '',
     pendingMarks.size ? '下一个音符：' + [...pendingMarks.values()].map(id => inputMarkLabels.get(id) ?? id).join('、') : '',
-    selection?.kind === 'span' || selection?.kind === 'generated-tie' || selection?.kind === 'header'
-      ? '' : [lane?.name, position].filter(Boolean).join(' · '), message || layout.warnings[0]].filter(Boolean).join('  ·  ');
+    message || engravingWarnings[0]].filter(Boolean).join('  ·  ');
   get('status').title = get('status').textContent ?? '';
-  renderDocumentTabs();
+  if (reflow) renderDocumentTabs();
   get('part-property-scope').hidden = !activePart;
-  get('object-name').textContent = multiple ? `已选 ${picks.length} 个元素` : signSelection ? signSelection.kind === 'key' ? '调号' : '拍号' : elementLabel || '属性';
-  get('object-location').textContent = multiple ? '' : selection?.kind === 'header' ? '标题区 · 双击在谱面编辑'
-    : selection?.kind === 'span' || selection?.kind === 'generated-tie' ? '拖动谱面方柄可以调整端点'
-      : `${lane?.name ?? ''} · ${position}`;
+  get('object-name').textContent = summary.title || '属性';
+  get('object-location').textContent = summary.location;
   const noteProperties = get('note-properties');
   const showAll = input || allDigits;
   const firstPick = picks[0];
@@ -633,6 +795,7 @@ function render() {
   renderTitleProperties();
   renderTempoProperties();
   renderAdditionalProperties();
+  renderCustomSymbolProperties();
   renderDynamicProperties();
   const splitToken = noteTargets().at(-1);
   const splitAt = splitToken && (splitToken.tail[0] ?? tickEnd(splitToken));
@@ -647,11 +810,11 @@ function render() {
   if (multiple) get('span-positions').replaceChildren();
   else renderSpanPositions();
   renderOrnaments();
-  get('page-count').textContent = `${layout.count} 页`;
+  get('page-count').textContent = `${scorePageMarkup.length} 页`;
   const paper = paperSize(score);
   if (previousPaperWidth !== paper.pixelWidth || previousPaperHeight !== paper.pixelHeight) updateZoom();
   if (lastPlaybackTick !== undefined) playheadAt(lastPlaybackTick, player.currentTick ?? pausedAt);
-  renderPageSettings(layout.count);
+  renderPageSettings(scorePageMarkup.length);
   renderSystemPanel();
   selectField('measure-number-mode').value = score.measureNumbers ?? 'auto';
   field('title').value = score.title;
@@ -686,11 +849,10 @@ function render() {
   const gracePick = selection?.kind === 'grace' ? selection : undefined;
   const pitched = noteChoices.filter(({ token, index }) => isPitched(token.note) && token.note.pitches[index]);
   const gracePosition = gracePitch && gracePick ? gracePitch.octave - octaveCenter(graceHost(gracePick.id)!.lane, true) : undefined;
-  const editingGrace = graceEdit && graceHost() ? graceHost() : undefined;
+  const prospectiveOctave = inputOctaveState();
   showToolChoice('dots', graceEdit ? [graceEdit.dots] : grace ? [grace.dots ?? 0] : input ? [dots] : noteChoices.map(({ token }) => dotDuration(token).dots));
-  showToolChoice('octaves', editingGrace ? [(editingGrace.pitches[0]?.octave ?? lane?.octave ?? 4) + graceEdit!.octave + temporaryOctave - octaveCenter(editingGrace.lane, true)] :
-    input && lane ? [lane.octave + octave + temporaryOctave - octaveCenter(lane.id)] : gracePosition !== undefined ? [gracePosition] :
-      pitched.map(({ token, index }) => displayedOctave(token, index)));
+  showToolChoice('octaves', prospectiveOctave ? [prospectiveOctave.result - prospectiveOctave.center] :
+    gracePosition !== undefined ? [gracePosition] : pitched.map(({ token, index }) => displayedOctave(token, index)));
   showToolChoice('alter', graceEdit ? [graceEdit.accidental] : grace && gracePick ? [inputSignIndex(prepared.accidentals.graces.get(grace)?.[gracePick.index])] :
     input ? [accidental] : pitched.map(({ token, index }) => inputSignIndex(prepared.accidentals.signs.get(token)?.[index])));
   const beamControl = get<HTMLSelectElement>('beam-options');
@@ -709,7 +871,7 @@ function auditionNote(note: Note, indexes?: number[], reason: 'click' | 'navigat
   const pitches = indexes ? indexes.flatMap(index => note.pitches[index] ? [note.pitches[index]] : []) : note.pitches;
   const lane = score.lanes.find(item => item.id === note.lane);
   const main = lane?.parent ? score.lanes.find(item => item.id === lane.parent) : lane;
-  void player.preview(pitches.map(pitch => sound(pitch, tonicAt(score, note.at))), !indexes && !main?.fullNoteVolume, preferences.seconds, preferences.volume / 100);
+  void player.preview(pitches.map(pitch => sound(pitch, tonicAt(score, note.at))), !indexes && !main?.fullNoteVolume, preferences.seconds, preferences.volume / 100, laneSound(lane));
 }
 function commit(edit: () => void, feedback = '', refocus = true, checkpoint?: Score, previousCursor = cursor) {
   const digits = input || graceEdit || chord ? [] : digitTargets();
@@ -811,10 +973,16 @@ function select(next: Cursor, extend = false, element: ElementSelection | null =
   unfocused = false;
   pickedEndpoint = undefined;
   cursor = snap(next);
+  if (input && repitch) {
+    repitchFinished = false;
+    if (element?.kind === 'pitch') repitchIndex = element.index;
+    const note = pitchInputTarget();
+    if (note) cursor.at = note.at;
+  }
   systemFocus = prepared.measures.find(bar => cursor.at >= bar.start && cursor.at < bar.end)?.index;
   systemLane = cursor.lane;
   message = feedback;
-  render();
+  render(false);
   focus();
   if (input) scrollInput();
   if (input || extend || player.active || element && element.kind !== 'pitch') return;
@@ -833,7 +1001,7 @@ function enter(degree: number, unpitched = false) {
     const position = { ...cursor };
     const lane = score.lanes.find(item => item.id === cursor.lane)!;
     const sign = signs[accidental];
-    const pitch: Pitch = { degree, octave: Math.min(8, Math.max(0, lane.octave + octave + (input ? temporaryOctave : 0))),
+    const pitch: Pitch = { degree, octave: inputOctaveState()?.result ?? boundedOctave(lane.octave + octave),
       alter: sign === 3 ? 0 : accidental ? sign : inheritedAlter(cursor, degree), natural: sign === 3 || undefined,
       signStyle: accidental ? 'show' : undefined };
     if (chord && !unpitched) {
@@ -1214,6 +1382,7 @@ for (const key of ['upper', 'lower', 'strokes', 'fromUpper', 'wave', 'delayed'] 
     }
   }, '', false);
 };
+const customSymbolSelected = () => selectedPicks().some(pick => pick.kind === 'custom-symbol');
 function clear() {
   if (graceEdit) { deleteGraceGap(false); return; }
   if (signSelection) { deleteSignature(); return; }
@@ -1233,7 +1402,7 @@ function clear() {
     commit(() => { removeElements(picked); selection = range = selectedItems = lyricAnchor = lyricFocus = null; });
     return;
   }
-  const element = selection;
+  const element = selection ?? picked[0];
   if (element?.kind === 'bar-fermata') {
     commit(() => { removeElements([element]); selection = null; });
     return;
@@ -1283,10 +1452,11 @@ function clear() {
     commit(() => { score.spans.splice(element.index, 1); selection = null; });
     return;
   }
-  if (element?.kind === 'mark') {
-    commit(() => { removeElements([element]); selection = null; });
+  if (element?.kind === 'mark' || element?.kind === 'custom-symbol') {
+    commit(() => { removeElements([element]); selection = range = selectedItems = lyricAnchor = lyricFocus = null; });
     return;
   }
+  if (element && element.kind !== 'pitch') return;
   const tokens = chosenTokens().filter(token => token.note.pitches.length);
   if (tokens.length) commit(() => {
     for (const token of tokens) clearFragment(token, element?.kind === 'pitch' ? element.index : undefined);
@@ -1379,10 +1549,14 @@ type FileSaveHost = {
 function projectFilename(name: string) { return (name.trim().replace(/[\\/:*?"<>|]/g, '_') || '未命名乐谱') + '.shupu'; }
 const scoreFileTitle = (name: string) => name.replace(/(?:\.shupu|(?:\.jianpu)?\.json)$/iu, '');
 async function saveDocument(doc: ScoreDocument, saveAs = false) {
-  const content = JSON.stringify(doc.master);
   const desktop = (window as Window & { desktopScore?: FileSaveHost }).desktopScore;
   let name = projectFilename(documentLabel(doc));
   try {
+    if (doc.master.key !== undefined && !isKeySignature(doc.master.key))
+      throw Error('工程尚未保存：请修正标题区调号。');
+    const invalidBar = doc.master.measures.findIndex(bar => bar.key !== undefined && !isKeySignature(bar.key));
+    if (invalidBar >= 0) throw Error(`工程尚未保存：请修正第 ${invalidBar + 1} 个小节的调号。`);
+    const content = JSON.stringify(doc.master);
     if (desktop?.saveProject) {
       const key = saveAs ? uid() : doc.saveKey ?? uid();
       const result = await desktop.saveProject({ key, name, content });
@@ -2130,6 +2304,11 @@ function loadBarFields() {
 function barLength(draft: MeasureDraft, index: number) {
   return draft.mode === 'keep' ? prepared.measures[index].length : meterLength(draft.mode === 'printed' ? draft.printed : draft.actual);
 }
+function readKeyFields(degree: string, fifths: string): KeySignature {
+  const key = { degree: Number(degree) as KeySignature['degree'], fifths: Number(fifths) };
+  if (!degree.trim() || !fifths.trim() || !isKeySignature(key)) throw Error('请选择有效的唱名基准和调号。');
+  return key;
+}
 function readBarFields() {
   const { index, lane } = barPosition;
   const draft = measureDraft(index);
@@ -2140,7 +2319,7 @@ function readBarFields() {
   if (!Number.isSafeInteger(step) || enabled && (!Number.isInteger(opacity) || opacity < 0 || opacity > 100))
     throw Error('小节号增量须为整数，透明度须在 0–100% 以内。');
   const next: MeasureDraft = {
-    printed: editMeter('bar-meter'), key: { degree: Number(selectField('bar-key-degree').value) as KeySignature['degree'], fifths: Number(selectField('bar-key-fifths').value) },
+    printed: editMeter('bar-meter'), key: readKeyFields(selectField('bar-key-degree').value, selectField('bar-key-fifths').value),
     actual: mode === 'custom' ? editMeter('bar-actual') : draft.actual, mode,
     pickup: field('bar-pickup').checked, keepMusic: selectField('bar-overflow').value === 'keep',
     step, numberDisplay: selectField('bar-number-display').value as NumberDisplay,
@@ -2411,9 +2590,8 @@ keyDialog.onclose = () => {
   if (keyDialog.returnValue === 'apply') commit(() => {
     if (selection?.kind === 'signature' && selection.header && selection.field === 'key' && measureTarget === 0)
       (score.titleSignatures ??= {}).key = true;
-    setKeySignature(score, measureTarget, {
-      degree: Number(selectField('key-degree').value) as KeySignature['degree'], fifths: Number(selectField('key-fifths').value)
-    }, field('key-only').checked, selectField('key-sound').value === 'transpose');
+    const key = readKeyFields(selectField('key-degree').value, selectField('key-fifths').value);
+    setKeySignature(score, measureTarget, key, field('key-only').checked, selectField('key-sound').value === 'transpose');
   });
 };
 
@@ -2454,8 +2632,8 @@ function renderSignaturePanel(hostId = 'signature-properties', fieldName?: 'key'
   const header = signs[0]?.header;
   host.hidden = !fieldName && (inTitleProperties() || !kind || signs.length !== picks.length || signs.some(pick => pick.field !== kind || pick.header !== header));
   if (host.hidden) { host.replaceChildren(); return; }
-  if (!fieldName) for (const { index } of signs) for (const glyph of get('score').querySelectorAll(
-    `[data-signature="${index}"][data-signature-kind="${kind}"]${header ? '[data-title-signature]' : ':not([data-title-signature])'}`)) glyph.classList.add('picked');
+  if (!fieldName) for (const { index } of signs) for (const glyph of get('score').querySelectorAll<SVGGElement>(
+    `[data-signature="${index}"][data-signature-kind="${kind}"]${header ? '[data-title-signature]' : ':not([data-title-signature])'}`)) setPicked(glyph, true);
   const measures = signs.map(pick => prepared.measures[pick.index]).sort((a, b) => b.index - a.index);
   const applyMeters = (edit: (measure: typeof measures[number]) => void) => {
     const originals = signs.map(pick => score.measures[pick.index]);
@@ -2486,10 +2664,11 @@ function renderSignaturePanel(hostId = 'signature-properties', fieldName?: 'key'
     fifths.dataset.titleKeyControl = '';
     host.replaceChildren(title, choice('唱名基准', degree), choice('调号', fifths), choice('音高处理', mode), settingsButton('应用调号', () => commit(() => {
       if (header) (score.titleSignatures ??= {}).key = true;
-      for (const item of measures) setKeySignature(score, item.index, {
-        degree: degree.value === 'mixed' ? item.key.degree : Number(degree.value) as 1 | 6,
-        fifths: fifths.value === 'mixed' ? item.key.fifths : Number(fifths.value)
-      }, measures.length > 1, mode.value === 'transpose');
+      for (const item of measures) {
+        const key = readKeyFields(degree.value === 'mixed' ? String(item.key.degree) : degree.value,
+          fifths.value === 'mixed' ? String(item.key.fifths) : fifths.value);
+        setKeySignature(score, item.index, key, measures.length > 1, mode.value === 'transpose');
+      }
     }, '', false)));
   } else {
     const scope = document.createElement('select');
@@ -2547,7 +2726,8 @@ function renderTitleProperties() {
     if (selection?.kind === 'signature') {
       const detail = get(selection.field === 'key' ? 'title-key-fields' : 'title-meter-fields').closest('details')!;
       detail.open = true;
-      get('score').querySelector(`[data-title-signature][data-signature-kind="${selection.field}"]`)?.classList.add('picked');
+      const glyph = get('score').querySelector<SVGGElement>(`[data-title-signature][data-signature-kind="${selection.field}"]`);
+      if (glyph) setPicked(glyph, true);
     }
     if (selection?.kind === 'tempo-mark' || selection?.kind === 'header' && selection.field === 'tempo')
       get('title-tempo-fields').closest('details')!.open = true;
@@ -3107,10 +3287,11 @@ let outputRange: number[] | undefined;
 let outputScore: Score | undefined;
 function scorePages(view = score) {
   const template = document.createElement('template');
-  template.innerHTML = engrave(view, { lane: view.lanes[0].id, at: -1 }, null).pages;
+  template.innerHTML = engrave(view, { lane: view.lanes[0].id, at: -1 }, null, null, false, notation(view),
+    undefined, undefined, undefined, undefined, undefined, preferences.markLayers).pages;
   for (const element of template.content.querySelectorAll('.score-invisible,.layout-mark,.line-hit,.snap-target,.input-cursor,.play-measure,.playhead,.span-handle,[data-staff-target],[data-column-move],.span-target'))
     element.remove();
-  return [...template.content.querySelectorAll('svg')];
+  return [...template.content.querySelectorAll<SVGSVGElement>('svg.sheet')];
 }
 function setPrintPages() {
   if (document.body.classList.contains('printing-manual')) return;
@@ -3132,14 +3313,14 @@ window.addEventListener('afterprint', () => {
   clearManualPrint();
   if (!outputRange) get('print-output').replaceChildren();
 });
-async function printManual(pages: HTMLElement) {
+async function printManual(pages: HTMLElement, output: 'manual' | 'history') {
   const host = get('manual-print-output');
   host.replaceChildren(pages);
   printPaperRule.replaceSync('@page { size: A4; margin: 17mm; }');
   document.body.classList.add('printing-manual');
-  const desktop = (window as Window & { desktopScore?: { exportPDF: (output?: 'manual') => Promise<boolean> } }).desktopScore;
+  const desktop = (window as Window & { desktopScore?: { exportPDF: (output?: 'manual' | 'history') => Promise<boolean> } }).desktopScore;
   if (!desktop) { window.print(); return; }
-  try { await desktop.exportPDF('manual'); }
+  try { await desktop.exportPDF(output); }
   catch (error) { alert((error as Error).message); }
   finally { clearManualPrint(); }
 }
@@ -3183,9 +3364,61 @@ function downloadSheet(blob: Blob, name: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+function sourceVoices() {
+  const master = activeDocument.master;
+  const part = master.linkedParts?.find(part => part.id === selectField('sheet-source').value);
+  return master.lanes.filter(lane => !lane.parent && (!part || part.lanes.includes(lane.id)));
+}
+const voiceMode = () => sheetDialog.querySelector<HTMLInputElement>('[name="sheet-voice-mode"]:checked')!.value;
+const voiceBoxes = () => [...get('sheet-voices').querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+function exportVoiceIds() {
+  const lanes = sourceVoices();
+  const mode = voiceMode();
+  if (mode === 'custom') return voiceBoxes().filter(input => input.checked).map(input => input.value);
+  if (mode === 'mixer') {
+    const anySolo = activeDocument.master.lanes.some(lane => !lane.parent && activeDocument.mix.get(lane.id)?.solo);
+    return lanes.filter(lane => {
+      const mix = activeDocument.mix.get(lane.id);
+      return (mix?.volume ?? .8) > 0 && !mix?.muted && (!anySolo || mix?.solo);
+    }).map(lane => lane.id);
+  }
+  return lanes.map(lane => lane.id);
+}
+let exportingSheet = false;
+function renderVoiceSummary() {
+  const audio = !get('sheet-audio-voices').hidden;
+  const chosen = new Set(exportVoiceIds());
+  const names = sourceVoices().filter(lane => chosen.has(lane.id)).map(lane => lane.name);
+  get('sheet-voice-choices').hidden = voiceMode() !== 'custom';
+  get('sheet-voice-summary').textContent = names.length ? '将导出 ' + names.length + ' 个声部 · ' + names.join('、')
+    : voiceMode() === 'mixer' ? '混音台当前没有可导出的声部。' : '请选择至少一个声部。';
+  button('sheet-export-save').disabled = exportingSheet || audio && !names.length;
+}
+function renderExportVoices() {
+  get('sheet-voices').replaceChildren(...sourceVoices().map(lane => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    label.className = 'check-option';
+    box.type = 'checkbox';
+    box.value = lane.id;
+    box.checked = true;
+    label.append(box, lane.name);
+    return label;
+  }));
+  renderVoiceSummary();
+}
+get('sheet-audio-voices').onchange = renderVoiceSummary;
+selectField('sheet-source').onchange = renderExportVoices;
+for (const [suffix, checked] of [['all', true], ['none', false]] as const) button('sheet-voices-' + suffix).onclick = () => {
+  voiceBoxes().forEach(box => { box.checked = checked; });
+  renderVoiceSummary();
+};
 function sheetFormatChanged() {
   const format = selectField('sheet-format').value;
-  get('sheet-range-row').hidden = format === 'musicxml';
+  const audio = ['midi', 'wav', 'mp3'].includes(format);
+  get('sheet-range-row').hidden = format === 'musicxml' || audio;
+  get('sheet-audio-voices').hidden = !audio;
+  renderVoiceSummary();
   get('sheet-dpi-row').hidden = format !== 'png';
   get('sheet-background-row').hidden = format !== 'png' && format !== 'svg';
 }
@@ -3198,6 +3431,8 @@ function openSheetExport(part = '') {
   get('sheet-export-status').textContent = '';
   selectField('sheet-source').replaceChildren(new Option('总谱', ''), ...(activeDocument.master.linkedParts ?? []).map(part => new Option(part.name, part.id)));
   selectField('sheet-source').value = part || activePart;
+  sheetDialog.querySelector<HTMLInputElement>('[name="sheet-voice-mode"][value="mixer"]')!.checked = true;
+  renderExportVoices();
   const formats = selectField('sheet-format');
   formats.value = preferences.rememberFormat && [...formats.options].some(option => option.value === lastExportFormat)
     ? lastExportFormat : preferences.format;
@@ -3210,9 +3445,10 @@ button('print').onclick = () => openSheetExport();
 button('sheet-export-cancel').onclick = () => sheetDialog.close();
 sheetDialog.querySelector('form')!.onsubmit = async event => {
   event.preventDefault();
-  const buttonSave = button('sheet-export-save');
+  if (exportingSheet) return;
+  exportingSheet = true;
   const status = get('sheet-export-status');
-  buttonSave.disabled = true;
+  renderVoiceSummary();
   try {
     const format = selectField('sheet-format').value;
     if (preferences.rememberFormat) {
@@ -3227,6 +3463,28 @@ sheetDialog.querySelector('form')!.onsubmit = async event => {
       return;
     }
     const view = part ? partScore(master, part) : master;
+    if (['midi', 'wav', 'mp3'].includes(format)) {
+      const chosen = new Set(exportVoiceIds());
+      if (!chosen.size) throw Error('请选择要导出的声部。');
+      const mix = new Map(view.lanes.map(lane => {
+        const main = view.lanes.find(item => item.id === (lane.parent ?? lane.id)) ?? lane;
+        const settings = activeDocument.mix.get(main.id) ?? { volume: .8, muted: false, solo: false };
+        return [lane.id, { ...settings, muted: !chosen.has(main.id), sound: laneSound(main) }] as const;
+      }));
+      const base = [master.title, part?.name].filter(Boolean).join('-').replace(/[\\/:*?"<>|]/g, '_').trim() || '简谱';
+      if (format === 'midi') {
+        const result = exportMidi(view, mix);
+        downloadSheet(result.blob, base + '.mid');
+        status.textContent = ['已导出 MIDI。', ...result.warnings].join('；');
+      } else {
+        status.textContent = '正在渲染音频…';
+        const audio = await renderAudio(view, mix, false);
+        const blob = format === 'wav' ? encodeWav(audio) : await encodeMp3(audio, percent => { status.textContent = `正在编码 MP3 · ${percent}%`; });
+        downloadSheet(blob, base + '.' + format);
+        status.textContent = '已导出 ' + format.toUpperCase() + '。';
+      }
+      return;
+    }
     await document.fonts.ready;
     const rendered = scorePages(view);
     const pages = pageRange(field('sheet-range').value, rendered.length);
@@ -3269,7 +3527,8 @@ sheetDialog.querySelector('form')!.onsubmit = async event => {
     outputRange = undefined;
     outputScore = undefined;
     get('print-output').replaceChildren();
-    buttonSave.disabled = false;
+    exportingSheet = false;
+    renderVoiceSummary();
     if (!sheetDialog.open) controls();
   }
 };
@@ -3517,7 +3776,7 @@ setup.querySelector('form')!.onsubmit = event => {
     const next = newScore(meter.numerator, meter.denominator);
     Object.assign(next, structuredClone(preferences.defaultStyle ?? {}), meter);
     next.lanes = structuredClone(setupLanes);
-    next.key = { degree: Number(selectField('setup-key-degree').value) as 1 | 6, fifths: Number(selectField('setup-key').value) };
+    next.key = readKeyFields(selectField('setup-key-degree').value, selectField('setup-key').value);
     next.tonic = ((next.key.fifths * 7) % 12 + 12) % 12;
     next.measures = Array.from({ length: count }, (_, index) => {
       if (!index && pickup) return { length: weak!, actualMeter: pickup, pickup: true, numberStep: 1 };
@@ -3983,7 +4242,7 @@ function applyTextMark(kind: NoteText, value: string, selectResult = false, side
 const names = ['全', '二分', '四分', '八分', '十六分', '三十二分', '六十四分'];
 const durationKeys = ['Y', 'T', 'R', 'E', 'W', 'Q'];
 function tupletTarget() {
-  if (graceEdit) return;
+  if (graceEdit || input && repitch) return;
   if (input) return { position: { ...cursor }, written: dotted(value, dots), dots, token: undefined };
   const tokens = [...new Set(digitTargets().map(({ token }) => token))];
   if (tokens.length !== 1) return;
@@ -3995,6 +4254,7 @@ function tupletTarget() {
 }
 
 function addTuplet(count: number) {
+  if (input && repitch) return;
   const target = tupletTarget();
   if (!target) return;
   const { position, written, dots: chosenDots, token } = target;
@@ -4034,19 +4294,74 @@ function customTuplet() {
   dialog.onclose = () => { if (dialog.returnValue === 'add') addTuplet(Number(count.value)); };
   dialog.showModal();
 }
-function controls() { render(); focus(); }
-function mode(next = !input) {
+function controls(reflow = true) { render(reflow); focus(); }
+function mode(next = !input, pitchOnly = false) {
   const feedback = !next ? finishInputSlur() : '';
   if (next !== input) resetOneNoteSettings();
   graceEdit = undefined;
   input = next;
+  repitch = next && pitchOnly;
+  if (repitch) {
+    repitchFinished = false;
+    repitchIndex = selection?.kind === 'pitch' ? selection.index : 0;
+    const note = pitchInputTarget();
+    if (note) cursor = { lane: note.lane, at: note.at };
+    octave = 0;
+  }
   selection = null;
   range = null;
   selectedItems = lyricAnchor = lyricFocus = null;
   unfocused = false;
   chord = false;
-  message = feedback || (next ? '设定时值后录入音符，Esc 返回编辑。' : '单击选中元素，双击进入输入。');
-  controls();
+  if (pitchOnly) resetOneNoteSettings();
+  message = feedback || (repitch ? '输入 1–7 更改音高，→ 跳过，Esc 返回编辑。' :
+    next ? '设定时值后录入音符，Esc 返回编辑。' : '单击选中元素，双击进入输入。');
+  controls(false);
+}
+function pitchInputTarget() {
+  const current = noteAt(score, cursor);
+  if (current && isPitched(current)) return current;
+  return score.notes.find(note => note.lane === cursor.lane && note.at >= cursor.at && isPitched(note));
+}
+function skipPitchInput(note = pitchInputTarget(), direction = 1) {
+  if (!note) { message = '本声部没有可修改的音符。'; return; }
+  let last = note;
+  let index = Math.min(repitchIndex, note.pitches.length - 1);
+  if (direction > 0) {
+    for (;;) {
+      const next = score.spans.find(span => span.kind === 'tie' && span.from === last.id && span.pitch === index);
+      const nextNote = next && score.notes.find(item => item.id === next.to && item.at > last.at);
+      if (!nextNote) break;
+      last = nextNote;
+      index = next!.targetPitch!;
+    }
+  }
+  const candidates = score.notes.filter(item => item.lane === note.lane && isPitched(item));
+  const next = direction > 0 ? candidates.find(item => item.at > last.at) : candidates.filter(item => item.at < note.at).at(-1);
+  if (next) { cursor = { lane: next.lane, at: next.at }; repitchFinished = false; }
+  else if (direction > 0) { repitchFinished = true; cursor = { lane: last.lane, at: last.at }; message = '已到本声部最后一个音符。'; }
+}
+let repitchFinished = false;
+function enterPitchOnly(degree: number) {
+  if (!degree || repitchFinished) return;
+  const note = pitchInputTarget();
+  if (!note) { message = '本声部没有可修改的音符。'; controls(); return; }
+  const index = Math.min(repitchIndex, note.pitches.length - 1);
+  commit(() => {
+    const writtenOctave = inputOctaveState()!.result;
+    const alter = inheritedAlter({ lane: note.lane, at: note.at }, degree);
+    editTiedPitch(score, note, index, pitch => {
+      pitch.degree = degree;
+      pitch.octave = writtenOctave;
+      accidentalEdit(accidental, pitch, alter);
+      if (!accidental) pitch.signStyle = undefined;
+    });
+    auditionNote(note, [index], 'entry');
+    resetOneNoteSettings();
+    octave = 0;
+    skipPitchInput(note);
+  });
+  if (repitchFinished) { message = '已到本声部最后一个音符。'; controls(); }
 }
 function removePitch(note: Note, index: number) {
   note.pitches.splice(index, 1);
@@ -4165,13 +4480,13 @@ function insertGrace(degree: number) {
       : signs[state.accidental] === 3 ? 0 : signs[state.accidental];
     if (group.links) group.links = group.links.filter(link => !(link.kind === 'tie' &&
       link.from === events[state.gap - 1]?.id && link.to === events[state.gap]?.id));
-    const hostOctave = host.pitches[0]?.octave ?? score.lanes.find(lane => lane.id === host.lane)!.octave;
+    const writtenOctave = inputOctaveState()!.result;
     events.splice(state.gap++, 0, { id: uid(), value: state.value, dots: state.dots,
-      pitches: [{ degree, octave: Math.min(8, Math.max(0, hostOctave + state.octave + temporaryOctave)), alter,
+      pitches: [{ degree, octave: writtenOctave, alter,
         natural: signs[state.accidental] === 3 || undefined, signStyle: state.accidental ? 'show' : undefined }] });
     state.accidental = 0;
     temporaryOctave = 0;
-    if (preferences.entry) void player.preview([sound(events[state.gap - 1].pitches[0], tonicAt(score, host.at))], false, preferences.seconds, preferences.volume / 100);
+    if (preferences.entry) void player.preview([sound(events[state.gap - 1].pitches[0], tonicAt(score, host.at))], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
   });
 }
 function editGrace(edit: (note: GraceNote) => void) {
@@ -4191,7 +4506,7 @@ function editGracePitch(edit: (pitch: Pitch) => void) {
     const before = sound(pitch, tonic);
     edit(pitch);
     const after = sound(pitch, tonic);
-    if (preferences.pitch && after !== before) void player.preview([after], false, preferences.seconds, preferences.volume / 100);
+    if (preferences.pitch && after !== before) void player.preview([after], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
     const pending: [string, number][] = [[event.id, pick.index]];
     const visited = new Set<string>();
     while (pending.length) {
@@ -4237,50 +4552,62 @@ function deleteGraceGap(backward: boolean) {
     if (backward) state.gap--;
   });
 }
-function setValue(length: number) {
+function setValue(length: number, fill = false) {
+  if (input && repitch) return;
   if (graceEdit) { graceEdit.value = length; controls(); }
   else if (selectedGrace()) editGrace(event => { event.value = length; });
-  else if (input) { value = length; controls(); }
-  else changeDuration(length);
+  else if (input) { value = length; controls(false); }
+  else changeDuration(length, undefined, fill);
 }
-function changeDuration(length: number, newDots?: number) {
-  resizeDigits(token => ({ value: length, dots: newDots ?? displayedDuration(token).dots }));
+function changeDuration(length: number, newDots?: number, fill = false) {
+  resizeDigits(token => ({ value: length, dots: newDots ?? displayedDuration(token).dots }), false, fill);
 }
 function changeOctave(direction: number) {
-  if (graceEdit) { graceEdit.octave = Math.min(2, Math.max(-2, graceEdit.octave + direction)); controls(); }
-  else if (selectedGrace()) editGracePitch(pitch => { pitch.octave = Math.min(8, Math.max(0, pitch.octave + direction)); });
-  else if (input) { octave = Math.min(2, Math.max(-2, octave + direction)); controls(); }
-  else stepPitch(direction, 'octave');
+  const state = inputOctaveState();
+  if (state) {
+    const offset = boundedOctave(state.base + state.offset + direction) - state.base;
+    if (graceEdit) graceEdit.octave = offset;
+    else octave = offset;
+    controls(false);
+  } else if (selectedGrace()) editGracePitch(pitch => { pitch.octave = boundedOctave(pitch.octave + direction); });
+  else if (!input) stepPitch(direction, 'octave');
 }
 function octaveCenter(id: string, grace = false) {
   const lane = score.lanes.find(item => item.id === id)!;
   const parent = score.lanes.find(item => item.id === lane.parent);
-  const first = grace ? lane : parent, second = grace ? parent : lane;
-  return first?.displayOctave ?? second?.displayOctave ?? lane.octave;
+  return notationOctaveCenter(lane, parent, grace);
+}
+function inputOctaveState() {
+  if (!input && !graceEdit && !chord) return;
+  const host = graceEdit ? graceHost() : undefined;
+  const note = repitch && input && !graceEdit ? pitchInputTarget() : undefined;
+  if (repitch && input && !graceEdit && (!note || repitchFinished)) return;
+  const lane = score.lanes.find(item => item.id === (host?.lane ?? note?.lane ?? cursor.lane));
+  if (!lane) return;
+  const index = note ? Math.min(repitchIndex, note.pitches.length - 1) : 0;
+  const base = host?.pitches[0]?.octave ?? note?.pitches[index]?.octave ?? lane.octave;
+  const offset = graceEdit?.octave ?? octave;
+  return { base, offset, result: boundedOctave(base + offset + temporaryOctave), center: octaveCenter(lane.id, !!graceEdit) };
 }
 function displayedOctave(token: Token, index: number) {
   const pitch = pitchInMeasure(score, token, prepared.measures[token.measure].tonic, token.note.pitches[index]);
   return pitch.octave - octaveCenter(token.note.lane);
 }
 function chooseOctave(offset: number) {
-  const lane = score.lanes.find(item => item.id === cursor.lane)!;
-  const limit = (v: number) => Math.min(8, Math.max(0, v));
-  if (graceEdit) {
-    const host = graceHost()!;
-    graceEdit.octave = limit(octaveCenter(host.lane, true) + offset) - (host.pitches[0]?.octave ?? lane.octave);
+  const state = inputOctaveState();
+  if (state) {
+    const adjustment = boundedOctave(state.center + offset) - state.base;
+    if (graceEdit) graceEdit.octave = adjustment;
+    else octave = adjustment;
     temporaryOctave = 0;
-    controls();
-  } else if (selectedGrace()) editGracePitch(pitch => { pitch.octave = limit(octaveCenter(lane.id, true) + offset); });
-  else if (input) {
-    octave = limit(octaveCenter(lane.id) + offset) - lane.octave;
-    temporaryOctave = 0;
-    controls();
-  } else stepPitch(0, 'octave', offset);
+    controls(false);
+  } else if (selectedGrace()) editGracePitch(pitch => { pitch.octave = boundedOctave(octaveCenter(cursor.lane, true) + offset); });
+  else if (!input) stepPitch(0, 'octave', offset);
 }
 function numberKey(degree: number) {
   if (graceEdit) { if (degree) insertGrace(degree); return; }
   if (selectedGrace()) { if (degree) editGracePitch(pitch => { pitch.degree = degree; }); return; }
-  if (input) { enter(degree); return; }
+  if (input) { if (repitch) enterPitchOnly(degree); else enter(degree); return; }
   if (chord) { if (noteAt(score, cursor)?.pitches.length && degree) enter(degree); return; }
   const targets = digitTargets();
   if (!targets.length) return;
@@ -4303,7 +4630,7 @@ function numberKey(degree: number) {
   });
 }
 function rhythmKey() {
-  if (input) { chord = false; enter(0, true); return; }
+  if (input) { if (!repitch) { chord = false; enter(0, true); } return; }
   const tokens = [...new Set(digitTargets().map(({ token }) => token))];
   if (!tokens.length) return;
   commit(() => {
@@ -4364,7 +4691,7 @@ function refreshDigits() {
   if (selectedItems) selectedItems = uniquePicks(selectedItems.map(remap));
   if (selection) selection = remap(selection);
 }
-function resizeDigits(request: (token: Token) => { value: number; dots: number } | undefined, keepSource = false) {
+function resizeDigits(request: (token: Token) => { value: number; dots: number } | undefined, keepSource = false, fill = false) {
   const targets = [...new Set(digitTargets().map(({ token }) => token))];
   const ends = new Map(score.lanes.map(lane => [lane.id, lane.end ?? Infinity]));
   const candidates = targets.flatMap(token => {
@@ -4374,6 +4701,9 @@ function resizeDigits(request: (token: Token) => { value: number; dots: number }
     return [{ token, ...settings, end }];
   });
   if (!candidates.length) { render(); return; }
+  if (fill && candidates.length > 1 && candidates.some(entry => entry.end < tickEnd(entry.token))) {
+    message = '请单独选择要缩短并补齐后音的音符。'; render(); return;
+  }
   const requested = new Map(candidates.map(entry => [entry.token, entry]));
   const nextByLane = new Map<string, number>();
   let conflicts = false;
@@ -4391,35 +4721,37 @@ function resizeDigits(request: (token: Token) => { value: number; dots: number }
       if (end > ends.get(token.note.lane)!) throw Error('时值超出临时副线范围。');
       const source = noteAt(score, { lane: token.note.lane, at: token.at });
       const note = keepSource && source?.at === token.at && source.value !== undefined ? source : fragment(token);
-      resizeNote(score, note, value, dots);
+      if (!fill || !shortenIntoNext(score, note, value, dots)) resizeNote(score, note, value, dots);
     }
     refreshDigits();
   }, conflicts && candidates.length > 1 ? '所选时值互相重叠，已调整最后一个音符。' : '', false);
 }
-function changeDots(next?: number) {
+function changeDots(next?: number, fill = false) {
+  if (input && repitch) return;
   if (graceEdit) { graceEdit.dots = next ?? Number(!graceEdit.dots); controls(); return; }
   if (selectedGrace()) { editGrace(event => { event.dots = next ?? Number(!event.dots); }); return; }
-  if (input) { dots = next ?? Number(!dots); render(); return; }
+  if (input) { dots = next ?? Number(!dots); render(false); return; }
   resizeDigits(token => {
     const duration = dotDuration(token);
     const allowed = [0, 1, 2];
     const count = next ?? Number(!duration.dots);
     if (allowed.includes(count) && count !== duration.dots) return { value: duration.value, dots: count };
-  }, true);
+  }, true, fill);
 }
-function changeDurationRatio(factor: number) {
+function changeDurationRatio(factor: number, fill = false) {
+  if (input && repitch) return;
   const inRange = (length: number) => length >= VALUES.at(-1)! && length <= VALUES[0];
   if (graceEdit) {
     if (inRange(graceEdit.value * factor)) { graceEdit.value *= factor; controls(); }
   } else if (selectedGrace()) {
     editGrace(event => { if (inRange(event.value * factor)) event.value *= factor; });
   } else if (input) {
-    if (inRange(value * factor)) { value *= factor; controls(); }
+    if (inRange(value * factor)) { value *= factor; controls(false); }
   } else resizeDigits(token => {
     const duration = dotDuration(token);
     const length = duration.value * factor;
     return inRange(length) ? { value: length, dots: duration.dots } : undefined;
-  }, true);
+  }, true, fill);
 }
 const inputSignIndex = (printed: number | undefined) => Math.max(0, signs.indexOf(printed === 0 ? 3 : printed ?? 0));
 function nextSign(selected: number, direction: number) {
@@ -4434,7 +4766,7 @@ function accidentalEdit(next: number, pitch: Pitch, inherited: number) {
 }
 function changeAccidental(request: (current: number) => number) {
   if (graceEdit) { graceEdit.accidental = request(graceEdit.accidental); controls(); return; }
-  if (input) { accidental = request(accidental); controls(); return; }
+  if (input) { accidental = request(accidental); controls(false); return; }
   const grace = selectedGrace();
   if (grace && selection?.kind === 'grace') {
     const pick = selection;
@@ -4469,14 +4801,80 @@ function changeAccidental(request: (current: number) => number) {
   });
 }
 const preferenceDialog = get<HTMLDialogElement>('preferences-dialog');
+const preferenceForm = preferenceDialog.querySelector('form')!;
+preferenceForm.noValidate = true;
 let preferenceDraft: PreferenceData;
 const preferenceStatus = get('preference-status');
+const preferenceCategories = get('preference-categories');
+let preferencePage = 0;
+
+function showPreferencePage(index: number, focusTab = false) {
+  preferencePage = index;
+  [...preferenceCategories.querySelectorAll('button')].forEach((tab, i) => {
+    tab.setAttribute('aria-selected', String(index === i));
+    tab.tabIndex = i === index ? 0 : -1;
+    get('preference-page-' + i).hidden = index !== i;
+    if (index === i && focusTab) tab.focus();
+  });
+  get('preference-groups').scrollTop = 0;
+}
+
+function drawMarkOrder(panel: HTMLElement) {
+  const order = markLayerOrder(preferenceDraft.markLayers);
+  const list = document.createElement('ol');
+  list.className = 'preference-order';
+  const hint = document.createElement('p');
+  hint.textContent = '音符上方的默认顺序，从上到下排列。列表末尾的记号最靠近音符。';
+  function move(from: number, to: number, focusIndex?: number) {
+    if (from === to || from < 0 || to < 0 || to >= order.length) return;
+    const [layer] = order.splice(from, 1);
+    order.splice(to, 0, layer);
+    preferenceDraft.markLayers = order;
+    drawMarkOrder(panel);
+    if (focusIndex !== undefined) {
+      const buttons = panel.querySelectorAll<HTMLButtonElement>('li button');
+      const preferred = buttons[to * 2 + focusIndex];
+      (preferred.disabled ? buttons[to * 2 + 1 - focusIndex] : preferred).focus();
+    }
+  }
+  for (const [index, layer] of order.entries()) {
+    const row = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = MARK_LAYERS.find(([id]) => id === layer)![1];
+    const handle = document.createElement('span');
+    handle.className = 'reorder-grip';
+    handle.textContent = '⠿';
+    handle.title = '拖动排序';
+    handle.draggable = true;
+    const type = 'application/x-shupu-mark-layer';
+    handle.ondragstart = event => event.dataTransfer?.setData(type, layer);
+    row.ondragover = event => { if (event.dataTransfer?.types.includes(type)) event.preventDefault(); };
+    row.ondrop = event => {
+      const source = event.dataTransfer?.getData(type);
+      const from = order.findIndex(id => id === source);
+      if (from < 0) return;
+      event.preventDefault();
+      move(from, index);
+    };
+    const up = settingsButton('↑', () => move(index, index - 1, 0), index === 0);
+    const down = settingsButton('↓', () => move(index, index + 1, 1), index === order.length - 1);
+    for (const [control, action] of [[up, '上移'], [down, '下移']] as const) {
+      control.title = action + name.textContent;
+      control.setAttribute('aria-label', control.title);
+    }
+    row.append(handle, name, up, down);
+    list.append(row);
+  }
+  const reset = settingsButton('恢复默认顺序', () => {
+    delete preferenceDraft.markLayers;
+    drawMarkOrder(panel);
+  });
+  panel.replaceChildren(hint, list, reset);
+}
+
 function drawPreferences() {
   const panels = preferenceGroups.map(([title, specs]) => {
-    const panel = document.createElement('fieldset');
-    const legend = document.createElement('legend');
-    legend.textContent = title;
-    panel.append(legend);
+    const panel = document.createElement('section');
     for (const [key, label, fallback, options] of specs) {
       let control: HTMLInputElement | HTMLSelectElement;
       if (typeof fallback === 'boolean') {
@@ -4517,7 +4915,37 @@ function drawPreferences() {
     }
     return panel;
   });
-  get('preference-groups').replaceChildren(...panels);
+  const order = document.createElement('section');
+  const names = [...preferenceGroups.map(([title]) => title), '记号顺序'];
+  const pages = [...panels, order];
+  drawMarkOrder(order);
+  preferenceCategories.replaceChildren(...names.map((title, i) => {
+    const tab = settingsButton(title, () => showPreferencePage(i, true));
+    tab.id = 'preference-tab-' + i;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', 'preference-page-' + i);
+    tab.onkeydown = event => {
+      const target = { ArrowUp: (i + names.length - 1) % names.length, ArrowDown: (i + 1) % names.length,
+        Home: 0, End: names.length - 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      showPreferencePage(target, true);
+    };
+    pages[i].id = 'preference-page-' + i;
+    pages[i].setAttribute('role', 'tabpanel');
+    pages[i].setAttribute('aria-labelledby', tab.id);
+    return tab;
+  }));
+  get('preference-groups').replaceChildren(...pages);
+  showPreferencePage(preferencePage);
+}
+function validPreferenceDraft() {
+  const invalid = preferenceForm.querySelector<HTMLInputElement>('input:invalid');
+  if (!invalid) return true;
+  const panel = invalid.closest('[role="tabpanel"]');
+  if (panel) showPreferencePage(Number(panel.id.replace('preference-page-', '')));
+  invalid.reportValidity();
+  return false;
 }
 function readPreferenceDraft() {
   for (const spec of preferenceFields) {
@@ -4529,6 +4957,7 @@ function readPreferenceDraft() {
 }
 function openPreferences() {
   preferenceDraft = structuredClone(preferences);
+  preferencePage = 0;
   preferenceStatus.textContent = '';
   drawPreferences();
   preferenceDialog.showModal();
@@ -4554,13 +4983,14 @@ field('preference-file').onchange = async () => {
   } catch (error) { preferenceStatus.textContent = (error as Error).message; }
 };
 button('preference-export').onclick = () => {
-  if (!preferenceDialog.querySelector('form')!.reportValidity()) return;
+  if (!validPreferenceDraft()) return;
   readPreferenceDraft();
   downloadSheet(new Blob([preferenceFile(preferenceDraft)], { type: 'application/json' }), '数谱偏好设置.shupuprefer');
 };
 button('preference-cancel').onclick = () => preferenceDialog.close();
-preferenceDialog.querySelector('form')!.onsubmit = event => {
+preferenceForm.onsubmit = event => {
   event.preventDefault();
+  if (!validPreferenceDraft()) return;
   readPreferenceDraft();
   try { localStorage.setItem(preferenceStore, preferenceFile(preferenceDraft)); }
   catch { preferenceStatus.textContent = '当前浏览器无法保存偏好设置。'; return; }
@@ -4578,46 +5008,63 @@ preferenceDialog.querySelector('form')!.onsubmit = event => {
   if (viewChanged) updateZoom();
 };
 function showToolChoice(group: string, values: number[]) {
-  for (const element of get(group).querySelectorAll<HTMLButtonElement>('button[data-value]')) {
+  for (const element of document.querySelectorAll<HTMLButtonElement>(`[data-tool-choice="${group}"]`)) {
     const choice = Number(element.dataset.value);
     const matches = values.filter(value => value === choice).length;
     element.setAttribute('aria-pressed', matches ? matches === values.length ? 'true' : 'mixed' : 'false');
-    element.disabled = !values.length;
+    element.disabled = !values.length || input && repitch && (group === 'values' || group === 'dots');
   }
 }
 function mountNotationTools() {
   const glyph = (x: number, y: number, content: string, kind = 'tool-digit') =>
     `<text x="${x}" y="${y}" text-anchor="middle" class="${kind}">${content}</text>`;
   const stroke = (d: string) => `<path class="tool-stroke" d="${d}"/>`;
-  const dot = (x: number, y: number) => `<circle class="tool-dot" cx="${x}" cy="${y}" r="1.3"/>`;
+  const dot = (x: number, y: number, radius = 1.3) => `<circle class="tool-dot" cx="${x}" cy="${y}" r="${radius}"/>`;
   const icon = (button: HTMLButtonElement, drawing: string, width = 28) => {
     button.classList.add('notation-tool');
     button.innerHTML = `<svg viewBox="0 0 ${width} 28" aria-hidden="true" focusable="false">${drawing}</svg>`;
   };
-  const choice = (id: string, value: number, label: string, drawing: string, action: () => void) => {
+  const choice = (id: string, value: number, label: string, drawing: string, action: (event: MouseEvent) => void) => {
     const button = document.createElement('button');
     button.type = 'button';
+    button.id = `toolbar-${id}-${value}`;
+    button.dataset.toolChoice = id;
     button.dataset.value = String(value);
     button.title = label;
     button.setAttribute('aria-label', label);
     button.setAttribute('aria-pressed', 'false');
-    button.onclick = () => { action(); focus(); };
+    button.onclick = event => { action(event); focus(); };
     icon(button, drawing);
     get(id).append(button);
   };
-  for (const [i, length] of VALUES.entries()) {
+  for (const [i, length] of [...VALUES.entries()].reverse()) {
     const figure = i === 0 ? glyph(14, 17, '全', 'tool-character') : i === 1 ?
       glyph(10, 16.5, 'X') + stroke('M16 12h7') : glyph(14, 16.5, 'X') +
       (i > 2 ? stroke(Array.from({ length: i - 2 }, (_, j) => `M7 ${19 + 2.15 * j}h14`).join('')) : '');
-    choice('values', length, names[i] + '音符' + (durationKeys[i] ? `（${durationKeys[i]}）` : ''), figure, () => setValue(length));
+    choice('values', length, names[i] + '音符' + (durationKeys[i] ? `（${durationKeys[i]}）` : ''), figure, event => setValue(length, event.shiftKey));
   }
   for (const [i, label] of ['无附点', '单附点', '双附点'].entries())
     choice('dots', i, label, glyph(i ? 10 : 14, 18, 'X') +
-      Array.from({ length: i }, (_, n) => dot(17 + n * 4, 15.5)).join(''), () => changeDots(i));
-  for (const [i, label] of ['低两个八度', '低一个八度', '基准八度', '高一个八度', '高两个八度'].entries()) {
-    const offset = i - 2;
+      Array.from({ length: i }, (_, n) => dot(17 + n * 4, 15.5)).join(''), event => changeDots(i, event.shiftKey));
+  for (const [i, label] of ['低四个八度', '低三个八度', '低两个八度', '低一个八度', '基准八度',
+    '高一个八度', '高两个八度', '高三个八度', '高四个八度'].entries()) {
+    const offset = i - 4;
+    const extra = Math.abs(offset) > 2;
+    const gap = extra ? 2 : 4;
     choice('octaves', offset, label, glyph(14, 18, 'X') + Array.from({ length: Math.abs(offset) }, (_, n) =>
-      dot(14, offset < 0 ? 21.5 + n * 4 : 6.5 - n * 4)).join(''), () => chooseOctave(offset));
+      dot(14, offset < 0 ? 21.5 + n * gap : 7 - n * gap, extra ? 0.9 : 1.3)).join(''), () => chooseOctave(offset));
+    if (extra) get(`toolbar-octaves-${offset}`).setAttribute('data-toolbar-default-hidden', '');
+  }
+  for (const { command, glyph, title } of performanceSymbols) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.id = `toolbar-${command}`;
+    control.dataset.command = command;
+    control.setAttribute('data-toolbar-default-hidden', '');
+    control.setAttribute('aria-label', title);
+    control.title = title;
+    control.textContent = glyph;
+    get('toolbar-performance').append(control);
   }
   for (const [index, sign, label] of [[4, '♭♭', '重降'], [2, '♭', '降'], [5, '♮', '还原'], [1, '♯', '升'], [3, '𝄪', '重升']] as const) {
     const drawing = index === 3
@@ -4637,7 +5084,13 @@ function mountNotationTools() {
   icon(button('redo'), stroke('M18 7l5 5-5 5m5-5H12a5 5 0 0 0 0 10h4'));
 }
 button('chord').onclick = () => { if (selection?.kind === 'span' || selection?.kind === 'mark') return; chord = !chord; controls(); };
-button('input-mode').onclick = () => mode();
+button('input-mode').onclick = () => mode(input && repitch || !input);
+button('normal-input-option').onclick = () => { get<HTMLDetailsElement>('input-choice').open = false; mode(true); };
+button('repitch-option').onclick = () => { get<HTMLDetailsElement>('input-choice').open = false; mode(true, true); };
+document.addEventListener('click', event => {
+  const options = get<HTMLDetailsElement>('input-choice');
+  if (options.open && event.target instanceof Node && !options.contains(event.target)) options.open = false;
+});
 get<HTMLSelectElement>('endpoint').onchange = event => {
   endpoint = (event.target as HTMLSelectElement).value as typeof endpoint;
   focus();
@@ -5135,7 +5588,7 @@ function finishInline(save: boolean) {
   focus();
 }
 
-function enterLyrics(text: string, start = editor.selectionStart ?? 0, end = editor.selectionEnd ?? start) {
+function enterLyrics(text: string, start = editor.selectionStart ?? 0, end = editor.selectionEnd ?? start, pasted = false) {
   if (inline?.kind !== 'lyric') return;
   const { caret, tokens, groups, entry } = inline;
   const { words, joins, formats } = activeDraft(inline);
@@ -5144,7 +5597,9 @@ function enterLyrics(text: string, start = editor.selectionStart ?? 0, end = edi
   if (end > start) words.set(caret.at, word.slice(0, start) + word.slice(end));
   caret.offset = start;
   const next = (at: number) => lyricStops(tokens, groups, words, entry).find(position => position > at);
-  distributeLyrics(text, words, joins, caret, tabHeld, next);
+  if (pasted) {
+    if (distributePastedLyrics(text, words, joins, caret, tabHeld, next)) message = '后面的唱位不足，剩余歌词未填入。';
+  } else distributeLyrics(text, words, joins, caret, tabHeld, next);
   for (const [at, old] of previous) {
     const updated = words.get(at) ?? '';
     if (old !== updated) formats.set(at, faceAfterEdit(formats.get(at), old, updated)!);
@@ -5276,7 +5731,8 @@ editor.addEventListener('paste', event => {
   if (inline?.kind !== 'lyric') return;
   event.preventDefault();
   const text = event.clipboardData?.getData('text') ?? '';
-  if (lyricClipboard?.length && text && text.replace(/\r\n/g, '\n') === lyricClipboardAsText) {
+  const stamp = event.clipboardData?.getData(lyricClipboardType);
+  if (lyricClipboard?.length && stamp && stamp === lyricClipboardStamp) {
     const position = { lane: inline.lane, at: inline.caret.at, verse: inline.verse };
     finishInline(true);
     pasteLyricSelection(position);
@@ -5284,7 +5740,7 @@ editor.addEventListener('paste', event => {
     verseNumber = position.verse;
     startLyrics(position, true);
     if (feedback) get('status').textContent = feedback;
-  } else enterLyrics(text);
+  } else if (text.replace(/[\s\u200b\ufeff]/gu, '')) enterLyrics(text, undefined, undefined, true);
 });
 editor.addEventListener('input', () => {
   if (inline?.kind === 'lyric' && !composing) showLyricCaret();
@@ -5424,7 +5880,7 @@ function horizontalPlacement(pick: ElementSelection, value: number) {
   const [minimum, maximum] = limits.split(',').map(Number);
   return Math.min(maximum, Math.max(minimum, limitPlacement(value)));
 }
-type PlacementBase = Placement & { grace?: { x: Record<string, number>; centers: [number, number, number][] } };
+type PlacementBase = Placement & { renderedMark?: [number, number]; grace?: { x: Record<string, number>; centers: [number, number, number][] } };
 function moveGraceGroup(pick: GracePick, dx: number, dy: number, base: PlacementBase) {
   const group = graceHost(pick.id)?.grace?.[pick.side];
   const index = group?.notes.findIndex(note => note.id === pick.note) ?? -1;
@@ -5478,7 +5934,8 @@ function applyPlacement(pick: ElementSelection, end: CurveHandle | undefined, dx
     return;
   }
   const existing = appearanceOf(score, pick);
-  const placement = { ...(base ?? existing?.placement) };
+  const position: PlacementBase = base ?? { ...existing?.placement };
+  const { renderedMark, grace: _grace, ...placement } = position;
   if (end === 'height') placement.height = limitPlacement((placement.height ?? 0) - dy);
   else if (end) {
     placement[end] = limitPlacement((placement[end] ?? 0) + dx);
@@ -5492,6 +5949,9 @@ function applyPlacement(pick: ElementSelection, end: CurveHandle | undefined, dx
       })?.dataset.maxOffsetY ?? Infinity);
       placement[vertical] = Math.min(limit, limitPlacement(Math.min(placement[vertical] ?? 0, limit) + dy));
     }
+  } else if (renderedMark) {
+    if (dx) placement.manualX = limitPlacement(renderedMark[0] + dx);
+    if (dy) placement.manualY = limitPlacement(renderedMark[1] + dy);
   } else {
     const current = pick.kind === 'barline' ? horizontalPlacement(pick, placement.x ?? 0) : placement.x ?? 0;
     const additiveGap = pick.kind === 'mark' && pick.field === 'dynamic' || pick.kind === 'span' &&
@@ -5503,7 +5963,7 @@ function applyPlacement(pick: ElementSelection, end: CurveHandle | undefined, dx
   updateAppearance(pick, { ...existing, placement });
 }
 
-function initialPlacement(pick: ElementSelection): PlacementBase {
+function initialPlacement(pick: ElementSelection, node?: Element): PlacementBase {
   if (pick.kind === 'grace') {
     const group = graceHost(pick.id)?.grace?.[pick.side];
     if (!group) return {};
@@ -5513,13 +5973,19 @@ function initialPlacement(pick: ElementSelection): PlacementBase {
     });
     return { y: group.layout?.y, grace: { centers, x: { ...group.layout?.x } } };
   }
-  return pick.kind === 'pitch' || pick.kind === 'extension' ? { x: rhythmPosition(pick).x } : { ...appearanceOf(score, pick)?.placement };
+  if (pick.kind === 'pitch' || pick.kind === 'extension') return { x: rhythmPosition(pick).x };
+  const placement: PlacementBase = { ...appearanceOf(score, pick)?.placement };
+  const element = node ?? elementFor(pick);
+  const mark = (element?.matches('[data-mark-offset]') ? element : element?.querySelector('[data-mark-offset]')) as SVGGElement | undefined;
+  if (mark) placement.renderedMark = mark.dataset.markOffset!.split(',').map(Number) as [number, number];
+  return placement;
 }
 
 type VisualDrag = { pick: ElementSelection; end?: CurveHandle; pointer: number; firstX: number; firstY: number;
   inverse: DOMMatrix; targets: { pick: ElementSelection; base: PlacementBase; verticalOnly?: boolean }[]; preserveSelection: boolean; before: Score; cursor: Cursor; selection: ElementSelection | null;
   range: Cursor | null; selectedItems: ElementSelection[] | null; unfocused: boolean;
-  previousEnd: CurveHandle | undefined; signature: SignatureFocus | null; moved: boolean; pending?: [number, number]; frame?: number };
+  previousEnd: CurveHandle | undefined; signature: SignatureFocus | null; moved: boolean; pending?: [number, number]; frame?: number;
+  markPreview?: { node: Element; verticalOnly?: boolean }[]; sourceRow?: Element };
 let visualDrag: VisualDrag | undefined;
 
 function cancelVisualDrag() {
@@ -5528,7 +5994,8 @@ function cancelVisualDrag() {
   visualDrag = undefined;
   if (current.frame !== undefined) cancelAnimationFrame(current.frame);
   if (get('score').hasPointerCapture(current.pointer)) get('score').releasePointerCapture(current.pointer);
-  if (!current.moved) return;
+  if (!current.moved && !current.markPreview) return;
+  for (const { node } of current.markPreview ?? []) node.removeAttribute('transform');
   ({ cursor, selection, range, selectedItems, unfocused } = current);
   pickedEndpoint = current.previousEnd;
   signSelection = current.signature;
@@ -5536,11 +6003,27 @@ function cancelVisualDrag() {
   render();
 }
 
-function paintVisualDrag(current: VisualDrag) {
+function paintVisualDrag(current: VisualDrag, finish = false) {
   if (!current.pending) return;
   const [clientX, clientY] = current.pending;
   const delta = new DOMPoint(clientX - current.firstX, clientY - current.firstY, 0, 0).matrixTransform(current.inverse);
-  if (!current.moved && Math.hypot(clientX - current.firstX, clientY - current.firstY) < 3) return;
+  if (!current.moved && !current.markPreview && Math.hypot(clientX - current.firstX, clientY - current.firstY) < 3) return;
+  if (!finish && !current.end && current.targets.every(target => target.base.renderedMark)) {
+    current.markPreview ??= current.targets.flatMap(({ pick, verticalOnly }) => {
+      const key = appearanceKey(pick);
+      const node = current.sourceRow?.isConnected ? [...current.sourceRow.querySelectorAll('[data-element]')].find(element => {
+        const parsed = elementFrom(element);
+        return parsed && appearanceKey(parsed) === key;
+      }) : undefined;
+      const mark = node ?? elementFor(pick);
+      return mark ? [{ node: mark, verticalOnly }] : [];
+    });
+    for (const { node, verticalOnly } of current.markPreview) {
+      node.setAttribute('transform', `translate(${verticalOnly ? 0 : delta.x} ${delta.y})`);
+    }
+    return;
+  }
+  for (const { node } of current.markPreview ?? []) node.removeAttribute('transform');
   if (!current.moved) {
     stopPlayback();
     score = structuredClone(current.before);
@@ -5560,9 +6043,7 @@ function paintVisualDrag(current: VisualDrag) {
     }
   }
   for (const { pick, base, verticalOnly } of current.targets) {
-    if (!verticalOnly || delta.y) applyPlacement(pick, current.end, verticalOnly ? 0 : delta.x, delta.y, base);
-    else if (current.moved && base.y !== appearanceOf(score, pick)?.placement?.y)
-      updateAppearance(pick, { ...appearanceOf(score, pick), placement: base });
+    applyPlacement(pick, current.end, verticalOnly ? 0 : delta.x, delta.y, base);
   }
   render();
 }
@@ -5598,7 +6079,7 @@ function nudge(key: string, fine: boolean, repeating = false) {
     !['pitch', 'extension', 'barline', 'divisi-brace', 'staff-bracket'].includes(pick.kind));
   if (!targets.length) return;
   const moves = y && !end ? [...targets, ...dynamicGroupMembers(targets)] : targets;
-  const move = () => { for (const pick of moves) applyPlacement(pick, end, x, y); };
+  const move = () => { for (const pick of moves) applyPlacement(pick, end, x, y, initialPlacement(pick)); };
   const checkpoint = JSON.stringify([targets.map(appearanceKey), end, key, fine]);
   if (!repeating || heldNudge !== checkpoint) {
     heldNudge = checkpoint;
@@ -5651,7 +6132,7 @@ get('score').addEventListener('pointerdown', event => {
   const node = event.target as Element;
   const handle = node.closest<SVGRectElement>('.span-handle');
   if (inline) event.preventDefault();
-  if (event.button !== 0 || input) return;
+  if (marquee || event.button !== 0 || input) return;
   const origin = elementFrom(node);
   if (!origin) return;
   if (origin.kind === 'staff-bracket' && handle?.dataset.staffEnd && !inline) {
@@ -5673,10 +6154,12 @@ get('score').addEventListener('pointerdown', event => {
     const picks = effectivePicks();
     const preserveSelection = !end && picks.length > 1 && picks.some(pick => appearanceKey(pick) === appearanceKey(origin));
     const primary = positionTargets(preserveSelection ? picks : [origin]);
-    const targets = primary.map(pick => ({ pick, base: initialPlacement(pick), verticalOnly: false }));
+    const targets = primary.map(pick => ({ pick, base: initialPlacement(pick,
+      appearanceKey(pick) === appearanceKey(origin) ? node.closest('[data-element]') ?? undefined : undefined), verticalOnly: false }));
     if (!end) targets.push(...dynamicGroupMembers(primary, node).map(pick => ({ pick, base: initialPlacement(pick), verticalOnly: true })));
     visualDrag = { pick: origin, end, pointer: event.pointerId,
       firstX: event.clientX, firstY: event.clientY, inverse, targets, preserveSelection, before: score,
+      sourceRow: node.closest('.voice-row') ?? undefined,
       cursor: { ...cursor }, selection, range, selectedItems, unfocused, previousEnd: pickedEndpoint, signature: signSelection, moved: false };
     get('score').setPointerCapture(event.pointerId);
     return;
@@ -5743,7 +6226,7 @@ get('score').addEventListener('pointerup', event => {
     visualDrag = undefined;
     if (current.frame !== undefined) cancelAnimationFrame(current.frame);
     current.pending = [event.clientX, event.clientY];
-    paintVisualDrag(current);
+    paintVisualDrag(current, true);
     if (get('score').hasPointerCapture(event.pointerId)) get('score').releasePointerCapture(event.pointerId);
     if (current.moved) {
       suppressClick();
@@ -5825,9 +6308,84 @@ get('score').addEventListener('pointerup', event => {
     pickedEndpoint = endpoint;
   }, '已调整线条端点。');
 });
+let marquee: { pointer: number; x: number; y: number; right: boolean; active: boolean; frame: HTMLElement; menu?: PointerEvent } | undefined;
+let ignoredRightDrag = -Infinity;
+function marqueeBox(event: PointerEvent, origin: NonNullable<typeof marquee>): Box {
+  return { left: Math.min(origin.x, event.clientX), right: Math.max(origin.x, event.clientX),
+    top: Math.min(origin.y, event.clientY), bottom: Math.max(origin.y, event.clientY) };
+}
+const selectionDesk = get('desk');
+selectionDesk.addEventListener('pointerdown', event => {
+  if (event.button === 2) ignoredRightDrag = -Infinity;
+  if (input || inline || event.altKey || event.button !== 2 && (event.button !== 0 || !event.shiftKey) ||
+      !(event.target as Element).closest('.sheet') || (event.target as Element).closest('.span-handle')) return;
+  const frame = document.createElement('div');
+  frame.className = 'drag-selection';
+  frame.hidden = true;
+  document.body.append(frame);
+  marquee = { pointer: event.pointerId, x: event.clientX, y: event.clientY, right: event.button === 2, active: false, frame };
+}, true);
+selectionDesk.addEventListener('pointermove', event => {
+  const origin = marquee;
+  if (!origin || origin.pointer !== event.pointerId) return;
+  if (!origin.active && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 4) return;
+  if (!origin.active) {
+    origin.active = true;
+    selectionDesk.setPointerCapture(event.pointerId);
+    origin.frame.hidden = false;
+  }
+  const box = marqueeBox(event, origin);
+  origin.frame.classList.toggle('crossing', origin.right && event.clientX < origin.x);
+  origin.frame.classList.toggle('element-drag', origin.right);
+  Object.assign(origin.frame.style, { left: box.left + 'px', top: box.top + 'px',
+    width: box.right - box.left + 'px', height: box.bottom - box.top + 'px' });
+});
+function cancelMarquee() {
+  const origin = marquee;
+  if (!origin) return;
+  origin.frame.remove();
+  marquee = undefined;
+  if (selectionDesk.hasPointerCapture(origin.pointer)) selectionDesk.releasePointerCapture(origin.pointer);
+}
+selectionDesk.addEventListener('pointerup', event => {
+  const origin = marquee;
+  if (!origin || origin.pointer !== event.pointerId) return;
+  cancelMarquee();
+  if (!origin.active) { if (origin.menu) get('score').oncontextmenu?.(origin.menu); return; }
+  suppressClick();
+  lastClick = lastTextClick = null;
+  if (origin.right) ignoredRightDrag = performance.now();
+  const items = marqueeHits(marqueeBox(event, origin), origin.right, event.clientX < origin.x);
+  if (!items.length) return;
+  unfocused = false;
+  signSelection = null;
+  pickedEndpoint = undefined;
+  lyricAnchor = lyricFocus = null;
+  selection = null;
+  range = rangeTip = null;
+  const timeline = items.filter(item => item.lane && item.at !== undefined).sort((a, b) => a.at! - b.at!);
+  if (timeline.length) {
+    const first = timeline[0], last = timeline.at(-1)!;
+    cursor = { lane: last.lane!, at: last.at! };
+    if (!origin.right) {
+      const order = score.lanes.map(lane => lane.id);
+      const lanes = timeline.map(item => item.lane!).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      range = { lane: lanes[0], at: first.at! };
+      rangeTip = cursor = { lane: lanes.at(-1)!, at: last.at! };
+    }
+  }
+  selectedItems = uniquePicks(items.map(item => item.pick));
+  controls();
+});
+selectionDesk.addEventListener('pointercancel', cancelMarquee);
+selectionDesk.addEventListener('pointerleave', () => { if (marquee && !marquee.active) cancelMarquee(); });
+selectionDesk.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && marquee) { cancelMarquee(); event.preventDefault(); event.stopPropagation(); }
+}, true);
+
 let pan: { pointer: number; x: number; y: number; left: number; top: number; moved: boolean } | undefined;
 get('desk').addEventListener('pointerdown', event => {
-  if (event.button !== 0 || event.altKey || drag || visualDrag || (event.target as Element).closest('.span-handle')) return;
+  if (marquee || event.button !== 0 || event.altKey || drag || visualDrag || (event.target as Element).closest('.span-handle')) return;
   const surface = get('desk');
   pan = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: surface.scrollLeft, top: surface.scrollTop, moved: false };
 });
@@ -5911,7 +6469,7 @@ get('score').onclick = event => {
     input = false;
     select({ lane: host.lane, at: host.at }, false, pick);
     const pitch = selectedGrace(pick)?.pitches[pick.index];
-    if (preferences.click && pitch) void player.preview([sound(pitch, tonicAt(score, host.at))], false, preferences.seconds, preferences.volume / 100);
+    if (preferences.click && pitch) void player.preview([sound(pitch, tonicAt(score, host.at))], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
     if (feedback) get('status').textContent = feedback;
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     return;
@@ -6028,6 +6586,12 @@ get('score').onclick = event => {
     }
     return;
   }
+  if (pick.kind === 'custom-symbol') {
+    const note = score.notes.find(item => item.id === pick.note);
+    if (note) select({ lane: note.lane, at: note.at }, false, pick);
+    if (!workbench.isHidden()) workbench.setPanel('properties', false);
+    return;
+  }
   const note = pick.kind === 'pitch'
     ? prepared.tokens.find(token => token.note.id === pick.id && token.at === pick.at)?.note
     : score.notes.find(item => item.id === pick.id);
@@ -6068,7 +6632,7 @@ get('score').addEventListener('click', event => {
   if (!pick) return;
   void startPlayback(false, playbackFocus(pick).at);
 });
-type DisplayedObject = { pick: ElementSelection; lane?: string; at?: number; system: Element | null; page: string | undefined };
+type DisplayedObject = { node: SVGGElement; pick: ElementSelection; lane?: string; at?: number; system: Element | null; page: string | undefined };
 function signaturePick(node: Element): Extract<ElementSelection, { kind: 'signature' }> | undefined {
   const sign = node.closest<SVGGElement>('[data-signature]');
   if (sign) return { kind: 'signature', index: Number(sign.dataset.signature), field: sign.dataset.signatureKind === 'key' ? 'key' : 'meter',
@@ -6088,11 +6652,12 @@ function displayedObjects(): DisplayedObject[] {
           pick.kind === 'tuplet' ? score.tuplets?.find(item => item.id === pick.id)?.at :
           pick.kind === 'staff-bracket' ? prepared.measures[pick.first]?.start :
           pick.kind === 'tempo-mark' ? tempoMark(pick.id)?.at : pick.kind === 'tempo-line' ? tempoLine(pick.id)?.from :
+          pick.kind === 'custom-symbol' ? notes.get(pick.note)?.at :
           pick.kind === 'chord-symbol' ? score.chordSymbols?.find(symbol => symbol.id === pick.id)?.at :
           pick.kind === 'route' ? prepared.measures[pick.index]?.start :
           pick.kind === 'span' ? prepared.links.find(link => link.source === pick.index)?.from.at :
           pick.kind === 'ending' ? endingRange(score.endings![pick.index], prepared.measures).from : undefined;
-    entries.push({ pick, lane, at, system: node.closest('.score-system'), page: node.closest<SVGSVGElement>('.sheet')?.dataset.page });
+    entries.push({ node, pick, lane, at, system: node.closest('.score-system'), page: node.closest<SVGSVGElement>('.sheet')?.dataset.page });
   }
   return entries;
 }
@@ -6104,8 +6669,98 @@ function paintSelections() {
   const keys = new Set(selectedItems?.map(appearanceKey));
   for (const node of get('score').querySelectorAll<SVGGElement>('[data-element], [data-signature]')) {
     const pick = node.dataset.element ? JSON.parse(node.dataset.element) as ElementSelection : signaturePick(node)!;
-    node.classList.toggle('picked', !input && keys.has(appearanceKey(pick)));
+    setPicked(node, !input && keys.has(appearanceKey(pick)));
   }
+  if (range && !input) paintPassageFrame(keys);
+}
+function pitchBox(item: DisplayedObject) {
+  return (item.node.querySelector('text') ?? item.node).getBoundingClientRect();
+}
+function paintPassageFrame(keys: Set<string>) {
+  const systems = new Map<SVGGraphicsElement, DOMRect[]>();
+  for (const item of displayedObjects()) {
+    if (!keys.has(appearanceKey(item.pick)) || !item.system || (item.pick.kind !== 'pitch' && item.pick.kind !== 'extension')) continue;
+    const system = item.system as SVGGraphicsElement;
+    const bounds = systems.get(system) ?? [];
+    bounds.push(pitchBox(item));
+    systems.set(system, bounds);
+  }
+  for (const [system, bounds] of systems) {
+    const matrix = system.getScreenCTM()?.inverse();
+    if (!matrix) continue;
+    const left = Math.min(...bounds.map(box => box.left)), top = Math.min(...bounds.map(box => box.top));
+    const right = Math.max(...bounds.map(box => box.right)), bottom = Math.max(...bounds.map(box => box.bottom));
+    const first = new DOMPoint(left, top).matrixTransform(matrix), last = new DOMPoint(right, bottom).matrixTransform(matrix);
+    const frame = document.createElementNS(system.namespaceURI, 'rect');
+    frame.setAttribute('class', 'passage-frame');
+    frame.setAttribute('width', String(last.x - first.x + 12));
+    frame.setAttribute('height', String(last.y - first.y + 15));
+    frame.setAttribute('x', String(first.x - 6));
+    frame.setAttribute('y', String(first.y - 5));
+    system.prepend(frame);
+  }
+}
+interface Box { left: number; right: number; top: number; bottom: number }
+const inBox = (x: number, y: number, box: Box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+const containsBox = (outer: Box, inner: Box) => inBox(inner.left, inner.top, outer) && inBox(inner.right, inner.bottom, outer);
+const overlapsBox = (a: Box, b: Box) => a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+function segmentInBox(a: DOMPoint, b: DOMPoint, box: Box) {
+  let min = 0, max = 1;
+  for (const [origin, delta, from, to] of [[a.x, b.x - a.x, box.left, box.right], [a.y, b.y - a.y, box.top, box.bottom]]) {
+    if (!delta) { if (origin < from || origin > to) return false; continue; }
+    const alpha = (from - origin) / delta, beta = (to - origin) / delta;
+    min = Math.max(min, Math.min(alpha, beta));
+    max = Math.min(max, Math.max(alpha, beta));
+    if (min > max) return false;
+  }
+  return true;
+}
+function geometryHit(shape: SVGGraphicsElement, box: Box, crossing: boolean) {
+  const bounds = shape.getBoundingClientRect();
+  if (!crossing) return containsBox(box, bounds);
+  if (!overlapsBox(box, bounds)) return false;
+  if (!(shape instanceof SVGGeometryElement) || !['path', 'line', 'polyline'].includes(shape.localName)) return true;
+  const matrix = shape.getScreenCTM();
+  if (!matrix) return false;
+  const length = shape.getTotalLength();
+  const steps = Math.min(512, Math.max(1, Math.ceil(length * Math.max(Math.abs(matrix.a), Math.abs(matrix.d)) / 3)));
+  let previous = shape.getPointAtLength(0).matrixTransform(matrix);
+  for (let i = 1; i <= steps; i++) {
+    const current = shape.getPointAtLength(length * i / steps).matrixTransform(matrix);
+    if (inBox(current.x, current.y, box) ||
+      Math.hypot(current.x - previous.x, current.y - previous.y) <= length / steps * Math.max(Math.abs(matrix.a), Math.abs(matrix.d)) + .75 &&
+      segmentInBox(previous, current, box)) return true;
+    previous = current;
+  }
+  return false;
+}
+function marqueeHits(box: Box, rightButton: boolean, crossing: boolean) {
+  const elements = displayedObjects().filter(item => !item.node.closest('.score-invisible') || !get('score').classList.contains('hide-layout-marks'));
+  if (!rightButton) {
+    const hit = elements.filter(item => {
+      if (item.pick.kind !== 'pitch' && item.pick.kind !== 'extension') return false;
+      const bounds = pitchBox(item);
+      return inBox(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, box);
+    });
+    const chords = new Set(hit.flatMap(item => item.pick.kind === 'pitch' ? [item.pick.id + ':' + item.pick.at] : []));
+    return elements.filter(item => hit.includes(item) || item.pick.kind === 'pitch' && chords.has(item.pick.id + ':' + item.pick.at));
+  }
+  const groups = new Map<string, DisplayedObject[]>();
+  for (const item of elements) {
+    const key = appearanceKey(item.pick);
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  const hit = (item: DisplayedObject) => {
+    if (!overlapsBox(box, item.node.getBoundingClientRect())) return false;
+    const shapes = [...item.node.querySelectorAll<SVGGraphicsElement>('text,path,line,rect,circle,ellipse,polygon,polyline,image,use')]
+      .filter(shape => shape.closest('[data-element],[data-signature]') === item.node &&
+        !shape.matches('.line-hit,.span-handle,.play-measure,.input-cursor'));
+    if (!shapes.length) return false;
+    return crossing ? shapes.some(shape => geometryHit(shape, box, true)) : shapes.every(shape => geometryHit(shape, box, false));
+  };
+  return [...groups.values()].filter(group => crossing ? group.some(hit) : group.every(hit)).map(group => group[0]);
 }
 function selectMouseRange(anchor: Cursor, tip: Cursor) {
   range = anchor;
@@ -6122,7 +6777,7 @@ function rangeElements(a: Cursor, b: Cursor, mouse = false) {
   const order = mouse ? score.lanes.filter(item => !item.parent).flatMap(main =>
     [main.id, ...score.lanes.filter(item => item.parent === main.id).map(item => item.id)]) : lane;
   const [top, bottom] = [order.indexOf(a.lane), order.indexOf(b.lane)].sort((x, y) => x - y);
-  return uniquePicks(displayedObjects().filter(item => (item.pick.kind === 'pitch' || mouse && item.pick.kind === 'extension') &&
+  return uniquePicks(displayedObjects().filter(item => (item.pick.kind === 'pitch' || item.pick.kind === 'extension') &&
     item.at! >= start && (item.at! <= end || beatEnd !== undefined && item.at! < beatEnd) &&
     item.lane && order.indexOf(item.lane) >= top && order.indexOf(item.lane) <= bottom).map(item => item.pick));
 }
@@ -6235,7 +6890,7 @@ function selectByArrow(key: string, extend: boolean, byMeasure: boolean) {
   rangeTip = next;
   selection = null;
   selectedItems = rangeElements(range, cursor);
-  controls();
+  controls(false);
 }
 const selectedPicks = () => selectedItems ?? (selection ? [selection] : []);
 type SimilarReference = { seed: ElementSelection; page?: string; system?: string; lane?: string; existing: ElementSelection[] };
@@ -6306,6 +6961,7 @@ function similarSelection(reference?: SimilarReference) {
     if (pick.kind === 'break') return { groups: ['断行记号', boundaryAt(score, pick.index).break === 'page' ? '换页记号' : '换行记号'] };
     if (pick.kind === 'ending') return { groups: ['线性记号', '房子'], content: score.endings?.[pick.index]?.passes.join(', ') };
     if (pick.kind === 'tuplet') return { groups: ['多连音'], content: String(score.tuplets?.find(group => group.id === pick.id)?.count ?? '') };
+    if (pick.kind === 'custom-symbol') return { groups: ['民乐与自定义符号'], content: customSymbolFor(pick)?.name };
     if (pick.kind === 'chord-symbol') return { groups: ['和弦代号'], content: score.chordSymbols?.find(symbol => symbol.id === pick.id)?.text };
     if (pick.kind === 'route') {
       const mark = score.measures[pick.index].route?.find(mark => mark.id === pick.id);
@@ -6387,9 +7043,42 @@ function similarSelection(reference?: SimilarReference) {
 }
 type CopiedNote = { note: Note; tonalCenter: number; lane: number; rhythm?: { pick: RhythmPick; appearance: Appearance }[] };
 type CopiedMark = { pick: ElementSelection; lane: number; at: number; note?: Note; span?: Span; end?: number; tempo?: TempoLine; appearance?: Appearance; chord?: { text: string; actual?: string } };
-type CopiedStructure = { measures: Measure[]; boundaries: Boundary[]; endings: { ending: Ending; from: number; to: number }[] };
+type CopiedStructure = { measures: Measure[]; boundaries: Boundary[]; endings: { ending: Ending; from: number; to: number }[];
+  lanes: { main: number; temporary?: { start: number; end: number; name: string; octave: number; displayOctave?: number; splitStart?: boolean } }[] };
+let rhythmClipboard: RhythmClipboard | undefined;
+function rhythmRange() {
+  const picks = effectivePicks();
+  const tokens = picks.flatMap(pick => pick.kind === 'pitch' ? [pickToken(pick)] : pick.kind === 'extension' ? [extensionToken(pick)] : [])
+    .filter((token): token is Token => token !== undefined);
+  if (!tokens.length && !picks.length) {
+    const token = tokenAt();
+    if (token) tokens.push(token);
+  }
+  if (!tokens.length || tokens.some(token => token.note.lane !== tokens[0].note.lane)) return undefined;
+  return { lane: tokens[0].note.lane, start: Math.min(...tokens.map(token => token.note.at)),
+    end: Math.max(...tokens.map(token => tickEnd(token.note))) };
+}
+function copySelectedRhythm() {
+  const selected = rhythmRange();
+  if (!selected) return;
+  try {
+    rhythmClipboard = copyRhythm(score, selected.lane, selected.start, selected.end);
+    message = '已复制节奏型。';
+  } catch (error) { message = soundError(error); }
+  controls();
+}
+function pasteSelectedRhythm() {
+  if (!rhythmClipboard) return;
+  const destination = { ...cursor };
+  commit(() => {
+    pasteRhythm(score, destination.lane, destination.at, rhythmClipboard!);
+    openScore(JSON.stringify(score));
+    range = rangeTip = selection = selectedItems = null;
+  }, '已粘贴节奏。');
+}
 let lyricClipboard: { lane: number; verse: number; sourceVerse: number; cells: LyricCell[] }[] | undefined;
-let lyricClipboardAsText = '';
+const lyricClipboardType = 'application/x-shupu-lyrics';
+let lyricClipboardStamp = '';
 let scoreClipboard: { start: number; width: number; notes: CopiedNote[]; marks: CopiedMark[]; spans: Span[]; whole: boolean; voiceCount: number; tuplets: Tuplet[];
   structure?: CopiedStructure } | undefined;
 
@@ -6497,6 +7186,10 @@ function removeElements(picks: ElementSelection[]) {
       bar.route = bar.route?.filter(mark => mark.id !== pick.id);
       if (!bar.route?.length) delete bar.route;
       if (score.appearance) delete score.appearance[appearanceKey(pick)];
+    } else if (pick.kind === 'custom-symbol') {
+      const host = score.notes.find(item => item.id === pick.note);
+      if (host) host.customMarks = host.customMarks?.filter(mark => mark.id !== pick.id);
+      if (score.appearance) delete score.appearance[appearanceKey(pick)];
     } else if (pick.kind === 'chord-symbol') {
       score.chordSymbols = score.chordSymbols?.filter(symbol => symbol.id !== pick.id);
       if (score.appearance) delete score.appearance[appearanceKey(pick)];
@@ -6538,6 +7231,14 @@ function removeElements(picks: ElementSelection[]) {
   clearExtensions(picks.filter((pick): pick is ExtensionPick => pick.kind === 'extension'));
   pruneTies(score);
 }
+function selectedMeasureBlock() {
+  if (unfocused || input || inline || !range && selection?.kind !== 'pitch' && selection?.kind !== 'extension') return;
+  const a = range?.at ?? cursor.at;
+  const b = rangeTip?.at ?? cursor.at;
+  const first = prepared.measures.findIndex(bar => bar.start <= Math.min(a, b) && Math.min(a, b) < bar.end);
+  const last = prepared.measures.findIndex(bar => bar.start <= Math.max(a, b) && Math.max(a, b) < bar.end);
+  if (first >= 0 && last >= first) return { first, last, start: prepared.measures[first].start, end: prepared.measures[last].end };
+}
 function copySelection(cut: boolean, withStructure = false) {
   if (unfocused) return;
   const picks = effectivePicks();
@@ -6545,13 +7246,22 @@ function copySelection(cut: boolean, withStructure = false) {
     copyLyricSelection(picks, cut);
     return;
   }
-  const lanes = score.lanes.map(lane => lane.id);
+  const block = withStructure ? selectedMeasureBlock() : undefined;
+  if (withStructure && !block) {
+    message = '请先选中要复制的小节内的音符、休止符或增时线。';
+    controls();
+    return;
+  }
+  const sources = block ? score.lanes.filter(lane => !lane.parent || lane.start! < block.end && lane.end! > block.start) : score.lanes;
+  const lanes = sources.map(lane => lane.id);
   const notes: CopiedNote[] = [];
   const ranges = new Map<string, { start: number; end: number }>();
   const singleGroup = picks.length === 1 && picks[0].kind === 'tuplet' ? score.tuplets?.find(group => group.id === (picks[0] as { id: string }).id) : undefined;
-  const whole = !!singleGroup || !!range && (selectedItems?.every(item => item.kind === 'pitch') ?? true);
+  const whole = !!block || !!singleGroup || !!range && (selectedItems?.every(item => item.kind === 'pitch') ?? true);
   if (whole) {
-    if (singleGroup) ranges.set(singleGroup.lane, { start: singleGroup.at, end: tickEnd(singleGroup) });
+    if (block) for (const lane of sources) ranges.set(lane.id, { start: Math.max(block.start, lane.start ?? 0),
+      end: Math.min(block.end, lane.end ?? Infinity) });
+    else if (singleGroup) ranges.set(singleGroup.lane, { start: singleGroup.at, end: tickEnd(singleGroup) });
     else {
       const tip = rangeTip ?? cursor;
       const [a, b] = [lanes.indexOf(range!.lane), lanes.indexOf(tip.lane)].sort((a, b) => a - b);
@@ -6610,8 +7320,9 @@ function copySelection(cut: boolean, withStructure = false) {
   if (!notes.length && !marks.length && !ranges.size) return;
   const firstLane = Math.min(...notes.map(entry => entry.lane), ...marks.map(entry => entry.lane), ...[...ranges.keys()].map(lane => lanes.indexOf(lane)));
   const positions = [...notes.map(entry => entry.note.at), ...marks.map(mark => mark.at), ...[...ranges.values()].map(item => item.start)];
-  const start = Math.min(...positions);
-  const width = Math.max(...notes.map(entry => entry.note.at + entry.note.length), ...marks.map(mark => mark.end ?? mark.at + 1), ...[...ranges.values()].map(item => item.end)) - start;
+  const start = block?.start ?? Math.min(...positions);
+  const width = block ? tick(block.end - block.start) : Math.max(...notes.map(entry => entry.note.at + entry.note.length),
+    ...marks.map(mark => mark.end ?? mark.at + 1), ...[...ranges.values()].map(item => item.end)) - start;
   const ids = new Map(notes.map(({ note }) => [note.id, note]));
   const tuplets = (score.tuplets ?? []).filter(group => {
     const interval = ranges.get(group.lane);
@@ -6637,27 +7348,33 @@ function copySelection(cut: boolean, withStructure = false) {
   const spans = structuredClone(score.spans.filter(span => ids.has(span.from) && ids.has(span.to)));
   const voiceCount = whole ? ranges.size : Math.max(...notes.map(entry => entry.lane), ...marks.map(entry => entry.lane)) - firstLane + 1;
   let structure: CopiedStructure | undefined;
-  if (withStructure) {
-    const first = prepared.measures.find(measure => measure.start === start)?.index;
-    const last = prepared.measures.find(measure => measure.end === start + width)?.index;
-    if (first === undefined || last === undefined || !primaryLanes().every(lane => ranges.has(lane.id))) {
-      message = '请选中跨越全部常设声部的完整小节。';
-      controls();
-      return;
-    }
+  if (block) {
+    const { first, last, end } = block;
     const measures = structuredClone(score.measures.slice(first, last + 1));
     measures[0].meter = prepared.measures[first].meter;
     measures[0].key = prepared.measures[first].key;
-    structure = structuredClone({ measures, boundaries: Array.from({ length: measures.length + 1 }, (_, i) => boundaryAt(score, first + i)),
+    const roots = primaryLanes().map(lane => lane.id);
+    const sourceLanes = sources.map(lane => {
+      const main = roots.indexOf(lane.parent ?? lane.id);
+      const temporary = lane.parent ? { start: tick(ranges.get(lane.id)!.start - start), end: tick(ranges.get(lane.id)!.end - start),
+        name: lane.name, octave: lane.octave, displayOctave: lane.displayOctave, splitStart: lane.splitStart } : undefined;
+      return { main, temporary };
+    });
+    structure = structuredClone({ measures, lanes: sourceLanes,
+      boundaries: Array.from({ length: measures.length + 1 }, (_, i) => boundaryAt(score, first + i)),
       endings: (score.endings ?? []).map(ending => ({ ending, ...endingRange(ending, prepared.measures) }))
-        .filter(ending => ending.from >= start && ending.to <= start + width) });
+        .filter(ending => ending.from >= start && ending.to <= end) });
   }
   scoreClipboard = { start, width, notes: notes.map(entry => ({ ...entry, lane: entry.lane - firstLane })),
     marks: structuredClone(marks.map(entry => ({ ...entry, lane: entry.lane - firstLane }))), spans, whole, voiceCount, structure,
     tuplets: structuredClone(tuplets.map(group => ({ ...group, lane: String(lanes.indexOf(group.lane) - firstLane) }))) };
   lyricClipboard = undefined;
-  lyricClipboardAsText = '';
-  if (!cut) { message = '已复制到谱面剪贴板。'; controls(); return; }
+  lyricClipboardStamp = '';
+  if (!cut) {
+    message = structure ? `已复制 ${structure.measures.length} 个整小节及调拍、反复。请选择目标小节起点粘贴。` : '已复制到谱面剪贴板。';
+    controls();
+    return;
+  }
   commit(() => {
     if (score.tuplets && tuplets.length) score.tuplets = score.tuplets.filter(group => !tuplets.includes(group));
     if (whole) {
@@ -6677,14 +7394,15 @@ function pasteSelection() {
   if (!clip || unfocused) return;
   commit(() => {
     const first = score.lanes.findIndex(lane => lane.id === cursor.lane);
-    const target = score.lanes.slice(first, first + clip.voiceCount);
-    if (first < 0 || target.length < clip.voiceCount) throw Error('目标下方没有足够的声部可粘贴。');
-    const shift = (selection?.kind === 'extension' ? selection.at : cursor.at) - clip.start;
-    if (clip.structure) pasteStructure(clip.structure, target, shift);
+    const at = selection?.kind === 'extension' ? selection.at : cursor.at;
+    const shift = tick(at - clip.start);
+    const target = clip.structure ? pasteStructure(clip.structure, at, shift) : score.lanes.slice(first, first + clip.voiceCount);
+    if (!clip.structure && (first < 0 || target.length < clip.voiceCount)) throw Error('目标下方没有足够的声部可粘贴。');
     if (clip.whole) for (const lane of target) {
-      if (cursor.at < (lane.start ?? 0) || lane.end !== undefined && cursor.at + clip.width > lane.end)
-        throw Error('选段超出目标临时副线的范围。');
-      eraseInterval(score, lane.id, cursor.at, cursor.at + clip.width);
+      const start = Math.max(at, lane.start ?? 0);
+      const end = Math.min(tick(at + clip.width), lane.end ?? Infinity);
+      if (!clip.structure && (start > at || end < tick(at + clip.width))) throw Error('选段超出目标临时副线的范围。');
+      eraseInterval(score, lane.id, start, end);
     }
     const ids = new Map<string, string>();
     const newGroups = new Map(clip.tuplets.map(group => [group.id, uid()]));
@@ -6697,7 +7415,8 @@ function pasteSelection() {
       const touched = clip.whole ? cursor.at < tickEnd(existing) && cursor.at + clip.width > existing.at :
         clip.notes.some(entry => target[entry.lane].id === existing.lane && entry.note.at + shift < tickEnd(existing) &&
           tickEnd(entry.note) + shift > existing.at);
-      if (touched && !copiedGroups.some(group => group.lane === existing.lane && cursor.at <= existing.at &&
+      if (touched && clip.structure && at <= existing.at && tick(at + clip.width) >= tickEnd(existing)) replacedGroups.add(existing);
+      else if (touched && !copiedGroups.some(group => group.lane === existing.lane && cursor.at <= existing.at &&
         cursor.at + clip.width >= tickEnd(existing))) throw Error('粘贴不能覆盖已有多连音组的一部分或改变它的比例。');
     }
     for (const group of copiedGroups) {
@@ -6707,7 +7426,7 @@ function pasteSelection() {
         replacedGroups.add(existing);
       }
     }
-    if (copiedGroups.length) score.tuplets = [...(score.tuplets ?? []).filter(group => !replacedGroups.has(group)), ...copiedGroups];
+    if (copiedGroups.length || replacedGroups.size) score.tuplets = [...(score.tuplets ?? []).filter(group => !replacedGroups.has(group)), ...copiedGroups];
     for (const { note: source, tonalCenter, lane, rhythm } of clip.notes) {
       const note = structuredClone(source);
       ids.set(note.id, note.id = uid());
@@ -6720,7 +7439,8 @@ function pasteSelection() {
       insertCopiedNote(score, note);
       for (const { pick, appearance } of rhythm ?? []) updateAppearance({ ...pick, id: note.id, at: tick(pick.at + shift) }, appearance);
     }
-    for (const source of clip.spans) score.spans.push({ ...source, from: ids.get(source.from)!, to: ids.get(source.to)!,
+    for (const source of clip.spans) score.spans.push({ ...source,
+      id: clip.structure && source.id ? uid() : source.id, from: ids.get(source.from)!, to: ids.get(source.to)!,
       fromAt: source.fromAt === undefined ? undefined : source.fromAt + shift, toAt: source.toAt === undefined ? undefined : source.toAt + shift });
     for (const entry of clip.marks) {
       const lane = target[entry.lane].id;
@@ -6827,27 +7547,38 @@ function copyLyricSelection(picks: ElementSelection[], cut: boolean) {
     return cells.length ? [{ lane: ids.indexOf(lane) - firstLane, verse: verse - firstVerse, sourceVerse: verse, cells: structuredClone(cells) }] : [];
   }).sort((a, b) => a.lane - b.lane || a.verse - b.verse);
   if (!lyricClipboard.length) return;
-  lyricClipboardAsText = lyricClipboard.map(row => lyricPlainText(row.cells.map(cell => ({ text: cell.text, syllabicNext: cell.join })))).join('\n');
-  void writePlainClipboard(lyricClipboardAsText);
+  lyricClipboardStamp = uid();
+  const text = lyricClipboard.map(row => lyricPlainText(row.cells.map(cell => ({ text: cell.text, syllabicNext: cell.join })))).join('\n');
+  void writeLyricClipboard(text, lyricClipboardStamp);
   if (cut) commit(() => {
     for (const pick of picks) removePickedMark(pick);
     selection = range = selectedItems = lyricAnchor = lyricFocus = null;
   }, '已剪切歌词。');
   else { message = '已复制歌词，可直接粘贴到谱面或文本框。'; controls(); }
 }
-async function writePlainClipboard(text: string) {
-  try { await navigator.clipboard.writeText(text); }
-  catch {
-    const previous = document.activeElement as HTMLElement | null;
-    const area = document.createElement('textarea');
-    area.style.cssText = 'position:fixed;left:-10000px;top:0';
-    area.value = text;
-    document.body.append(area);
-    area.select();
-    document.execCommand('copy');
+async function writeLyricClipboard(text: string, stamp: string) {
+  const previous = document.activeElement as HTMLElement | null;
+  const area = document.createElement('textarea');
+  area.style.cssText = 'position:fixed;left:-10000px;top:0';
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  const includeStamp = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData('text/plain', text);
+    event.clipboardData.setData(lyricClipboardType, stamp);
+    event.preventDefault();
+  };
+  document.addEventListener('copy', includeStamp);
+  let copied = false;
+  try { copied = document.execCommand('copy'); }
+  catch { /* File origins can restrict clipboard access. */ }
+  finally {
+    document.removeEventListener('copy', includeStamp);
     area.remove();
     previous?.focus({ preventScroll: true });
   }
+  if (!copied) try { await navigator.clipboard.writeText(text); } catch { /* The score clipboard is available in the editor. */ }
 }
 function pasteLyricSelection(position?: LyricPosition) {
   if (!lyricClipboard?.length || unfocused) return;
@@ -6876,74 +7607,41 @@ function pasteLyricSelection(position?: LyricPosition) {
     selection = range = selectedItems = lyricAnchor = lyricFocus = null;
   }, '已按歌词位置粘贴。');
 }
-const lyricPreviewDialog = get<HTMLDialogElement>('lyric-preview-dialog');
-function lyricPreview() {
-  const verse = field('lyric-map-verse').valueAsNumber;
-  const text = get<HTMLTextAreaElement>('lyric-map-text').value.trim().replace(/\s+/gu, ' ');
-  const start = Math.min(cursor.at, range?.at ?? cursor.at);
-  const end = range ? Math.max(cursor.at, range.at) : Infinity;
-  const tokens = prepared.byLane.get(cursor.lane) ?? [];
-  const stops = new Set(lyricStops(tokens, lyricGroups(score, prepared, cursor.lane),
-    new Map(tokens.map(token => [token.at, lyricValue(token, verse)])),
-    selection?.kind === 'mark' && selection.field === 'lyric' ? cursor.at : undefined));
-  const candidates = tokens.filter(token => token.at >= start && token.at <= end);
-  const targets = candidates.filter(token => stops.has(token.at));
-  const words = new Map<number, string>(), joins = new Set<number>();
-  distributeLyrics(text, words, joins, { at: 0, offset: 0 }, false, at => at + 1);
-  return { verse, words, joins, targets, skipped: candidates.length - targets.length };
-}
-function drawLyricPreview() {
-  const { verse, words, joins, targets, skipped } = lyricPreview();
-  const count = (words.size ? Math.max(...words.keys()) : -1) + 1;
-  const extra = Math.max(0, count - targets.length);
-  get('lyric-map-summary').textContent = `${targets.length} 个唱位，跳过 ${skipped} 个位置。已配 ${Math.min(count, targets.length)} 位${extra ? `，超出 ${extra} 位` : `，余 ${targets.length - count} 位`}。`;
-  button('lyric-map-apply').disabled = !words.size || !!extra || !Number.isInteger(verse) || verse < 1 || verse > 20;
-  get('lyric-map-cells').replaceChildren(...Array.from({ length: Math.min(Math.max(count, targets.length), 600) }, (_, index) => {
-    const token = targets[index];
-    const cell = document.createElement('div');
-    cell.className = 'lyric-map-cell' + (token ? '' : ' extra');
-    const label = document.createElement('small');
-    label.textContent = token ? `小节 ${prepared.measures[token.measure].number}` : '无对应音符';
-    const word = document.createElement('span');
-    word.textContent = words.has(index) ? words.get(index)! + (joins.has(index) ? '‐' : '') : token ? lyricValue(token, verse) || '空' : '空';
-    cell.append(label, word);
-    return cell;
-  }));
-}
-function openLyricPreview() {
-  get('lyric-map-location').textContent = score.lanes.find(lane => lane.id === cursor.lane)?.name ?? '';
-  field('lyric-map-verse').value = String(verseNumber);
-  get<HTMLTextAreaElement>('lyric-map-text').value = '';
-  drawLyricPreview();
-  lyricPreviewDialog.showModal();
-}
-field('lyric-map-verse').oninput = get<HTMLTextAreaElement>('lyric-map-text').oninput = drawLyricPreview;
-button('lyric-map-close').onclick = () => lyricPreviewDialog.close();
-lyricPreviewDialog.querySelector('form')!.onsubmit = event => {
-  event.preventDefault();
-  if (button('lyric-map-apply').disabled) return;
-  const { verse, words, joins, targets } = lyricPreview();
-  lyricPreviewDialog.close();
-  commit(() => {
-    for (const [index, text] of words) {
-      const token = targets[index];
-      const note = fragment(token);
-      const previous = lyricValue(token, verse);
-      setVerseText(note, verse, text);
-      verseFor(note, verse).syllabicNext = joins.has(index) || undefined;
-      const pick = { kind: 'mark', id: note.id, field: 'lyric', verse } as const;
-      const format = faceAfterEdit(appearanceOf(score, pick)?.text, previous, text);
-      if (format) setTextAppearance(pick, format);
-    }
-  }, '已填写预览中的歌词。');
-};
-function pasteStructure(structure: CopiedStructure, target: Lane[], shift: number) {
+function pasteStructure(structure: CopiedStructure, at: number, shift: number) {
   const measures = measureTable(score);
-  const from = measures.findIndex(measure => measure.start === cursor.at);
+  const from = measures.findIndex(measure => measure.start === at);
   const end = from + structure.measures.length;
-  if (from < 0 || !primaryLanes().every(lane => target.includes(lane)) ||
-    structure.measures.some((measure, index) => measures[from + index]?.length !== measure.length))
-    throw Error('粘贴含调拍反复的小节需要从首声部的小节起点开始，并与目标各小节的实际时长一致。');
+  if (from < 0) throw Error('请点选目标小节起点的音符或休止符，再粘贴整小节。');
+  if (end > measures.length) throw Error('目标剩余小节不足，请先添加所需小节。');
+  if (structure.measures.some((measure, index) => measures[from + index].length !== measure.length))
+    throw Error('目标小节的实际时长与来源不一致。请先调整对应小节的实际拍号。');
+  const roots = primaryLanes();
+  if (roots.length !== structure.lanes.filter(lane => !lane.temporary).length) throw Error('来源和目标的常设声部数不同。');
+  const until = measures[end - 1].end;
+  const existingSides = score.lanes.filter(lane => lane.parent && lane.start! < until && lane.end! > at);
+  const used = new Set<Lane>();
+  const target = structure.lanes.map(entry => {
+    const main = roots[entry.main];
+    const temp = entry.temporary;
+    if (!temp) return main;
+    const start = tick(at + temp.start), stop = tick(at + temp.end);
+    if (existingSides.length) {
+      const found = existingSides.find(lane => !used.has(lane) && lane.parent === main.id &&
+        Math.max(at, lane.start!) === start && Math.min(until, lane.end!) === stop);
+      if (!found) throw Error('目标区域已有不同范围的临时声部，请先调整临时声部或改用空白小节。');
+      used.add(found);
+      return found;
+    }
+    const lane = addSideLane(score, main.id, start, stop);
+    Object.assign(lane, { name: temp.name, octave: temp.octave, displayOctave: temp.displayOctave, splitStart: temp.splitStart });
+    return lane;
+  });
+  if (existingSides.length !== used.size) throw Error('目标区域已有额外的临时声部，请先调整临时声部或改用空白小节。');
+  if (!existingSides.length) {
+    const created = new Set(target.filter(lane => lane.parent));
+    if (created.size) score.lanes = score.lanes.filter(lane => !created.has(lane))
+      .flatMap(lane => [lane, ...target.filter(child => created.has(child) && child.parent === lane.id)]);
+  }
   if (measures[end]) {
     if (!score.measures[end].meter) score.measures[end].meter = measures[end].meter;
     if (!score.measures[end].key && score.measures[end].tonic === undefined) score.measures[end].key = measures[end].key;
@@ -6960,18 +7658,18 @@ function pasteStructure(structure: CopiedStructure, target: Lane[], shift: numbe
       break: target > 0 && target < score.measures.length ? boundary.break : undefined };
     if (score.measures[target]) delete score.measures[target].system;
   }
-  if (structure.endings.length) {
-    const last = measures[end - 1].end;
+  if (score.endings?.length || structure.endings.length) {
     score.endings = (score.endings ?? []).filter(ending => {
       const existing = endingRange(ending, measures);
-      return existing.from < cursor.at || existing.to > last;
+      return existing.from < at || existing.to > until;
     });
     for (const { ending, from, to } of structure.endings) {
-      const copy = structuredClone(ending);
-      setEndingRange(score, copy, from + shift, to + shift);
+      const copy = { ...structuredClone(ending), id: uid() };
+      setEndingRange(score, copy, tick(from + shift), tick(to + shift));
       score.endings.push(copy);
     }
   }
+  return target;
 }
 function copyLyricText() {
   const picks = effectivePicks();
@@ -7004,6 +7702,7 @@ button('lyric-text-copy').onclick = async () => {
   catch { preview.focus(); preview.select(); document.execCommand('copy'); }
 };
 function moveCursor(direction: number, extend: boolean) {
+  if (input && repitch) { skipPitchInput(pitchInputTarget(), direction); controls(false); return; }
   const tokens = visibleTokens(cursor.lane);
   const index = tokens.findIndex(token => token.at === cursor.at);
   const token = tokens[index + direction];
@@ -7084,7 +7783,7 @@ document.addEventListener('keydown', event => {
   const octaveKey = imeBackquote || candidates.some(value => lowKeys.includes(value)) ? -1 :
     candidates.some(value => shortcuts.keys('temp-octave-高').includes(value)) ? 1 : 0;
   if (octaveKey && !unfocused) {
-    if (input || graceEdit) {
+    if (input || graceEdit || chord && !!tokenAt()?.note.pitches.length) {
       event.preventDefault();
       temporaryOctave = octaveKey;
       controls();
@@ -7115,7 +7814,7 @@ document.addEventListener('keydown', event => {
   flushAccidental();
   const digitSlot = tupletPrefix ? tupletDigitSlots.findIndex(id => shortcuts.keys(id).some(value => candidates.includes(value))) : -1;
   const startsTuplet = !tupletPrefix && shortcuts.keys('tuplet-prefix').some(value => candidates.includes(value));
-  if ((startsTuplet || digitSlot >= 0) && tupletTarget()) {
+  if (!(input && repitch) && (startsTuplet || digitSlot >= 0) && tupletTarget()) {
     event.preventDefault();
     if (event.repeat) return;
     if (digitSlot >= 0) { tupletPrefix = false; addTuplet(10 + digitSlot); }
@@ -7126,6 +7825,12 @@ document.addEventListener('keydown', event => {
   const scope = graceEdit ? 'grace' : input ? 'input' : 'edit';
   const entry = shortcuts.find(event, scope);
   if (!entry) return;
+  const deletingCustomSymbol = ['delete', 'erase-backward'].includes(entry.id) && customSymbolSelected();
+  if (input && repitch && !deletingCustomSymbol && (/^(?:tuplet[:\-]|erase-|duration-|dots-)/.test(entry.id) ||
+      ['delete', 'tie-key', 'slur-key', 'slur-close', 'chord-mode', 'rhythm-note'].includes(entry.id))) {
+    event.preventDefault();
+    return;
+  }
   if ((entry.id === 'transport' || entry.id === 'stop-playback') &&
       (key === ' ' || key === 'tab') && event.target !== get('desk')) return;
   if (key === 'tab' && event.target !== get('desk')) return;
@@ -7160,6 +7865,134 @@ function describePosition(at: number) {
   if (!measure) return at === prepared.measures.at(-1)?.end ? '谱末' : '—';
   const unit = QUARTER * 4 / measure.meter.denominator;
   return `第 ${measure.number} 小节 · 第 ${Number((1 + (at - measure.start) / unit).toFixed(2))} 拍`;
+}
+
+function selectionSummary(picks: ElementSelection[], token: Token | undefined, cursorLane: string | undefined) {
+  if (input || inline) return { title: input ? '录入点' : describeSelection(token),
+    location: [cursorLane, describePosition(cursor.at)].filter(Boolean).join(' · ') };
+  const items: ElementSelection[] = picks.length ? picks : signSelection ?
+    [{ kind: 'signature', index: signSelection.index, field: signSelection.kind }] : [];
+  if (!items.length) return { title: '未选中元素', location: '' };
+
+  const notes = new Map<string, Note>();
+  const noteFor = (id: string) => {
+    if (!notes.size) for (const note of score.notes) notes.set(note.id, note);
+    return notes.get(id);
+  };
+  const lanes = new Set<string>();
+  const counts = new Map<string, number>();
+  const soundEvents = new Set<string>();
+  let first = Infinity, last = -Infinity, inHeader = false;
+  function record(lane: string | undefined, ...times: (number | undefined)[]) {
+    if (lane) lanes.add(lane);
+    for (const at of times) if (at !== undefined) { first = Math.min(first, at); last = Math.max(last, at); }
+  }
+  for (const pick of items) {
+    let type: string;
+    switch (pick.kind) {
+      case 'pitch': {
+        const note = pickToken(pick)?.note ?? noteFor(pick.id);
+        type = note?.unpitched ? '节奏音符' : note?.pitches.length ? '音符' : '休止符';
+        const key = JSON.stringify([pick.id, pick.at]);
+        if (soundEvents.has(key)) continue;
+        soundEvents.add(key);
+        record(note?.lane, pick.at);
+        break;
+      }
+      case 'extension':
+      case 'generated-tie':
+        type = pick.kind === 'extension' ? '增时线' : '同音线';
+        record(noteFor(pick.id)?.lane, pick.at);
+        break;
+      case 'mark':
+        type = pick.field === 'lyric-extension' ? '歌词延长线' : markNames[pick.field] ?? '装饰音';
+        record(noteFor(pick.id)?.lane, (noteFor(pick.id)?.at ?? 0) + (pick.extension ?? 0));
+        break;
+      case 'grace':
+      case 'grace-line':
+        type = pick.kind === 'grace-line' ? '倚音连线' : '倚音';
+        record(noteFor(pick.id)?.lane, noteFor(pick.id)?.at);
+        break;
+      case 'custom-symbol':
+        type = '民乐或自定义符号';
+        record(noteFor(pick.note)?.lane, noteFor(pick.note)?.at);
+        break;
+      case 'span': {
+        const line = score.spans[pick.index];
+        type = line ? lineNames[line.kind] : '线条';
+        if (line) {
+          const from = noteFor(line.from), to = noteFor(line.to);
+          record(from?.lane, line.fromAt ?? from?.at, line.toAt ?? to?.at);
+          record(to?.lane);
+        }
+        break;
+      }
+      case 'tempo-mark': {
+        type = '速度记号';
+        const mark = tempoMark(pick.id);
+        record(undefined, mark?.at);
+        break;
+      }
+      case 'tempo-line': {
+        type = '渐变速度线';
+        const line = tempoLine(pick.id);
+        record(line?.lane, line?.from, line?.to);
+        break;
+      }
+      case 'ending': {
+        type = '反复房子';
+        const ending = score.endings?.[pick.index];
+        if (ending) {
+          const bounds = endingRange(ending, prepared.measures);
+          record(undefined, bounds.from, bounds.to);
+        }
+        break;
+      }
+      case 'chord-symbol': {
+        type = '和弦代号';
+        const chord = score.chordSymbols?.find(chord => chord.id === pick.id);
+        record(chord?.lane, chord?.at);
+        break;
+      }
+      case 'tuplet': {
+        type = '多连音';
+        const group = score.tuplets?.find(group => group.id === pick.id);
+        record(group?.lane, group?.at);
+        break;
+      }
+      case 'header':
+        type = markNames[pick.field];
+        inHeader = true;
+        break;
+      case 'lane-name':
+      case 'divisi-brace':
+        type = pick.kind === 'lane-name' ? '声部名' : '临时分部花括号';
+        record(pick.lane, pick.at);
+        break;
+      case 'staff-bracket':
+        type = '连谱号';
+        record(undefined, prepared.measures[pick.first]?.start);
+        break;
+      default:
+        type = { barline: '小节线', 'bar-fermata': '小节线延长记号', break: '换行或换页记号', signature: '调拍记号',
+          'measure-number': '小节号', 'staff-guide': '谱组纵线', route: '跳转与尾声记号' }[pick.kind];
+        if (pick.kind === 'signature' && pick.header) inHeader = true;
+        else record(undefined, prepared.measures[pick.index]?.start ?? prepared.measures.at(-1)?.end);
+        break;
+    }
+    counts.set(type, (counts.get(type) ?? 0) + 1);
+  }
+
+  const pick = items[0];
+  const title = items.length === 1 ?
+    (pick.kind === 'signature' ? pick.field === 'key' ? '调号' : '拍号'
+      : ['chord-symbol', 'custom-symbol', 'route', 'tuplet', 'staff-guide'].includes(pick.kind) ? [...counts.keys()][0]
+      : describeSelection(token) || [...counts.keys()][0]) :
+    '已选 ' + [...counts].map(([type, count]) => `${count} 个${type}`).join('、');
+  const laneNames = score.lanes.filter(lane => lanes.has(lane.id)).map(lane => lane.name || lane.id);
+  const where = first === Infinity ? '' : first === last ? describePosition(first) :
+    [describePosition(first), describePosition(last)].map(text => text.replace(' · ', '')).join('—');
+  return { title, location: [laneNames.join('、'), inHeader ? '标题区' : '', where].filter(Boolean).join(' · ') };
 }
 
 const lineNames: Record<Span['kind'], string> = { tie: '同音线', slur: '连音线', crescendo: '渐强线', diminuendo: '渐弱线', slide: '滑音', tremolo: '双音震音' };
@@ -7579,6 +8412,7 @@ const commands: Record<string, Command> = {
   preferences: { run: openPreferences },
   manual: { run: () => helpPages.openManual() },
   about: { run: () => get<HTMLDialogElement>('about').showModal() },
+  'version-history': { run: () => helpPages.openVersionHistory() },
   'save-as': { run: () => { void saveAs(); }, enabled: () => documents.includes(activeDocument) },
   'duplicate-document': { run: duplicateDocument, enabled: () => documents.includes(activeDocument) },
   fullscreen: { run: () => {
@@ -7626,13 +8460,14 @@ const commands: Record<string, Command> = {
   }, enabled: () => !input },
   'measure-context': { run: () => { if (contextMeasure) openMeasureProperties(contextMeasure.index, contextMeasure.lane); } },
   copy: { run: () => copySelection(false), enabled: () => !unfocused },
-  'copy-structure': { run: () => copySelection(false, true), enabled: () => !!range && !unfocused },
+  'copy-structure': { run: () => copySelection(false, true), enabled: () => !!selectedMeasureBlock() },
   cut: { run: () => copySelection(true), enabled: () => !unfocused },
   paste: { run: pasteSelection, enabled: () => (!!scoreClipboard || !!lyricClipboard) && !unfocused },
+  'copy-rhythm': { run: copySelectedRhythm, enabled: () => !unfocused && !!rhythmRange() },
+  'paste-rhythm': { run: pasteSelectedRhythm, enabled: () => !unfocused && !!rhythmClipboard && !!tokenAt() },
   'select-similar': { run: () => similarSelection(), enabled: () => !!selection || !!selectedItems?.length || !!signSelection },
   'context-similar': { run: () => { if (contextSimilar) similarSelection(contextSimilar); } },
   'copy-lyric-text': { run: copyLyricText, enabled: () => !unfocused },
-  'lyric-preview': { run: openLyricPreview, enabled: () => !input && !unfocused },
   'swap-voices:custom': { run: openSwapVoices, enabled: () => swapVoiceCount() >= 2 },
   'meter:custom': { run: () => openMeter(targetMeasure(), true) },
   'key:1': { run: () => openKey(1) },
@@ -7650,7 +8485,7 @@ const commands: Record<string, Command> = {
   fit: relay('fit'),
   transport: { run: togglePlayback },
   'export-xml': { run: launchExport },
-  delete: { run: () => input ? inputDelete(false) : clear(), enabled: () => input || effectivePicks().some(pick => pick.kind !== 'generated-tie') },
+  delete: { run: () => input && !customSymbolSelected() ? inputDelete(false) : clear(), enabled: () => input || effectivePicks().some(pick => pick.kind !== 'generated-tie') },
   'edit-element': {
     enabled: () => !!editableSelection() || selection?.kind === 'chord-symbol' || selection?.kind === 'route',
     run: () => {
@@ -7803,6 +8638,86 @@ function courtesyTargets(picks: ElementSelection[]) {
     return pitch ? [pitch] : [];
   });
 }
+type StackedPick = {
+  pick: ElementSelection; row: Element; left: number; right: number; rank: number; side: string;
+  system: boolean; group?: string;
+};
+function layerTargets(picks: ElementSelection[]): StackedPick[] {
+  const supported = picks.some(pick => pick.kind === 'custom-symbol' || pick.kind === 'chord-symbol' ||
+    pick.kind === 'tempo-mark' || pick.kind === 'tempo-line' || pick.kind === 'ending' || pick.kind === 'route' || isDynamic(pick) || pick.kind === 'mark' &&
+    !['lyric', 'lyric-extension', 'accidental', 'interNoteText'].includes(pick.field));
+  if (!supported) return [];
+  const targets = [...get('score').querySelectorAll<SVGGElement>('[data-stacked-mark]')].flatMap<StackedPick>(node => {
+    const row = node.closest('.voice-row');
+    const pick = elementFrom(node);
+    if (!row || !pick || node.closest('.score-invisible') || appearanceOf(score, pick)?.layout === false) return [];
+    const group = node.closest<SVGGElement>('[data-dynamic-group]')?.dataset.dynamicGroup;
+    const [left, right, , , rank, side, fixed, system] = node.dataset.stackedMark!.split(',');
+    return fixed === '1' ? [] : [{ pick, row, left: Number(left), right: Number(right), rank: Number(rank), side, system: system === '1', group }];
+  });
+  const ranks = new Map<string, number>();
+  for (const target of targets) if (target.group) ranks.set(target.group, Math.min(ranks.get(target.group) ?? Infinity, target.rank));
+  for (const target of targets) if (target.group) target.rank = ranks.get(target.group)!;
+  return targets;
+}
+function layerMoves(picks: ElementSelection[], direction: -1 | 1, targets = layerTargets(picks)) {
+  const selected = new Set(picks.map(appearanceKey));
+  const selectedGroups = new Set(targets.flatMap(target => target.group && selected.has(appearanceKey(target.pick)) ? [target.group] : []));
+  const isPicked = (target: StackedPick) => selected.has(appearanceKey(target.pick)) || !!target.group && selectedGroups.has(target.group);
+  const ordered = targets.filter(isPicked).sort((a, b) => a.rank - b.rank);
+  const moved = new Map<string, { pick: ElementSelection; rank: number }>();
+  for (const [index, item] of ordered.entries()) {
+    if (moved.has(appearanceKey(item.pick))) continue;
+    const neighbors = targets.filter(target => target.row === item.row && target.side === item.side &&
+      (item.pick.kind !== 'ending' && target.pick.kind !== 'ending' || item.system && target.system) &&
+      target.left < item.right && target.right > item.left && !isPicked(target) &&
+      (target.rank - item.rank) * direction > 0).sort((a, b) => (a.rank - b.rank) * direction);
+    const next = neighbors[0];
+    if (!next) continue;
+    const edges = neighbors.find(target => (target.rank - next.rank) * direction > 1e-10);
+    const distance = edges ? Math.abs(edges.rank - next.rank) : 1;
+    const fraction = .25 + .5 * (direction > 0 ? index + 1 : ordered.length - index) / (ordered.length + 1);
+    const rank = next.rank + direction * distance * fraction;
+    const members = item.group ? targets.filter(target => target.group === item.group) : [item];
+    for (const { pick } of members) moved.set(appearanceKey(pick), { pick, rank });
+  }
+  return [...moved.values()];
+}
+for (const [name, direction] of [['up', -1], ['down', 1]] as const) {
+  button('mark-layer-' + name).onclick = () => {
+    const moves = layerMoves(effectivePicks(), direction);
+    if (moves.length) commit(() => {
+      for (const { pick, rank } of moves) updateAppearance(pick, { ...appearanceOf(score, pick), stackOrder: rank });
+    }, '', false);
+  };
+}
+button('mark-layer-reset').onclick = () => {
+  const chosen = effectivePicks();
+  const picks = [...chosen, ...dynamicGroupMembers(chosen)].filter(pick => appearanceOf(score, pick)?.stackOrder !== undefined);
+  if (picks.length) commit(() => {
+    for (const pick of picks) {
+      const look = { ...appearanceOf(score, pick) };
+      delete look.stackOrder;
+      updateAppearance(pick, look);
+    }
+  }, '', false);
+};
+
+function arcSideTargets(picks: ElementSelection[]) {
+  return picks.filter(pick => {
+    const element = elementFor(pick);
+    return appearanceOf(score, pick)?.arcSide || element?.hasAttribute('data-long-arc-placement') ||
+      element?.querySelector('[data-long-arc-placement]');
+  });
+}
+selectField('mark-arc-side').onchange = () => {
+  const side = selectField('mark-arc-side').value;
+  const targets = arcSideTargets(effectivePicks());
+  if (targets.length) commit(() => {
+    for (const pick of targets) updateAppearance(pick, { ...appearanceOf(score, pick),
+      arcSide: side === 'inside' || side === 'outside' ? side : undefined });
+  }, '', false);
+};
 function renderBoundaryProperties() {
   const picks = effectivePicks();
   const pick = picks.length === 1 ? picks[0] : undefined;
@@ -7830,6 +8745,19 @@ function renderBoundaryProperties() {
   displayCheck(field('element-visible'), appearance.map(value => value?.visible !== false));
   displayCheck(field('element-layout'), appearance.map(value => value?.layout !== false));
   get('element-layout-label').hidden = !picks.length || !picks.every(usesLayout);
+  const layers = layerTargets(picks);
+  const moveUp = layers.length > 0 && layerMoves(picks, -1, layers).length > 0;
+  const moveDown = layers.length > 0 && layerMoves(picks, 1, layers).length > 0;
+  const customLayer = appearance.some(value => value?.stackOrder !== undefined) ||
+    (layers.length > 0 && dynamicGroupMembers(picks).some(pick => appearanceOf(score, pick)?.stackOrder !== undefined));
+  const arcSides = layers.length ? arcSideTargets(picks) : picks.filter(pick => appearanceOf(score, pick)?.arcSide);
+  get('mark-arc-side-label').hidden = !arcSides.length;
+  if (arcSides.length) displaySelect(selectField('mark-arc-side'), arcSides.map(pick => appearanceOf(score, pick)?.arcSide ?? 'auto'));
+  get('manual-mark-position').hidden = !appearance.some(value => value?.placement?.manualX !== undefined || value?.placement?.manualY !== undefined);
+  get('mark-layer-controls').hidden = !moveUp && !moveDown && !customLayer;
+  button('mark-layer-up').disabled = !moveUp;
+  button('mark-layer-down').disabled = !moveDown;
+  button('mark-layer-reset').disabled = !customLayer;
   button('reset-placement').hidden = !picks.every(canPosition) || !picks.some((pick, i) => {
     if (pick.kind === 'pitch' || pick.kind === 'extension') return rhythmPosition(pick).x;
     const p = appearance[i]?.placement;
@@ -7962,7 +8890,7 @@ for (const type of BRACKET_TYPES) commands['staff-bracket:' + type] = {
   enabled: () => !input && !unfocused && !!systemAtIndex(systemFocus) && (!!systemLane || !selection || selection.kind === 'pitch'),
   run: () => addStaffBracket(type)
 };
-for (const name of ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz']) commands['dynamic:' + name] = {
+for (const name of dynamicSymbols) commands['dynamic:' + name] = {
   enabled: () => textMarkTargets('dynamic').length > 0,
   run: () => applyTextMark('dynamic', name, true)
 };
@@ -8174,6 +9102,8 @@ function shortcutEntries() {
   command('copy', '复制所选元素', ['Ctrl+C'], edit);
   command('cut', '剪切所选元素', ['Ctrl+X'], edit);
   command('paste', '粘贴', ['Ctrl+V'], edit);
+  command('copy-rhythm', '复制节奏', ['Ctrl+Shift+C'], edit);
+  command('paste-rhythm', '粘贴节奏', ['Ctrl+Shift+V'], edit);
   command('lyric-edit', '谱面填词', ['L'], edit);
   command('transport', '播放／暂停', ['Space'], deskScopes);
   command('rewind', '返回起点', [], deskScopes);
@@ -8183,7 +9113,8 @@ function shortcutEntries() {
   command('zoom-in', '放大谱面', ['Shift+WheelUp'], deskScopes);
   command('zoom-out', '缩小谱面', ['Shift+WheelDown'], deskScopes);
   action('stop-playback', '停止／回位', ['Tab'], stopOrSeek, deskScopes, false, () => true);
-  action('mode', '切换音符输入', ['N'], () => graceEdit ? endGrace() : mode(), deskScopes, false, () => true);
+  action('mode', '切换音符输入', ['N'], () => graceEdit ? endGrace() : mode(input && repitch || !input), deskScopes, false, () => true);
+  action('repitch', '切换仅改音高', ['Shift+N'], () => mode(!(input && repitch), true), ['edit', 'input'], false, () => true);
   action('edit-cancel', '返回常规编辑', ['Escape'], () => graceEdit ? endGrace() : mode(false), deskScopes, false, () => true);
   action('chord-mode', '切换叠音输入', ['C'], () => button('chord').click(), scoreScopes, false);
   action('rhythm-note', '输入／改为节奏音符 X', ['X'], rhythmKey);
@@ -8192,12 +9123,16 @@ function shortcutEntries() {
   action('slur-close', '结束待定连音线', ['='], () => shortcutSlur(true), scoreScopes, false);
   action('select-all', '全选谱面元素', ['Ctrl+A'], selectAllElements, edit, false, () => true);
   action('dots-toggle', '切换附点', ['.'], changeDots, deskScopes);
+  action('dots-fill', '切换附点并补齐后音', ['>'], () => changeDots(undefined, true), edit);
   for (const [direction, suffix, key] of [[-1, '低', '['], [1, '高', ']']] as const) {
     action('octave-' + suffix, '调' + suffix + '八度', [key], () => changeOctave(direction), deskScopes);
   }
   action('temp-octave-高', '提高一八度／下一个音符临时高八度', ['8'], () => { temporaryOctave = 1; controls(); }, deskScopes, false);
   action('duration-half', '减半时值', ['A', '('], () => changeDurationRatio(.5), deskScopes);
-  action('duration-double', '增加一倍时值', ['S', ')'], () => changeDurationRatio(2), deskScopes);
+  action('duration-double', '增加一倍时值', ['S', ')', 'Shift+S'], () => changeDurationRatio(2), deskScopes);
+  action('duration-half-fill', '减半时值并补齐后音', ['Shift+A'], () => changeDurationRatio(.5, true), edit);
+  for (const [index, duration] of VALUES.entries()) if (durationKeys[index])
+    action('duration-fill-' + duration, '调整时值并在缩短时补齐后音', ['Shift+' + durationKeys[index]], () => setValue(duration, true), edit);
   for (const [index, duration] of VALUES.entries())
     action('duration-' + duration, '时值 · ' + (duration === 384 ? '全音符' : 384 / duration + ' 分音符'), durationKeys[index] ? [durationKeys[index]] : [],
       () => setValue(duration), deskScopes);
@@ -8237,7 +9172,7 @@ function shortcutEntries() {
   action('erase-backward', '删除所选元素／上一个输入音符', ['Backspace'], () => {
     if (graceEdit) deleteGraceGap(true);
     else if (signSelection) deleteSignature();
-    else if (input) inputDelete(true);
+    else if (input && !customSymbolSelected()) inputDelete(true);
     else commands.delete.run();
   }, deskScopes);
   action('measure-delete', '删除所选小节或临时声部片段', ['Shift+Delete'], () => deleteSelectedTemporaryVoices(true), edit, false);
@@ -8267,33 +9202,273 @@ function updateShortcutHints() {
       keycap = document.createElement('kbd');
       control.append(keycap);
     }
-    keycap.textContent = shortcuts.preferred(command) ?? '';
+    const preferred = shortcuts.preferred(command);
+    keycap.textContent = preferred ? shortcutKeyName(preferred, command) : '';
     keycap.hidden = !keys.length;
-    control.title = keys.join(' / ');
-    if (keys.length) control.setAttribute('aria-keyshortcuts', keys.join(' '));
+    control.title = keys.map(key => shortcutKeyName(key, command)).join(' / ');
+    if (keys.length) control.setAttribute('aria-keyshortcuts', keys.map(key => keyCombination(key, command)).join(' '));
     else control.removeAttribute('aria-keyshortcuts');
   }
   for (const keycap of document.querySelectorAll<HTMLElement>('button[data-command] > kbd')) {
     if (keycap.closest('[data-menu="file"]')) continue;
     const name = keycap.parentElement!.dataset.command!;
     const first = shortcuts.keys(name)[0];
-    keycap.textContent = first ?? '';
+    keycap.textContent = first ? shortcutKeyName(first, name) : '';
     keycap.hidden = !first;
   }
   for (const [id, command, label] of [['input-mode', 'mode', '切换音符输入'], ['save', 'save', '保存工程'],
-    ['help', 'help', '入门使用'], ['undo', 'undo', '撤销'], ['redo', 'redo', '重做']] as const) {
+    ['help', 'help', '入门使用'], ['toolbar-slur', 'slur-key', '连音线'], ['undo', 'undo', '撤销'], ['redo', 'redo', '重做']] as const) {
     const keys = shortcuts.keys(command);
     const control = button(id);
-    control.title = label + (keys.length ? `（${keys.join(' / ')}）` : '');
-    if (keys.length) control.setAttribute('aria-keyshortcuts', keys.join(' '));
+    control.title = label + (keys.length ? `（${keys.map(key => shortcutKeyName(key, command)).join(' / ')}）` : '');
+    if (keys.length) control.setAttribute('aria-keyshortcuts', keys.map(key => keyCombination(key, command)).join(' '));
     else control.removeAttribute('aria-keyshortcuts');
   }
 }
-const shortcuts = mountShortcuts(shortcutEntries(), downloadSheet, updateShortcutHints);
-const helpPages = mountHelpPages(shortcuts.keys, downloadSheet, pages => { void printManual(pages); });
+const shortcutCatalog = shortcutEntries();
+const shortcuts = mountShortcuts(shortcutCatalog, downloadSheet, updateShortcutHints);
+const helpPages = mountHelpPages(shortcuts.keys, downloadSheet, (pages, output) => { void printManual(pages, output); });
+const personalSymbols: SymbolDefinition[] = [];
+try {
+  const saved = JSON.parse(localStorage.getItem('shupu-symbols-v1') ?? '[]');
+  if (Array.isArray(saved)) personalSymbols.push(...saved.slice(0, 256).filter(validDefinition));
+} catch { /* Keep the built-in palette available. */ }
+const folkGroup = { title: '民乐符号', entries: [] as typeof symbolGroups[number]['entries'] };
+const personalGroup = { title: '自定义符号', entries: [] as typeof symbolGroups[number]['entries'] };
+symbolGroups.push(folkGroup, personalGroup);
+
+type CustomPick = Extract<ElementSelection, { kind: 'custom-symbol' }>;
+function customSymbolFor(pick: CustomPick) {
+  return score.notes.find(item => item.id === pick.note)?.customMarks?.find(mark => mark.id === pick.id);
+}
+function renderCustomSymbolProperties() {
+  const mark = selection?.kind === 'custom-symbol' ? customSymbolFor(selection) : undefined;
+  get('custom-symbol-properties').hidden = !mark;
+  if (!mark) return;
+  field('custom-symbol-name').value = mark.name;
+  field('custom-symbol-size').value = String(mark.size);
+  selectField('custom-symbol-side').value = mark.side;
+  selectField('custom-symbol-align').value = mark.align;
+}
+for (const property of ['size', 'side', 'align'] as const) {
+  get('custom-symbol-' + property).onchange = () => {
+    const mark = selection?.kind === 'custom-symbol' ? customSymbolFor(selection) : undefined;
+    if (!mark) return;
+    const value = field('custom-symbol-' + property).value;
+    const next = { ...mark, [property]: property === 'size' ? Number(value) : value };
+    if (validDefinition(next)) commit(() => Object.assign(mark, next));
+    else controls();
+  };
+}
+function insertCustomSymbol(definition: SymbolDefinition) {
+  const targets = [...new Set(noteTargets())];
+  if (!targets.length) return;
+  commit(() => {
+    const notes = new Set<Note>();
+    for (const token of targets) {
+      const existing = noteAt(score, { lane: token.note.lane, at: token.at });
+      notes.add(existing ?? fragment(token));
+    }
+    const picks = [...notes].map(note => {
+      if ((note.customMarks?.length ?? 0) >= 30) throw Error('一个音符最多可放置 30 个自定义符号。');
+      const id = uid();
+      (note.customMarks ??= []).push({ ...structuredClone(definition), id });
+      return { kind: 'custom-symbol', id, note: note.id } as const;
+    });
+    range = rangeTip = null;
+    selection = picks.length === 1 ? picks[0] : null;
+    selectedItems = picks.length > 1 ? picks : null;
+  });
+}
+function symbolEntries(kind: string, definitions: SymbolDefinition[]) {
+  return definitions.map((item, i) => {
+    const command = 'custom-symbol:' + kind + ':' + i;
+    commands[command] = { run: () => insertCustomSymbol(item), enabled: () => !!noteTargets().length };
+    const preview = item.vector ? symbolDrawing({ ...item, size: 20 }, 0, 0) : undefined;
+    return { command, glyph: item.text ?? '◇', title: item.name, search: item.search,
+      preview: preview ? '<svg width="52" height="22" viewBox="0 0 ' + Math.max(52, symbolWidth({ ...item, size: 20 })) + ' 22">' + preview + '</svg>' : undefined };
+  });
+}
+folkGroup.entries = symbolEntries('folk', traditionalSymbols);
+personalGroup.entries = symbolEntries('personal', personalSymbols);
 const workbench = mountWorkbench(commands, updateZoom);
+
+function saveSymbolLibrary() {
+  try { localStorage.setItem('shupu-symbols-v1', JSON.stringify(personalSymbols)); }
+  catch { message = '符号库无法存入浏览器，可导出符号包保留。'; }
+  personalGroup.entries = symbolEntries('personal', personalSymbols);
+  workbench.drawPalette();
+  workbench.setPanel('palette');
+}
+const symbolLibrary = get<HTMLDetailsElement>('symbol-library');
+const symbolManager = get<HTMLDialogElement>('symbol-manager');
+const symbolDesigner = get<HTMLDialogElement>('symbol-designer');
+document.addEventListener('pointerdown', event => {
+  if (!symbolLibrary.contains(event.target as Node)) symbolLibrary.open = false;
+});
+
+function symbolPreview(definition: SymbolDefinition, size: number) {
+  const item = { ...definition, size };
+  const width = symbolWidth(item);
+  return '<svg aria-hidden="true" width="' + width + '" height="' + size + '">' + symbolDrawing(item, 0, 0) + '</svg>';
+}
+
+async function symbolSvgFile(file: File) {
+  if (file.size > 250_000) throw Error('SVG 超过 250 KB。');
+  return readSymbolSvg(await file.text());
+}
+
+function designSymbol(definition: SymbolDefinition, index?: number) {
+  let drawing = definition.vector ? { vector: definition.vector } : { text: definition.text };
+  field('symbol-name').value = definition.name;
+  field('symbol-search').value = definition.search;
+  field('symbol-size').value = String(definition.size);
+  selectField('symbol-side').value = definition.side;
+  selectField('symbol-align').value = definition.align;
+  const preview = get('symbol-preview');
+  const status = get('symbol-edit-status');
+  status.hidden = true;
+  const refresh = () => {
+    const size = field('symbol-size').valueAsNumber;
+    preview.innerHTML = symbolPreview({ ...definition, ...drawing }, Math.max(6, Math.min(72, size || 14)));
+  };
+  field('symbol-size').oninput = refresh;
+  button('symbol-replace').onclick = () => field('symbol-replace-file').click();
+  field('symbol-replace-file').onchange = async () => {
+    const input = field('symbol-replace-file');
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      drawing = { vector: await symbolSvgFile(file) };
+      status.hidden = true;
+      refresh();
+    } catch (error) {
+      status.textContent = soundError(error);
+      status.hidden = false;
+    }
+  };
+  refresh();
+  symbolDesigner.returnValue = '';
+  symbolDesigner.onclose = () => {
+    if (symbolDesigner.returnValue !== 'save') return;
+    const next: SymbolDefinition = { name: field('symbol-name').value.trim(), search: field('symbol-search').value.trim(),
+      size: field('symbol-size').valueAsNumber, side: selectField('symbol-side').value as SymbolDefinition['side'],
+      align: selectField('symbol-align').value as SymbolDefinition['align'], ...drawing };
+    if (!validDefinition(next) || (index === undefined && personalSymbols.length >= 256)) {
+      message = '符号内容无效，或符号库已达到 256 项。';
+      controls();
+      return;
+    }
+    if (index === undefined) personalSymbols.push(next);
+    else personalSymbols[index] = next;
+    saveSymbolLibrary();
+    if (symbolManager.open) drawSymbolManager();
+  };
+  symbolDesigner.showModal();
+}
+
+function drawSymbolManager() {
+  const list = get('symbol-manager-list');
+  list.replaceChildren(...personalSymbols.map((definition, index) => {
+    const row = document.createElement('div');
+    row.className = 'symbol-manager-row';
+    const preview = document.createElement('div');
+    preview.innerHTML = symbolPreview(definition, 24);
+    const name = document.createElement('span');
+    name.textContent = definition.name;
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.textContent = '编辑…';
+    edit.onclick = () => designSymbol(definition, index);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '移出符号库';
+    remove.onclick = () => {
+      personalSymbols.splice(index, 1);
+      saveSymbolLibrary();
+      drawSymbolManager();
+    };
+    row.append(preview, name, edit, remove);
+    return row;
+  }));
+  if (!personalSymbols.length) list.textContent = '还没有自定义符号。';
+}
+
+button('symbol-manage').onclick = () => {
+  symbolLibrary.open = false;
+  drawSymbolManager();
+  symbolManager.showModal();
+};
+button('symbol-import').onclick = () => { symbolLibrary.open = false; field('symbol-file').click(); };
+field('symbol-file').onchange = async () => {
+  const fieldInput = field('symbol-file');
+  const file = fieldInput.files?.[0];
+  fieldInput.value = '';
+  if (!file) return;
+  try {
+    designSymbol({ name: file.name.replace(/\.svg$/i, '').slice(0, 80), search: '', size: 14,
+      side: 'above', align: 'center', vector: await symbolSvgFile(file) });
+  } catch (error) { message = soundError(error); controls(); }
+};
+button('symbol-pack-import').onclick = () => { symbolLibrary.open = false; field('symbol-pack-file').click(); };
+field('symbol-pack-file').onchange = async () => {
+  const fieldInput = field('symbol-pack-file');
+  const file = fieldInput.files?.[0];
+  fieldInput.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 4_000_000) throw Error('符号文件过大。');
+    const pack = JSON.parse(await file.text());
+    if (pack?.format !== 'shupu-symbols' || pack.version !== 1 || !Array.isArray(pack.symbols) ||
+        pack.symbols.length + personalSymbols.length > 256 || !pack.symbols.every(validDefinition))
+      throw Error('符号包不受支持，或导入后会超过 256 项。');
+    personalSymbols.push(...pack.symbols);
+    saveSymbolLibrary();
+  } catch (error) { message = soundError(error); controls(); }
+};
+button('symbol-export').onclick = () => {
+  symbolLibrary.open = false;
+  const used = score.notes.flatMap(note => note.customMarks ?? []).map(({ id: _id, ...mark }) => mark);
+  const symbols = [...new Map([...personalSymbols, ...used].map(mark => [JSON.stringify(mark), mark])).values()];
+  downloadSheet(new Blob([JSON.stringify({ format: 'shupu-symbols', version: 1, symbols }, null, 2)], { type: 'application/json' }),
+    '数谱-符号库.shupusymbols');
+};
 updateShortcutHints();
 mountNotationTools();
+mountToolbarDisplay();
+const commandAliases = new Map<string, string[]>();
+function addCommandAlias(id: string, label: string) {
+  const labels = commandAliases.get(id) ?? [];
+  labels.push(label);
+  commandAliases.set(id, labels);
+}
+for (const menu of document.querySelectorAll<HTMLDetailsElement>('.menu-bar > details')) {
+  for (const control of menu.querySelectorAll<HTMLButtonElement>('button[data-command], button[id]')) {
+    const label = Array.from(control.childNodes).filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim();
+    addCommandAlias(control.dataset.command ?? control.id, (menu.querySelector('summary')?.textContent ?? '') + ' ' + label);
+  }
+}
+for (const group of symbolGroups) for (const item of group.entries)
+  addCommandAlias(item.command, [group.title, item.title, item.glyph, item.search].join(' '));
+addCommandAlias('print', '文件 导出 MIDI WAV MP3 音频 SVG PNG PDF 印刷');
+addCommandAlias('score-navigation', '跳到小节 跳转 校对 反复 定位');
+addCommandAlias('repitch', '节奏不变 只改音高');
+const discoveryCommands = shortcutCatalog.filter(entry => !entry.fixed &&
+  entry.scopes.some(scope => scope === 'edit' || scope === 'input' || scope === 'grace'));
+const indexedCommands = new Set(discoveryCommands.map(entry => entry.id));
+mountCommandSearch([
+  ...discoveryCommands.map(entry => ({ ...entry, search: commandAliases.get(entry.id)?.join(' ') })),
+  ...([
+    ['measure-edit', '小节属性', '调号 拍号 反复 弱起'],
+    ['edit-element', '编辑选中记号', '修改文字 歌词 和弦 跳转'],
+    ['select-similar', '选择相似元素', '同类 批量 选区'],
+  ] as const).filter(([id]) => !indexedCommands.has(id)).map(([id, name, search]) => ({ id, name, search, ...commands[id] })),
+  { id: 'toolbar-display', name: '工具栏显示设置', search: '顶栏 显隐 显示 隐藏 排序 分隔线 齿轮', run: () => button('toolbar-display').click() },
+  { id: 'play-options', name: '播放设置', search: '节拍器 循环 预备拍 试听速度', run: () => button('play-settings-icon').click() },
+  { id: 'inspiration-all', name: '浏览全部灵感', search: '技巧 指南 深度 类别', run: () => button('inspiration-all').click() }
+], shortcuts.keys, () => inline?.kind ?? (graceEdit ? 'grace' : input ? 'input' : 'edit'), focus);
+mountInspirations();
 mountResizablePanels();
 updateZoom();
 button('rewind').onclick = () => {
@@ -8307,7 +9482,33 @@ button('rewind').onclick = () => {
   desk.scrollTop = 0;
   desk.scrollLeft = 0;
 };
+function rhythmContextItems(pick?: ElementSelection) {
+  if (unfocused || pick?.kind !== 'pitch' ||
+      !effectivePicks().every(item => item.kind === 'pitch' || item.kind === 'extension')) return [];
+  const source = rhythmRange();
+  const clip = rhythmClipboard;
+  let canCopy = false, canPaste = false;
+  if (source) try {
+    copyRhythm(score, source.lane, source.start, source.end);
+    canCopy = true;
+  } catch { /* An incomplete tie or tuplet is not a rhythm source. */ }
+  if (clip && tokenAt()) try {
+    const draft = structuredClone(score);
+    pasteRhythm(draft, cursor.lane, cursor.at, clip);
+    openScore(JSON.stringify(draft));
+    canPaste = true;
+  } catch { /* The current target cannot accept the copied rhythm. */ }
+  return canCopy || canPaste ? [
+    { command: 'copy-rhythm', label: '复制节奏', disabled: !canCopy },
+    { command: 'paste-rhythm', label: '粘贴节奏', disabled: !canPaste }
+  ] : [];
+}
 get('score').oncontextmenu = event => {
+  if (marquee?.right || performance.now() - ignoredRightDrag < 400) {
+    event.preventDefault();
+    if (marquee?.right) marquee.menu = event;
+    return;
+  }
   if (input || inline || drag) return;
   event.preventDefault();
   const target = (event.target as Element).closest<SVGGElement>('[data-element]');
@@ -8328,10 +9529,12 @@ get('score').oncontextmenu = event => {
     lastClick = last;
     lastTextClick = null;
   }
+  const rhythms = rhythmContextItems(pick);
   const items = [
     { command: 'copy', label: '复制' },
     { command: 'cut', label: '剪切' },
     { command: 'paste', label: '粘贴' },
+    ...rhythms,
     ...(editableSelection() || selection?.kind === 'chord-symbol' || selection?.kind === 'route' ? [{ command: 'edit-element', label: '编辑记号' }] : []),
     ...(contextSimilar ? [{ command: 'context-similar', label: '选择相似元素…' }] : []),
     { command: 'properties', label: '选中对象的属性' },

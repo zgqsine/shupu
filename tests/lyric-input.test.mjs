@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { appearanceKey, engrave } from '../dist/engrave.js';
-import { insertLyrics, lyricGroups, lyricStops } from '../dist/lyric-input.js';
+import { distributePastedLyrics, insertLyrics, lyricGroups, lyricStops } from '../dist/lyric-input.js';
 import { notation } from '../dist/notation.js';
 import { newScore, openScore, setSpanEnd, setSpanTime, writeNote } from '../dist/score.js';
 
@@ -73,6 +73,18 @@ test('Chinese advances, initial punctuation appends to the previous word without
   assert.equal(words.get(96), '好！,?世界,x');
   insertLyrics(' hello.', words, caret, false, next);
   assert.equal(words.get(384), 'hello.');
+});
+
+test('plain lyric paste ignores Chinese whitespace, separates English once, and stops at capacity', () => {
+  const run = (text, slots = 8) => {
+    const words = new Map(), joins = new Set();
+    const extra = distributePastedLyrics(text, words, joins, { at: 0, offset: 0 }, false, at => at + 1 < slots ? at + 1 : undefined);
+    return [[...words.values()], [...joins], extra];
+  };
+  assert.deepEqual(run('  我　\r\n 爱\t你'), [['我', '爱', '你'], [], false]);
+  assert.deepEqual(run('Hel-lo   世\n界  again'), [['Hel', 'lo', '世', '界', 'again'], [0], false]);
+  assert.deepEqual(run('我爱！北京', 2), [['我', '爱！'], [], true]);
+  assert.deepEqual(run('one   two', 1), [['one'], [], true]);
 });
 
 test('an empty verse being edited appears below all preceding rows at the same beat', () => {

@@ -8,3 +8,18 @@ Copyright 2026 赵冠乔
 
 部分记谱符号矢量轮廓源自 Bravura v1.455（Steinberg Media Technologies GmbH）。
 相关版权和 SIL Open Font License 1.1 条款见 Bravura-OFL.txt。
+
+MP3 导出使用未修改的 lamejs 1.2.1（LAME/JavaScript），按 GNU LGPL 条款分发。
+许可证原文见 LAME-LGPL-2.1.txt；上游 https://lame.sourceforge.io/ 。
+对应源码和构建文件见 https://registry.npmjs.org/lamejs/-/lamejs-1.2.1.tgz 。
+使用 npm ci、npm run build 可重建单文件。构建时可在 SHUPU_MP3_ENCODER 环境变量中指定替代的兼容编码器 JS 文件。
+
+内置音色采样独立于软件源码许可证。
+钢琴采样来自 FreePats 项目 Kawai upright piano 的 UprightPianoKW-small-SF2-20190703 版，按 CC0 1.0 提供。
+来源和制作人员信息：https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+完整条款见 assets/FreePats-CC0.txt。
+合唱采样来自 MS Basic 的 Ahh Choir（FluidR3），按 MIT 许可证提供。
+来源：https://github.com/mrbumpy409/MS_Basic/tree/112717949aa21c2efffb77a65c5ba34c38b00338
+完整条款及版权见 assets/MS-Basic-LICENSE.txt。
+数谱抽取、裁剪并重采样为 22.05 kHz 单声道。带音头合唱叠加钢琴与合唱采样。
+可用 Python 3 和 FFmpeg 运行 build-reference-sounds.py 重建采样文件，npm run build 将采样打入单文件。

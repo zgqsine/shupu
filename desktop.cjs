@@ -56,8 +56,9 @@ app.whenReady().then(() => {
   ipcMain.handle('export-pdf', async (event, output) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return false;
     const result = await dialog.showSaveDialog(window, {
-      title: output === 'manual' ? '导出功能手册 PDF' : '导出总谱 PDF',
-      defaultPath: output === 'manual' ? '数谱功能手册.pdf' : '合唱总谱.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      title: output === 'history' ? '导出版本历史 PDF' : output === 'manual' ? '导出功能手册 PDF' : '导出总谱 PDF',
+      defaultPath: output === 'history' ? '数谱版本历史.pdf' : output === 'manual' ? '数谱功能手册.pdf' : '合唱总谱.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
     });
     if (result.canceled || !result.filePath) return false;
     const pdf = await window.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true });

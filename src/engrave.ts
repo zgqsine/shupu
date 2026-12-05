@@ -192,7 +192,7 @@ function glyphs(token: Token, lane: Lane, score: Score, tonic: number, fontSize:
   const ordered = pitchOrder(token.note, original).map(item => original === tonic ? item :
     { ...item, pitch: pitchAtSound(sound(item.pitch, original), tonic) });
   const parent = lane.parent ? score.lanes.find(parent => parent.id === lane.parent) : undefined;
-  const center = parent?.displayOctave ?? lane.displayOctave ?? lane.octave;
+  const center = notationOctaveCenter(lane, parent);
   let y = 0;
   return ordered.map((item, depth) => ({ ...item, depth, y: 0, octave: item.pitch.octave - center })).reverse().map((item, index, stack) => {
     if (index) y -= (fontSize + 8) * chordScale + Math.max(0, stack[index - 1].octave) * 4 + Math.max(0, -item.octave) * 4;
@@ -200,6 +200,9 @@ function glyphs(token: Token, lane: Lane, score: Score, tonic: number, fontSize:
   }).reverse();
 }
 
+import { symbolDrawing, symbolWidth } from './custom-symbols.js';
+
+import { notationOctaveCenter } from './score.js';
 export type ElementSelection =
   | { kind: 'barline'; index: number }
   | { kind: 'bar-fermata'; index: number }
@@ -212,6 +215,7 @@ export type ElementSelection =
   | { kind: 'tempo-mark'; id: string }
   | { kind: 'tempo-line'; id: string }
   | { kind: 'chord-symbol'; id: string }
+  | { kind: 'custom-symbol'; id: string; note: string }
   | { kind: 'route'; id: string; index: number }
   | { kind: 'tuplet'; id: string }
   | { kind: 'grace'; id: string; side: GraceSide; note: string; index: number }
@@ -231,6 +235,7 @@ export function appearanceKey(element: ElementSelection) {
   if (element.kind === 'staff-bracket') return JSON.stringify([element.kind, element.id, element.first]);
   if (element.kind === 'tempo-mark' || element.kind === 'tempo-line' || element.kind === 'tuplet' ||
     element.kind === 'chord-symbol' || element.kind === 'route') return JSON.stringify([element.kind, element.id]);
+  if (element.kind === 'custom-symbol') return JSON.stringify([element.kind, element.note, element.id]);
   if (element.kind === 'grace') return JSON.stringify([element.kind, element.id, element.side, element.note, element.index]);
   if (element.kind === 'grace-line') return JSON.stringify([element.kind, element.id, element.side, element.link]);
   if (element.kind === 'lane-name') return JSON.stringify([element.kind, element.lane, element.at, element.field]);
@@ -289,12 +294,27 @@ export function localCeiling(base: number, left: number, right: number,
   return boxes.reduce((height, box) => left < box.right && right > box.left ? Math.min(height, box.top) : height, base);
 }
 
+export const MARK_LAYERS = [
+  ['ending', '反复房子'], ['rehearsal', '排练标记'], ['route', '跳转与尾声记号'], ['chord', '和弦代号'],
+  ['text', '表情文字'], ['tempo', '速度记号'], ['dynamic', '力度记号'],
+  ['custom', '民乐与自定义符号'], ['breath', '换气记号'], ['fermata', '延长记号'],
+  ['ornament', '装饰音'], ['accent', '重音'], ['tenuto', '保持音'], ['staccato', '断音'],
+  ['dynamic-line', '渐强渐弱线'], ['tempo-line', '渐快渐慢线']
+] as const;
+export type MarkLayer = typeof MARK_LAYERS[number][0];
+export function markLayerOrder(value?: unknown): MarkLayer[] {
+  const names = MARK_LAYERS.map(([key]) => key);
+  const requested = Array.isArray(value) ? value.filter((key): key is MarkLayer => names.includes(key)) : [];
+  return [...new Set([...(requested.includes('ending') ? [] : ['ending' as const]), ...requested, ...names])];
+}
+
 export type GraceCaret = { id: string; side: GraceSide; gap: number };
+export type EngravedPage = { before: string; systems: string[]; after: string };
 export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
   selection: ElementSelection | null = null, input = false, prepared = notation(score),
   lyricEdit?: { lane: string; at: number; verse: number; rows?: number[] }, selectedEnd?: CurveHandle, graceCaret?: GraceCaret,
   pendingSlur?: { id: string; at: number; lane: string },
-  display?: { showLyrics?: boolean; showDynamics?: boolean; showNames?: boolean }) {
+  display?: { showLyrics?: boolean; showDynamics?: boolean; showNames?: boolean }, layerOrder = markLayerOrder(), editor = false) {
   const { measures, tokens, links, byLane, accidentals } = prepared;
   const signAt = (token: Token, index: number) => {
     const alter = accidentals.signs.get(token)?.[index];
@@ -777,8 +797,8 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
     }
     return { ...accepted, overflow, overfull: accepted.width > right };
   }
-  const wrap = (element: ElementSelection, shape: string, picked: boolean) =>
-    `<g class="score-element${picked ? ' picked' : ''}${appearance(element)?.visible === false ? ' score-invisible' : ''}" data-element="${escape(JSON.stringify(element))}">${shape}</g>`;
+  const wrap = (element: ElementSelection, shape: string, picked: boolean, attributes?: string) =>
+    `<g class="score-element${picked ? ' picked' : ''}${appearance(element)?.visible === false ? ' score-invisible' : ''}" data-element="${escape(JSON.stringify(element))}"${attributes ? ' ' + attributes : ''}>${shape}</g>`;
   const signature = (index: number, field: 'key' | 'meter', shape: string, title = false) => {
     const pick = { kind: 'signature', index, field, header: title ? true : undefined } as const;
     return `<g class="signature${appearance(pick)?.visible === false ? ' score-invisible' : ''}" data-signature="${index}" data-signature-kind="${field}"${title ? ' data-title-signature=""' : ''}>${shape}</g>`;
@@ -882,12 +902,14 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
   type VoiceBand = { start: number; end: number; lanes: Lane[] };
   type DivisiOffsets = Map<VoiceBand, Map<string, number>>;
   function drawSystem(group: Diagram[], spacing: Spacing, marginLeft: number, LEFT: number, rightEdge: number, shown: SystemProjection,
-    local?: { bands: Map<string, VoiceBand[]>; offsets: DivisiOffsets }) {
+    local?: { bands: Map<string, VoiceBand[]>; offsets: DivisiOffsets }, arcRaises = new Map<string, number>(), arcRetries = 3) {
 
     const warnings = new Set<string>();
     const start = group[0].start;
     const end = group.at(-1)!.end;
     const active = shown.voice.visible;
+    const pendingArcRaises = new Map(arcRaises);
+    let needsArcRetry = false;
     const hasDivisi = active.some(lane => lane.parent);
     const mainLanes = shown.roots;
     const groupLanes = new Map(mainLanes.map(parent => [parent.id, active.filter(lane => lane.parent === parent.id)]));
@@ -1087,31 +1109,8 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
     const numbered = group.map((measure, index) => score.measureNumbers !== 'hide' &&
       (measure.numberDisplay === 'show' || !index && measure.numberDisplay !== 'hide'));
     let systemDrawing = '';
-    const systemInk: InkBox[] = [];
     const endings = endingsWithTimes.filter(({ from, to }) => from < end && to > start);
-    let endingBottom = 12;
-    for (const { ending, index, from, to } of endings) {
-      const head = from >= start;
-      const tail = to <= end;
-      const element = { kind: 'ending', index } as const;
-      const p = placement(element);
-      const startX = !head ? LEFT : ending.fromAt === undefined ? barEdge(ending.start - 1, LEFT) : relative(from);
-      const endX = !tail ? rightEdge : ending.toAt === undefined ? barEdge(ending.end) : relative(to);
-      const [left, right] = lineEnds(startX, endX, head, tail, p, head ? ending.passes.length * 10 + 12 : 4);
-      let shape = line(left, 15, right, 15) + line(left, 15, right, 15, 'line-hit');
-      if (head) shape += line(left, 15, left, 28)
-        + text(left + 5, 25, ending.passes.join(',') + '.', 'ending-pass-number', 'start');
-      if (tail && !ending.open) shape += line(right, 15, right, 28);
-      const picked = !input && selection?.kind === 'ending' && selection.index === index;
-      if (picked) shape += (head ? makeHandle('from', left, 15) : '') + (tail ? makeHandle('to', right, 15) : '');
-      const x = clamp(p.x ?? 0, marginLeft - left, rightEdge - right);
-      const y = Math.max(-11, p.y ?? 0);
-      if (occupies(element)) {
-        endingBottom = Math.max(endingBottom, 28 + y);
-        systemInk.push({ left: left + x, right: right + x, top: 14 + y, bottom: 29 + y });
-      }
-      systemDrawing += wrap(element, shift(shape, x, y), picked);
-    }
+    const endingBottom = 12;
     const endIndex = group.at(-1)!.index + 1;
     const manualBreak = boundaryAt(score, endIndex).break;
     if (manualBreak) systemDrawing += wrap({ kind: 'break', index: endIndex },
@@ -1185,6 +1184,15 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
           drawing += signature(measure.index, 'meter', meterShape(x, dy, measure.meterWidth, measure.meterLabel, measure.meter.denominator));
         }
       });
+      const caretPosition = (token: Token) => {
+        const y = offset(lane, token.at);
+        const x = relative(token.at, lane.id);
+        const left = Math.min(x - 10, ...glyphMap.get(token)!.filter(glyph => signAt(token, glyph.index)).map(glyph => {
+          const ink = accidentalInk(token, glyph.pitch, digitHalf);
+          return x - 2 - ink.gap - ink.width + (placement(markOf(token, 'accidental', undefined, glyph.index)).x ?? 0);
+        }));
+        return [Math.max(LEFT + 1, left), y - 14, y + (glyphMap.get(token)!.at(-1)?.y ?? 0) + 12];
+      };
       const digitClearance = new Map<Token, number>();
       const picked = (element: ElementSelection) => !input && (element.kind !== 'pitch'
         ? !!selection && appearanceKey(element) === appearanceKey(selection)
@@ -1193,8 +1201,8 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
           : element.at === cursor.at && (selection
             ? selection.kind === 'pitch' && element.index === selection.index
             : element.index === (glyphMap.get(items.find(token => token.at === element.at)!)?.[0]?.index ?? 0))));
-      const label = (element: ElementSelection, shape: string) =>
-        wrap(element, shape, picked(element));
+      const label = (element: ElementSelection, shape: string, attributes?: string) =>
+        wrap(element, shape, picked(element), attributes);
       const placed = (element: ElementSelection, shape: string, box: InkBox, right = rightEdge, reference = box, profile?: InkBox[], above = false) => {
         const p = placement(element);
         const dx = clamp(p.x ?? 0, marginLeft - reference.left, right - reference.right);
@@ -1202,8 +1210,75 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const dy = above ? Math.min(p.y ?? 0, ...related.map(other => other.top - box.bottom - 1.5))
           : p.x || p.y ? legalY(p.y ?? 0, related.map(other => [other.top - reference.bottom - 1, other.bottom - reference.top + 1])) : 0;
         const moved = offsetBox(box, dx, dy);
-        if (occupies(element)) obstacles.push(...(profile ? profile.map(section => offsetBox(section, dx, dy)) : [moved]));
-        return { drawing: label(element, shift(shape, dx, dy)), dx, dy, box: moved };
+        const ink = profile ? profile.map(section => offsetBox(section, dx, dy)) : [moved];
+        if (occupies(element)) obstacles.push(...ink);
+        return { drawing: label(element, shift(shape, dx, dy)), dx, dy, box: moved, ink };
+      };
+      type StackOptions = { system?: boolean; ink?: InkBox[]; right?: number; ignores?: (box: InkBox) => boolean };
+      type StackedMark = StackOptions & {
+        element: ElementSelection; shape: string; box: InkBox; side: 'above' | 'below'; rank: number; gap: number;
+        draw?: (box: InkBox, dx: number, dy: number, attributes: (shift?: number) => string, warning: string) => void;
+      };
+      const stacked: StackedMark[] = [];
+      const stack = (layer: MarkLayer, element: ElementSelection, shape: string, box: InkBox, gap = 2,
+        side: StackedMark['side'] = 'above', draw?: StackedMark['draw'], options?: StackOptions) => {
+        const rank = appearance(element)?.stackOrder ?? layerOrder.indexOf(layer) - stacked.length * 1e-7;
+        stacked.push({ element, shape, box, side, rank, gap, draw, ...options });
+      };
+      const pinned = new Set<InkBox>();
+      const longArcs: { key: string; left: number; right: number; profile: InkBox[]; movable: boolean }[] = [];
+      const drawStackedMark = (item: StackedMark, manual: boolean) => {
+        const { element, box, gap, side, rank } = item;
+        const p = placement(element);
+        const dx = clamp(p.manualX ?? p.x ?? 0, marginLeft - box.left, rightEdge - (item.right ?? box.right));
+        const left = box.left + dx, right = box.right + dx;
+        const near = obstacles.filter(other => intersectsX(other, left, right) && !item.ignores?.(other));
+        const arcs = side === 'above' && !item.system && !item.draw ? longArcs.flatMap(arc => {
+          if (left < arc.left + 8 || right > arc.right - 8) return [];
+          const bottom = Math.max(...arc.profile.filter(other => intersectsX(other, left, right)).map(other => other.bottom));
+          return Number.isFinite(bottom) ? [{ arc, bottom }] : [];
+        }) : [];
+        const arc = arcs.sort((a, b) => b.bottom - a.bottom)[0];
+        let dy = p.manualY ?? 0;
+        if (!manual) {
+          const spaces = near.flatMap(other => (item.ink ?? [box]).filter(part => intersectsX(other, part.left + dx, part.right + dx))
+            .map(part => ({ pinned: pinned.has(other), gap: [other.top - part.bottom - gap, other.bottom - part.top + gap] as [number, number] })));
+          const blockers = spaces.map(space => space.gap);
+          const regular = spaces.filter(space => !space.pinned).map(space => space.gap);
+          const automatic = side === 'above' ? Math.min(0, ...regular.map(([lo]) => lo))
+            : Math.max(0, ...regular.map(([, hi]) => hi));
+          dy = legalY(automatic + (p.y ?? 0), blockers);
+          if (p.y === undefined && (side === 'above' ? dy > 0 : dy < 0)) dy = side === 'above'
+            ? Math.min(0, ...blockers.map(([lo]) => lo)) : Math.max(0, ...blockers.map(([, hi]) => hi));
+          if (arc && appearance(element)?.arcSide === 'outside') {
+            const ceiling = Math.min(...arc.arc.profile.filter(other => intersectsX(other, left, right)).map(other => other.top)) - box.bottom - gap;
+            dy = legalY(Math.min(dy, ceiling), [...blockers, [ceiling, Infinity]]);
+          }
+          if (arc && appearance(element)?.arcSide === 'inside') {
+            const inner = near.filter(other => !arc.arc.profile.includes(other) && other.bottom > arc.bottom);
+            const under = Math.min(0, ...inner.map(other => other.top - box.bottom - gap)) + Math.min(0, p.y ?? 0);
+            const missing = arc.bottom + gap - (box.top + under);
+            if (missing <= 0) dy = under;
+            else if (arcRetries > 0 && arc.arc.movable && occupies(element)) {
+              const more = Math.min(28, (arcRaises.get(arc.arc.key) ?? 0) + missing + 2);
+              if (more > (pendingArcRaises.get(arc.arc.key) ?? 0)) {
+                pendingArcRaises.set(arc.arc.key, more);
+                needsArcRetry = true;
+              }
+            }
+          }
+        }
+        const moved = offsetBox(box, dx, dy);
+        const metadata = (shift = 0) => `data-stacked-mark="${[left, right, moved.top + shift, moved.bottom + shift, rank, side, Number(manual), Number(!!item.system)].join(',')}" data-mark-offset="${dx},${dy + shift}"${arc ? ' data-long-arc-placement=""' : ''}`;
+        const clash = (manual || p.manualX !== undefined) && near.some(other => moved.top < other.bottom && moved.bottom > other.top);
+        const warning = clash ? `<rect class="manual-mark-overlap" fill="none" x="${moved.left - .5}" y="${moved.top - .5}" width="${right - left + 1}" height="${moved.bottom - moved.top + 1}"/>` : '';
+        if (item.draw) item.draw(moved, dx, dy, metadata, warning);
+        else interactive += label(element, shift(item.shape, dx, dy) + warning, metadata());
+        if (occupies(element)) {
+          const ink = item.ink ? item.ink.map(section => offsetBox(section, dx, dy)) : [moved];
+          obstacles.push(...ink);
+          if (manual) for (const section of ink) pinned.add(section);
+        }
       };
       const dragging = selection?.kind === 'span'
         && score.notes.find(note => note.id === score.spans[selection.index]?.from)?.lane === lane.id;
@@ -1255,7 +1330,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
           x + (at === token.at ? ink?.graceTrail ?? graceGap(side) + digitHalf : graceGap(side) + 5);
         const baseline = y - graceSize * .95 + dy;
         let bottom = baseline + graceSize * .24;
-        const centerOctave = lane.displayOctave ?? laneMap.get(lane.parent ?? lane.id)?.displayOctave ?? lane.octave;
+        const centerOctave = notationOctaveCenter(lane, laneMap.get(lane.parent ?? ''), true);
         const beamBase = baseline + engraving.graceBeamGap;
         const tops = new Map<string, number>();
         for (const [i, { event, picks, signs, center, left: inkLeft, right: inkRight, bars }] of events.entries()) {
@@ -1354,7 +1429,6 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
       const internalWedge = (link: Link, entry: typeof tuplets[number]) =>
         (link.kind === 'crescendo' || link.kind === 'diminuendo') &&
         (link.fromAt ?? link.from.at) >= entry.first.at && (link.toAt ?? link.to.at) <= lastAnchor(entry);
-      const laidWedges = new Set<Link>();
       const emitTuplet = (entry: typeof tuplets[number]) => {
         if (tupletRoofs.has(entry.group.id)) return;
         const { group, first, last, members } = entry;
@@ -1366,7 +1440,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const top = Math.min(...members.map(item => digitClearance.get(item)!), ...innerRoofs
           .filter(ink => ink.from >= first.at && ink.to <= lastAnchor(entry)).map(ink => ink.top),
           ...children.map(child => tupletRoofs.get(child.group.id)!.top)) - 4 -
-          (spans.some(link => internalWedge(link, entry) && !laidWedges.has(link)) ? 14 : 0);
+          (spans.some(link => internalWedge(link, entry)) ? 14 : 0);
         const mid = (x1 + x2) / 2;
         const parent = (score.tuplets ?? []).find(item => item.id === group.parent);
         const identity = Math.abs(group.length / tupletScale(parent) - tupletWritten(group)) < 1e-6;
@@ -1450,7 +1524,9 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
               Math.min(localCeiling, ...room, ...enclosed.map(token => digitClearance.get(token)!))) - 8;
             return Math.min(base - height, available, ...room.map(y => y - .5));
           };
-          const roof = roofAt(from, to, p.height);
+          const key = appearanceKey(element);
+          const rise = link.kind === 'slur' && !short ? arcRaises.get(key) ?? 0 : 0;
+          const roof = roofAt(from, to, (p.height ?? 0) + rise);
           const geometry = arcGeometry(from, to, short, roof, head, tail);
           const shape = path(geometry.path, `arc ${link.kind}`);
           const handles = picked(element) ? (head ? makeHandle('from', ...from, headAnchor?.maxY) : '') + (tail ? makeHandle('to', ...to, tailAnchor?.maxY) : '') +
@@ -1468,7 +1544,12 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
             { left: from[0], right: to[0], top: geometry.top, bottom: Math.max(head ? from[1] : roof, tail ? to[1] : roof) }, rightEdge,
             { left: initialFrom[0], right: initialTo[0], top: reference.top, bottom: Math.max(head ? initialFrom[1] : referenceRoof, tail ? initialTo[1] : referenceRoof) }, profile);
           interactive += result.drawing;
-          if (occupies(element)) innerRoofs.push({ from: link.from.at, to: link.to.at, top: result.box.top });
+          if (occupies(element)) {
+            innerRoofs.push({ from: link.from.at, to: link.to.at, top: result.box.top });
+            if (link.kind === 'slur' && !short) longArcs.push({ key, left: result.box.left, right: result.box.right,
+              movable: !p.height && !p.y,
+              profile: result.ink });
+          }
           if (!innerTie && occupies(element)) {
             roofs.push({ start: result.box.left, end: result.box.right, y: result.box.top, from: link.from.at, to: link.to.at });
           }
@@ -1640,7 +1721,9 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
           if (hasDivisi) reserve(x - 2, x + 2, baseline - style.lyric.size, baseline + 4);
         }
         if (!token.exact) warnings.add('谱中存在首版无法精确绘制的细分时值。');
-        if (!ordered.length) interactive += label({ kind: 'pitch', id: token.note.id, at: token.at, index: 0 }, text(x, y + 5.5, token.note.unpitched ? 'X' : '0', 'digit'));
+        const caret = editor ? `data-caret-at="${token.at}" data-caret-position="${caretPosition(token).join(',')}"` : undefined;
+        if (!ordered.length) interactive += label({ kind: 'pitch', id: token.note.id, at: token.at, index: 0 },
+          text(x, y + 5.5, token.note.unpitched ? 'X' : '0', 'digit'), caret);
         for (const glyph of ordered) {
           const digitY = y + glyph.y;
           const element = { kind: 'pitch', id: token.note.id, at: token.at, index: glyph.index } as const;
@@ -1650,7 +1733,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
             const floor = glyph === ordered.at(-1) && token.bars ? beamY + (token.bars - 1) * 3 : digitY + 7 * scale;
             shape += dot(x, glyph.octave > 0 ? digitY - 10 * scale - octave * 4 : floor + 4 + octave * 4);
           }
-          interactive += label(element, shape);
+          interactive += label(element, shape, glyph === ordered[0] ? caret : undefined);
         }
         for (let index = 0; index < token.dots; index++) drawing += dot(x + 9 + index * 4, pitchBottom + 2);
         for (const at of token.tail) {
@@ -1668,7 +1751,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         }
         if (!token.continuation) {
           articulations.push(() => {
-            let markY = digitClearance.get(token)! - 2.5;
+            const markY = digitClearance.get(token)! - 2.5;
             for (const kind of ORNAMENT_KINDS) {
               const item = token.note.ornaments?.[kind];
               if (!item) continue;
@@ -1679,43 +1762,31 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
               shift(ornamentVector(kind, kind === 'trill' && item.wave ? waveEnd - x - 7 : 0), x, markY);
               const changes = [item.upper, item.lower].flatMap((value, i) => value === undefined ? [] :
                 [text(x + (i ? 8 : -8), markY - 8, accidentalSign(value), 'ornament-text')]);
-              const result = placed(element, shape + changes.join(''), { left: x - 9, right: Math.max(x + 9, waveEnd + 2),
-                top: markY - (changes.length ? 17 : 11), bottom: markY + 2 }, rightEdge, undefined, undefined, true);
-              interactive += result.drawing;
-              if (occupies(element)) markY = result.box.top - 3;
+              stack('ornament', element, shape + changes.join(''), { left: x - 9, right: Math.max(x + 9, waveEnd + 2),
+                top: markY - (changes.length ? 17 : 11), bottom: markY + 2 }, 2);
             }
             const mark = (field: 'staccato' | 'accent' | 'fermata' | 'tenuto', shape: string) => {
               const element = markOf(token, field);
               const width = { staccato: 2.5, accent: 5.5, tenuto: 4.5, fermata: 6.5 }[field];
-              interactive += placed(element, shape, { left: x - width, right: x + width, top: markY - 7,
-                bottom: markY + (field === 'fermata' ? .5 : 2) }, rightEdge, undefined, undefined, true).drawing;
-              return occupies(element);
+              stack(field, element, shape, { left: x - width, right: x + width, top: markY - 7,
+                bottom: markY + (field === 'fermata' ? .5 : 2) });
             };
-            if (token.note.staccato) {
-              if (mark('staccato', `<path class="solid" d="M${x - 2.3} ${markY - 6}h4.6L${x} ${markY}Z"/>`)) markY -= 9;
-            }
-            if (token.note.accent) {
-              if (mark('accent', path(`M${x - 5} ${markY - 5}l10 3-10 3`))) markY -= 9;
-            }
-            if (token.note.tenuto) {
-              if (mark('tenuto', line(x - 4, markY - 1, x + 4, markY - 1, 'tenuto'))) markY -= 6;
-            }
+            if (token.note.staccato) mark('staccato', `<path class="solid" d="M${x - 2.3} ${markY - 6}h4.6L${x} ${markY}Z"/>`);
+            if (token.note.accent) mark('accent', path(`M${x - 5} ${markY - 5}l10 3-10 3`));
+            if (token.note.tenuto) mark('tenuto', line(x - 4, markY - 1, x + 4, markY - 1, 'tenuto'));
             const breath = breathShape(token.note.breath);
             if (breath) {
               const next = items[index + 1];
               const half = breath === 'upbow' || breath === 'salzedo' ? 4.5 : 2.6;
               const breathX = Math.min(relative(token.at + token.length, lane.id) - half, next ? (x + relative(next.at, lane.id)) / 2 : rightEdge - half);
-              const breathY = localCeiling(y - 6, breathX - half, breathX + half, obstacles) - 1;
+              const breathY = y - 7;
               const shape = { upbow: 'M-4 -7L0 0L4 -7', comma: 'M0 -7c3 0 2 4 -2 7 1 -2 2 -4 1 -5q-2 -1 1 -2Z',
                 tick: 'M-2 -1L2 -7', salzedo: 'M-4 -7L0 0L4 -7M-2 -3H2' }[breath];
               const drawing = shift(path(shape, breath === 'comma' ? 'solid breath-comma' : 'breath-' + breath), breathX, breathY);
-              interactive += placed(markOf(token, 'breath'), drawing,
-                { left: breathX - half, right: breathX + half, top: breathY - 8, bottom: breathY + .5 }, rightEdge, undefined, undefined, true).drawing;
+              stack('breath', markOf(token, 'breath'), drawing,
+                { left: breathX - half, right: breathX + half, top: breathY - 8, bottom: breathY + .5 });
             }
-            if (token.note.fermata) {
-              markY -= 3;
-              mark('fermata', fermataShape(x, markY));
-            }
+            if (token.note.fermata) mark('fermata', fermataShape(x, markY));
           });
           for (const verse of noteVerses(token.note)) if (verse.text) {
             const element = markOf(token, 'lyric', verse.number);
@@ -1746,30 +1817,26 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         addLyric(word.verse, text(x, y, '-', 'lyric lyric-hyphen'));
       }
       const dynamics: { element: ElementSelection; from?: number; to?: number; center: number;
-        box: InkBox; draw: (center: number) => string; provisional?: InkBox }[] = [];
-      const prepareDynamics: (() => void)[] = [];
+        box: InkBox; draw: (center: number) => string; provisional?: InkBox; fixed?: boolean }[] = [];
       const dynamicWidths = new Map<number, number>();
       for (const token of items.filter(item => !item.continuation)) {
-        const x = relative(token.at, lane.id);
         const dynamic = token.note.dynamic;
         if (!dynamic) continue;
+        const x = relative(token.at, lane.id);
         const pick = markOf(token, 'dynamic');
         const size = measured(dynamic, 'dynamic', appearance(pick)?.text);
         const half = Math.max(7, size.width / 2);
         if (occupies(pick)) dynamicWidths.set(token.at, half);
-        const move = placement(markOf(token, 'dynamic'));
-        const oldPlacement = (move.x || move.y) && !move.spaced;
-        prepareDynamics.push(() => {
-          const xx = x + clamp(move.x ?? 0, marginLeft - x + half, rightEdge - x - half);
-          const left = xx - half, right = xx + half;
-          const baseline = localCeiling(offset(lane, token.at) - 7, left, right, obstacles) - (oldPlacement ? 3 : 6);
-          const y = Math.min(baseline + (move.y ?? 0), localCeiling(offset(lane, token.at) - 7, left, right, obstacles) - size.descent - 1);
-          const center = y + (size.descent - size.ascent) / 2;
-          dynamics.push({ element: pick, from: token.at, to: token.at, center,
-            box: { left, right, top: y - size.ascent, bottom: y + size.descent },
-            draw: value => `<rect class="dynamic-hit" x="${left}" y="${value - (size.ascent + size.descent) / 2}" width="${right - left}" height="${size.ascent + size.descent}" fill="transparent"/>` +
-              formatted(pick, xx, y + value - center, dynamic, 'dynamic') });
-        });
+        const baseline = offset(lane, token.at) - 13;
+        stack('dynamic', pick, '', { left: x - half, right: x + half, top: baseline - size.ascent, bottom: baseline + size.descent },
+          2.5, 'above', (box, dx, dy, metadata, warning) => {
+            const center = (box.top + box.bottom) / 2;
+            dynamics.push({ element: pick, from: token.at, to: token.at, center, box,
+              fixed: placement(pick).manualY !== undefined, provisional: occupies(pick) ? box : undefined,
+              draw: value => `<g ${metadata(value - center)}><g${value === center ? '' : ` transform="translate(0 ${value - center})"`}>` +
+                `<rect class="dynamic-hit" x="${box.left}" y="${box.top}" width="${box.right - box.left}" height="${box.bottom - box.top}" fill="transparent"/>` +
+                formatted(pick, x + dx, baseline + dy, dynamic, 'dynamic') + warning + '</g></g>' });
+          });
       }
       for (const token of items) for (const { at, words, extension } of textAnchors(token)) {
         if (!words.text) continue;
@@ -1777,9 +1844,9 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const pick = textPick(token, 'text', extension);
         const size = measured(words.text, 'expression', appearance(pick)?.text);
         const half = size.width / 2;
-        const baseline = localCeiling(offset(lane, at) - 7, x - half, x + half, obstacles) - 4;
-        interactive += placed(pick, formatted(pick, x, baseline, words.text, 'expression'),
-          { left: x - half, right: x + half, top: baseline - size.ascent, bottom: baseline + size.descent }).drawing;
+        const baseline = offset(lane, at) - 11;
+        stack('text', pick, formatted(pick, x, baseline, words.text, 'expression'),
+          { left: x - half, right: x + half, top: baseline - size.ascent, bottom: baseline + size.descent }, 3);
       }
       for (const token of items) for (const { at, words, extension } of textAnchors(token)) {
         if (!words.rehearsal) continue;
@@ -1788,12 +1855,101 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const size = measured(words.rehearsal, 'expression', appearance(pick)?.text);
         const half = Math.max(8, size.width / 2 + 4);
         const ascent = Math.max(13, size.ascent + 2);
-        const baseline = localCeiling(offset(lane, at) - 7, x - half, x + half, obstacles) - 7;
-        interactive += placed(pick,
+        const baseline = offset(lane, at) - 14;
+        stack('rehearsal', pick,
           `<rect class="rehearsal-box" x="${x - half}" y="${baseline - ascent}" width="${half * 2}" height="${ascent + 4}"/>` +
           formatted(pick, x, baseline, words.rehearsal, 'expression'),
-          { left: x - half, right: x + half, top: baseline - ascent, bottom: baseline + 4 }).drawing;
+          { left: x - half, right: x + half, top: baseline - ascent, bottom: baseline + 4 }, 3, 'above', undefined, { system: lane === active[0] });
       }
+      for (const entry of tuplets) emitTuplet(entry);
+      for (const token of items) if (!token.continuation) for (const mark of token.note.customMarks ?? []) {
+        const element = { kind: 'custom-symbol', id: mark.id, note: token.note.id } as const;
+        const width = symbolWidth(mark);
+        const anchor = relative(token.at, lane.id);
+        const x = clamp(anchor - (mark.align === 'right' ? 0 : mark.align === 'left' ? width : width / 2), LEFT, rightEdge - width);
+        const baseline = offset(lane, token.at);
+        const y = mark.side === 'above' ? baseline - 16 - mark.size : baseline + 11;
+        stack('custom', element, symbolDrawing(mark, x, y), { left: x, right: x + width, top: y, bottom: y + mark.size }, 3, mark.side);
+      }
+      for (const symbol of score.chordSymbols ?? []) if (symbol.lane === lane.id && symbol.at >= start && symbol.at < end) {
+        const element = { kind: 'chord-symbol', id: symbol.id } as const;
+        const value = symbol.text;
+        const { width, ascent, descent } = measured(value, 'expression', appearance(element)?.text);
+        const x = clamp(relative(symbol.at, lane.id) - width / 2, LEFT, rightEdge - width);
+        const y = offset(lane, symbol.at) - 17 - descent;
+        stack('chord', element, formatted(element, x, y, value, 'chord-symbol', 'start'),
+          { left: x, right: x + width, top: y - ascent, bottom: y + descent }, 4);
+      }
+      if (lane === active[0]) {
+        for (const bar of group) for (const mark of score.measures[bar.index].route ?? []) {
+          const element = { kind: 'route', id: mark.id, index: bar.index } as const;
+          const head = routeAtStart(mark);
+          const at = head ? bar.start : bar.end;
+          const caption = head ? (mark.kind === 'segno' ? '𝄋' : '𝄌') + (mark.target === '1' ? '' : ' ' + mark.target) : routeCaption(mark);
+          const { width, ascent, descent } = measured(caption, 'expression', appearance(element)?.text);
+          const x = clamp(head ? barEdge(bar.index) + 4 : barEdge(bar.index + 1) - width - 4, LEFT, rightEdge - width);
+          const y = offset(lane, head ? at : at - .01) - 21 - descent;
+          stack('route', element, formatted(element, x, y, caption, 'route-mark', 'start'),
+            { left: x, right: x + width, top: y - ascent, bottom: y + descent }, 5, 'above', undefined, { system: true });
+        }
+        const fermatas = group.map((measure, i) => ({ index: measure.index + 1, x: boundaries[i], at: measure.end }));
+        if (!group[0].index && startsRepeat(boundaryAt(score, 0).style)) fermatas.unshift({ index: 0, x: LEFT, at: start });
+        for (const { index, x, at } of fermatas) if (boundaryAt(score, index).fermata) articulations.push(() => {
+          const y = localCeiling(offset(lane, at, true) - 13, x - 7, x + 7, obstacles) - 5;
+          interactive += placed({ kind: 'bar-fermata', index }, fermataShape(x, y), { left: x - 7, right: x + 7, top: y - 7, bottom: y + .5 },
+            pageWidth, undefined, undefined, true).drawing;
+        });
+        for (const mark of score.tempoMarks ?? []) if (mark.at && mark.at >= start && mark.at < end) {
+          const element = { kind: 'tempo-mark', id: mark.id } as const;
+          const value = tempoLabel(mark);
+          const { width, ascent, descent } = measured(value, 'expression', appearance(element)?.text);
+          const x = clamp(relative(mark.at) - 2, LEFT, rightEdge - width);
+          const y = offset(lane, mark.at) - 18 - descent;
+          stack('tempo', element, formatted(element, x, y, value, 'tempo-text', 'start'),
+            { left: x, right: x + width, top: y - ascent, bottom: y + descent }, 5, 'above', undefined, { system: true });
+        }
+      }
+      if (lane === active[0]) for (const { ending, index, from, to } of endings) {
+        const head = from >= start, tail = to <= end;
+        const element = { kind: 'ending', index } as const;
+        const p = placement(element);
+        const startX = !head ? LEFT : ending.fromAt === undefined ? barEdge(ending.start - 1, LEFT) : relative(from);
+        const endX = !tail ? rightEdge : ending.toAt === undefined ? barEdge(ending.end) : relative(to);
+        const [left, right] = lineEnds(startX, endX, head, tail, p, head ? ending.passes.length * 10 + 12 : 4);
+        const y = offset(lane, Math.max(start, from)) - 28;
+        let shape = line(left, y, right, y) + line(left, y, right, y, 'line-hit');
+        if (head) shape += line(left, y, left, y + 13)
+          + text(left + 5, y + 10, ending.passes.join(',') + '.', 'ending-pass-number', 'start');
+        if (tail && !ending.open) shape += line(right, y, right, y + 13);
+        if (picked(element)) shape += (head ? makeHandle('from', left, y) : '') + (tail ? makeHandle('to', right, y) : '');
+        stack('ending', element, shape, { left, right, top: y - 1, bottom: y + 14 }, 3, 'above', undefined, { system: true });
+      }
+      for (const { line: tempo, to } of tempoLines) if ((tempo.lane ? tempo.lane === lane.id : lane === active[0]) && tempo.from < end && to > start) {
+        const element = { kind: 'tempo-line', id: tempo.id } as const;
+        const p = placement(element);
+        const head = tempo.from >= start, tail = to <= end;
+        const caption = head ? tempo.label || tempo.kind : '';
+        const { width, ascent, descent } = measured(caption, 'expression', appearance(element)?.text);
+        const fromX = head ? relative(tempo.from) - 1 : LEFT + 2;
+        const toX = tail ? measureEdges.get(to) ?? relative(to) : rightEdge - 2;
+        const [left, right] = lineEnds(fromX, toX, head, tail, p, 5);
+        const labelRight = left + width;
+        const dashStart = head ? labelRight + 4 : left;
+        const dash = right > dashStart + 1;
+        const layoutDash = dash && tempo.dashLayout !== false;
+        const y = offset(lane, Math.max(start, tempo.from)) - 14;
+        let shape = caption ? formatted(element, left, y, caption, 'tempo-text', 'start') : '';
+        if (dash) shape += `<g${tempo.dashVisible === false ? ' class="score-invisible"' : ''}>${line(dashStart, y - 2, right, y - 2, 'tempo-dashes')}${line(dashStart, y - 2, right, y - 2, 'line-hit')}</g>`;
+        if (picked(element)) shape += (head ? makeHandle('from', left, y - 2) : '') + (tail ? makeHandle('to', right, y - 2) : '');
+        const ink = [
+          ...(caption ? [{ left, right: labelRight, top: y - ascent, bottom: y + descent }] : []),
+          ...(layoutDash ? [{ left: dashStart, right, top: y - 2.6, bottom: y - 1.4 }] : [])
+        ];
+        stack('tempo-line', element, shape, { left, right: Math.max(labelRight, layoutDash ? right : left),
+          top: Math.min(y - 2.6, ...ink.map(box => box.top)), bottom: Math.max(y - 1.4, ...ink.map(box => box.bottom)) }, 5,
+          'above', undefined, { system: !tempo.lane, ink, right: Math.max(labelRight, right) });
+      }
+      for (const draw of articulations) draw();
       for (const link of wedges) {
         const from = link.fromAt ?? link.from.at;
         const to = link.toAt ?? link.to.at;
@@ -1810,10 +1966,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const element = linkOf(link);
         const dynamicText = link.source === undefined ? undefined : score.spans[link.source].dynamicText;
         const p = placement(element);
-        let [left, right] = lineEnds(baseLeft, baseRight, head, tail, p, 9);
-        const dx = clamp(p.x ?? 0, marginLeft - left, rightEdge - right);
-        left += dx;
-        right += dx;
+        const [left, right] = lineEnds(baseLeft, baseRight, head, tail, p, 9);
         const opening = (at: number) => {
           const fraction = clamp((at - from) / (to - from), 0, 1);
           return 4.5 * (link.kind === 'crescendo' ? fraction : 1 - fraction);
@@ -1822,18 +1975,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const size = measured(caption, 'dynamic');
         const first = dynamicText === undefined ? Math.max(!head && link.kind === 'diminuendo' ? engraving.continuation / 2 : 0, opening(head ? from : start)) : 0;
         const last = dynamicText === undefined ? Math.max(!tail && link.kind === 'crescendo' ? engraving.continuation / 2 : 0, opening(tail ? to : end)) : 0;
-        const manual = !!(p.x || p.y);
-        const automatic = offset(lane, Math.max(start, from)) - 13;
-        const spot = manual && !p.spaced ? automatic + 3 : automatic;
-        const related = obstacles.filter(box => {
-          const entry = tupletInk.get(box);
-          if (!entry) return true;
-          const inside = (at: number) => at > entry.first.at && at < lastAnchor(entry);
-          const outside = (at: number) => at < entry.first.at || at > lastAnchor(entry);
-          return !internalWedge(link, entry) && !(inside(from) && outside(to) || inside(to) && outside(from));
-        });
-        const autoShift = !manual || p.spaced ? wedgeClearance(spot, left, right, first, last, related, undefined, 5) : 0;
-        const center = spot + (manual ? wedgeClearance(spot, left, right, first, last, related, autoShift + (p.y ?? 0), .5) : autoShift);
+        const center = offset(lane, Math.max(start, from)) - 13;
         const half = dynamicText === undefined ? Math.max(first, last) : caption ? (size.ascent + size.descent) / 2 : .6;
         const box = { left, right: Math.max(right, left + size.width), top: center - half, bottom: center + half };
         const draw = (y: number) => {
@@ -1846,85 +1988,24 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
           const geometry = `M${left} ${y - first}L${right} ${y - last}M${left} ${y + first}L${right} ${y + last}`;
           return path(geometry, 'wedge') + path(geometry, 'line-hit') + handles;
         };
-        dynamics.push({ element, from: head ? from : undefined, to: tail ? to : undefined, center, box, draw,
-          provisional: occupies(element) ? box : undefined });
-        if (occupies(element)) {
-          obstacles.push(box);
-          innerRoofs.push({ from, to, top: box.top });
-        }
-        laidWedges.add(link);
+        stack('dynamic-line', element, '', box, 5, 'above', (moved, dx, dy, metadata) => {
+          const y = center + dy;
+          dynamics.push({ element, from: head ? from : undefined, to: tail ? to : undefined, center: y, box: moved,
+            draw: adjusted => `<g ${metadata(adjusted - y)}>${shift(draw(adjusted), dx, 0)}</g>`,
+            fixed: placement(element).manualY !== undefined, provisional: occupies(element) ? moved : undefined });
+        }, { ignores: other => {
+          const entry = tupletInk.get(other);
+          if (!entry) return false;
+          const inside = (at: number) => at > entry.first.at && at < lastAnchor(entry);
+          const outside = (at: number) => at < entry.first.at || at > lastAnchor(entry);
+          return internalWedge(link, entry) || inside(from) && outside(to) || inside(to) && outside(from);
+        } });
       }
-      for (const entry of tuplets) emitTuplet(entry);
-      for (const symbol of score.chordSymbols ?? []) if (symbol.lane === lane.id && symbol.at >= start && symbol.at < end) {
-        const element = { kind: 'chord-symbol', id: symbol.id } as const;
-        const value = symbol.text;
-        const { width, ascent, descent } = measured(value, 'expression', appearance(element)?.text);
-        const x = clamp(relative(symbol.at, lane.id) - width / 2, LEFT, rightEdge - width);
-        const y = localCeiling(offset(lane, symbol.at) - 13, x, x + width, obstacles) - 4 - descent;
-        interactive += placed(element, formatted(element, x, y, value, 'chord-symbol', 'start'),
-          { left: x, right: x + width, top: y - ascent, bottom: y + descent }).drawing;
+      for (const item of stacked) if (placement(item.element).manualY !== undefined) drawStackedMark(item, true);
+      for (const side of ['above', 'below'] as const) {
+        const items = stacked.filter(item => item.side === side && placement(item.element).manualY === undefined);
+        for (const item of items.sort((a, b) => (a.rank - b.rank) * (side === 'above' ? -1 : 1))) drawStackedMark(item, false);
       }
-      if (lane === active[0]) {
-        for (const bar of group) for (const mark of score.measures[bar.index].route ?? []) {
-          const element = { kind: 'route', id: mark.id, index: bar.index } as const;
-          const head = routeAtStart(mark);
-          const at = head ? bar.start : bar.end;
-          const caption = head ? (mark.kind === 'segno' ? '𝄋' : '𝄌') + (mark.target === '1' ? '' : ' ' + mark.target) : routeCaption(mark);
-          const { width, ascent, descent } = measured(caption, 'expression', appearance(element)?.text);
-          const x = clamp(head ? barEdge(bar.index) + 4 : barEdge(bar.index + 1) - width - 4, LEFT, rightEdge - width);
-          const y = localCeiling(offset(lane, head ? at : at - .01) - 16, x, x + width, obstacles) - 5 - descent;
-          interactive += placed(element, formatted(element, x, y, caption, 'route-mark', 'start'),
-            { left: x, right: x + width, top: y - ascent, bottom: y + descent }).drawing;
-        }
-        const fermatas = group.map((measure, i) => ({ index: measure.index + 1, x: boundaries[i], at: measure.end }));
-        if (!group[0].index && startsRepeat(boundaryAt(score, 0).style)) fermatas.unshift({ index: 0, x: LEFT, at: start });
-        for (const { index, x, at } of fermatas) if (boundaryAt(score, index).fermata) articulations.push(() => {
-          const y = localCeiling(offset(lane, at, true) - 13, x - 7, x + 7, obstacles) - 5;
-          interactive += placed({ kind: 'bar-fermata', index }, fermataShape(x, y), { left: x - 7, right: x + 7, top: y - 7, bottom: y + .5 },
-            pageWidth, undefined, undefined, true).drawing;
-        });
-        for (const mark of score.tempoMarks ?? []) if (mark.at && mark.at >= start && mark.at < end) {
-          const element = { kind: 'tempo-mark', id: mark.id } as const;
-          const value = tempoLabel(mark);
-          const { width, ascent, descent } = measured(value, 'expression', appearance(element)?.text);
-          const x = clamp(relative(mark.at) - 2, LEFT, rightEdge - width);
-          const y = localCeiling(offset(lane, mark.at) - 13, x, x + width, obstacles) - 5 - descent;
-          interactive += placed(element, formatted(element, x, y, value, 'tempo-text', 'start'),
-            { left: x, right: x + width, top: y - ascent, bottom: y + descent }).drawing;
-        }
-      }
-        for (const { line: tempo, to } of tempoLines) if ((tempo.lane ? tempo.lane === lane.id : lane === active[0]) && tempo.from < end && to > start) {
-          const element = { kind: 'tempo-line', id: tempo.id } as const;
-          const p = placement(element);
-          const head = tempo.from >= start, tail = to <= end;
-          const caption = head ? tempo.label || tempo.kind : '';
-          const { width, ascent, descent } = measured(caption, 'expression', appearance(element)?.text);
-          const fromX = head ? relative(tempo.from) - 1 : LEFT + 2;
-          const toX = tail ? measureEdges.get(to) ?? relative(to) : rightEdge - 2;
-          let [left, right] = lineEnds(fromX, toX, head, tail, p, 5);
-          const dx = clamp(p.x ?? 0, marginLeft - left, rightEdge - Math.max(left + width, right));
-          left += dx; right += dx;
-          const labelRight = left + width;
-          const dashStart = head ? labelRight + 4 : left;
-          const dash = right > dashStart + 1;
-          const layoutDash = dash && tempo.dashLayout !== false;
-          const base = offset(lane, Math.max(start, tempo.from)) - 14;
-          const ceiling = localCeiling(base, left, Math.max(labelRight, layoutDash ? right : left), obstacles);
-          const height = Math.max(caption ? descent : 0, layoutDash ? .6 : 0);
-          const wanted = ceiling - height - 5 + (p.y ?? 0);
-          const related = obstacles.filter(box => intersectsX(box, left, Math.max(labelRight, layoutDash ? right : left)));
-          const y = legalY(wanted, related.map(box => [box.top - height - .6, box.bottom + Math.max(ascent, 2) + .6]));
-          let shape = caption ? formatted(element, left, y, caption, 'tempo-text', 'start') : '';
-          if (dash) shape += `<g${tempo.dashVisible === false ? ' class="score-invisible"' : ''}>${line(dashStart, y - 2, right, y - 2, 'tempo-dashes')}${line(dashStart, y - 2, right, y - 2, 'line-hit')}</g>`;
-          if (picked(element)) shape += (head ? makeHandle('from', left, y - 2) : '') + (tail ? makeHandle('to', right, y - 2) : '');
-          if (occupies(element)) {
-            if (caption) reserve(left, labelRight, y - ascent, y + descent);
-            if (layoutDash) reserve(dashStart, right, y - 2.6, y - 1.4);
-          }
-          interactive += label(element, shape);
-        }
-      for (const draw of articulations) draw();
-      for (const prepare of prepareDynamics) prepare();
       const ranks = new Map<number, number>();
       let currentRank = -1;
       for (const [i, token] of items.entries()) {
@@ -1946,35 +2027,32 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         for (const member of groups.get(b)!) { group.add(member); groups.set(member, group); }
       }
       const provisional = new Set(dynamics.flatMap(item => item.provisional ? [item.provisional] : []));
+      for (let i = obstacles.length - 1; i >= 0; i--) if (provisional.has(obstacles[i])) obstacles.splice(i, 1);
       const printed = new Set<typeof dynamics[number]>();
       for (const item of dynamics) {
         if (printed.has(item)) continue;
         const group = [...groups.get(item)!];
         const shared = group.length > 1;
         const id = shared ? `${lane.id}:${start}:${dynamics.indexOf(item)}` : '';
-        const ceiling = (member: typeof item) => obstacles.reduce((y, box) =>
-          !provisional.has(box) && intersectsX(box, member.box.left, member.box.right) ?
-            Math.min(y, box.top - (member.box.bottom - member.center) - 1.5) : y, member.center);
-        const textLine = item.element.kind === 'span' && score.spans[item.element.index]?.dynamicText !== undefined;
-        const center = shared || textLine ? Math.min(...group.map(ceiling)) : item.center;
+        const wanted = Math.min(...group.map(member => member.center));
+        const gaps = shared ? group.flatMap(member => obstacles
+          .filter(box => intersectsX(box, member.box.left, member.box.right))
+          .map(box => [box.top - (member.box.bottom - member.center) - 1.5,
+            box.bottom + (member.center - member.box.top) + 1.5] as [number, number])) : [];
+        const center = group.find(member => member.fixed)?.center ?? legalY(wanted, gaps);
         for (const member of group) {
           printed.add(member);
-          const shape = member.draw(center);
+          const y = member.fixed ? member.center : center;
+          const shape = member.draw(y);
           interactive += label(member.element, shared ? `<g data-dynamic-group="${escape(id)}">${shape}</g>` : shape);
-          if (occupies(member.element)) obstacles.push(offsetBox(member.box, 0, center - member.center));
+          if (occupies(member.element)) obstacles.push(offsetBox(member.box, 0, y - member.center));
         }
       }
       if (input && cursor.lane === lane.id) {
         const token = items.find(item => item.at === cursor.at);
         if (token) {
-          const y = offset(lane, token.at);
-          const x = Math.min(relative(token.at, lane.id) - 10, ...glyphMap.get(token)!.filter(glyph => signAt(token, glyph.index))
-            .map(glyph => {
-              const ink = accidentalInk(token, glyph.pitch, digitHalf);
-              return relative(token.at, lane.id) - 2 - ink.gap - ink.width + (placement(markOf(token, 'accidental', undefined, glyph.index)).x ?? 0);
-            }));
-          drawing += line(Math.max(LEFT + 1, x), y - 14, Math.max(LEFT + 1, x),
-            y + (glyphMap.get(token)!.at(-1)?.y ?? 0) + 12, 'input-cursor');
+          const [x, top, bottom] = caretPosition(token);
+          drawing += line(x, top, x, bottom, 'input-cursor');
         }
       }
       const obstacleBottom = Math.max(-Infinity, ...obstacles.map(box => box.bottom));
@@ -2009,6 +2087,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
       rowStart = baseline + lowest;
       weight += lyricWeight;
     }
+    if (needsArcRetry) return drawSystem(group, spacing, marginLeft, LEFT, rightEdge, shown, local, pendingArcRaises, arcRetries - 1);
     const inkByLane = new Map(voiceRows.map(row => [row.lane.id, row.ink]));
     if (!local && hasDivisi) {
       const offsets: DivisiOffsets = new Map();
@@ -2024,7 +2103,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
         const middle = baseline.at(-1)! / 2;
         offsets.set(slice, new Map(slice.lanes.map((lane, index) => [lane.id, baseline[index] - middle])));
       }
-      return drawSystem(group, spacing, marginLeft, LEFT, rightEdge, shown, { bands, offsets });
+      return drawSystem(group, spacing, marginLeft, LEFT, rightEdge, shown, { bands, offsets }, arcRaises, arcRetries);
     }
     if (local) {
       rowStart = endingBottom + 4;
@@ -2073,7 +2152,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
     const initialBracketInk = bracketInk(staffBrackets(staffEdges(0)));
     rowStart = Math.max(rowStart, ...initialBracketInk.map(box => box.bottom));
     const numbers = (extra: number, brackets: InkBox[]) => {
-      const ink = [...systemInk, ...brackets, ...voiceRows.flatMap(row => row.ink.map(box => offsetBox(box, 0, row.baseline + row.weight * extra)))];
+      const ink = [...brackets, ...voiceRows.flatMap(row => row.ink.map(box => offsetBox(box, 0, row.baseline + row.weight * extra)))];
       return group.flatMap((measure, i) => {
         if (!numbered[i]) return [];
         const pick = { kind: 'measure-number', index: measure.index } as const;
@@ -2158,7 +2237,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
     return { height: rowStart + inset, weight, draw, warnings };
   }
 
-  const content: string[] = [];
+  const content: EngravedPage[] = [];
   for (let index = 0; index < measures.length;) {
     const number = content.length + 1;
     const { spacing, justifyBottom } = pageLayout(score, number);
@@ -2199,8 +2278,7 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
     const slack = justifyBottom ? Math.max(0, bottom - used) : 0;
     const extra = weight ? slack / weight : 0;
     const shift = weight ? 0 : slack;
-    const drawing = (heading?.drawing ?? '') + systems.map(system =>
-      system.layout.draw(system.top + system.weight * extra + shift, extra)).join('');
+    const drawing = systems.map(system => system.layout.draw(system.top + system.weight * extra + shift, extra));
     const outside = score.folio && score.folio.align === 'outside';
     const pageNumber = number + ((score.folio && score.folio.start) || 1) - 1;
     const rightSide = pageNumber % 2 === 1;
@@ -2211,12 +2289,16 @@ export function engrave(score: Score, cursor: Cursor, range: Cursor | null,
     const credit = number === 1 && score.copyright ? wrap(copyright,
       formatted(copyright, (marginLeft + right) / 2 + (placement(copyright).x ?? 0), bottom + 16 + (placement(copyright).y ?? 0), score.copyright, 'credit'),
       selection?.kind === 'header' && selection.field === 'copyright') : '';
-    content.push(drawing + credit + folio);
+    const svg = `<svg class="sheet" viewBox="0 0 ${paper.pixelWidth} ${paper.pixelHeight}" xmlns="http://www.w3.org/2000/svg" data-page="${number}" aria-label="第 ${number} 页">`;
+    const before = svg + (scale === 1 ? '' : `<g class="score-scale" transform="scale(${scale})">`) +
+      (heading?.drawing ?? '') + (editor ? '<g class="score-systems">' : '');
+    const after = (editor ? '</g>' : '') + credit + folio + (scale === 1 ? '' : '</g>') + '</svg>';
+    content.push({ before, systems: drawing, after });
   }
-  const pages = content.map((drawing, index) => {
-    return `<svg class="sheet" viewBox="0 0 ${paper.pixelWidth} ${paper.pixelHeight}" xmlns="http://www.w3.org/2000/svg" data-page="${index + 1}" aria-label="第 ${index + 1} 页">${scale === 1 ? drawing : `<g class="score-scale" transform="scale(${scale})">${drawing}</g>`}</svg>`;
-  }).join('');
-  return { pages, warnings: [...warnings], count: content.length };
+  return {
+    get pages() { return content.map(page => page.before + page.systems.join('') + page.after).join(''); },
+    pageMarkup: content, warnings: [...warnings], count: content.length
+  };
 }
 
 function widthOf(text: string) {

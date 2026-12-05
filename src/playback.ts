@@ -2,11 +2,12 @@ import { beatStarts, boundaryAt, dotted, DYNAMIC_STEPS, endingRange, endsRepeat,
 import type { Note, Score } from './score.js';
 import type { tempoClock } from './tempo.js';
 import { isSwing } from './tempo.js';
+import { factorySoundsReady, scheduleVoices, scorePlaybackGain } from './instruments.js';
 import { notation } from './notation.js';
 import type { Ornament, OrnamentKind } from './score.js';
 
-export interface Tone { lane: string; midi: number; start: number; end: number; level: number; levels?: { at: number; level: number }[]; percussion?: boolean; bendTo?: number }
-export interface MixChannel { volume: number; muted: boolean; solo: boolean }
+export interface Tone { lane: string; midi: number; start: number; end: number; level: number; levels?: { at: number; level: number }[]; percussion?: boolean; bendTo?: number; detached?: boolean }
+export interface MixChannel { volume: number; muted: boolean; solo: boolean; sound?: string }
 export interface PlaybackRange { start: number; end: number; loop: boolean; loopStart?: number }
 export interface Click { at: number; weight: 0 | 1 | 2 }
 const CLICK_LANE = '__metronome';
@@ -33,19 +34,23 @@ export function preCount(meter: ReturnType<typeof measureTable>[number]['meter']
     at: (bar * meter.numerator + at) * unit, weight: (at === 0 ? 2 : groupStarts.includes(at) ? 1 : 0) as Click['weight']
   }))).flat() };
 }
-const dynamics: Record<string, number> = { ppp: .28, pp: .38, p: .48, mp: .60, mf: .74, f: .86, ff: 1, fff: 1, sfz: 1 };
-const dynamicLevel = (value?: string) => (value ?? '').trim().toLowerCase().split(/\s+/).reverse().map(mark => dynamics[mark])
-  .find(level => typeof level === 'number');
+const dynamics: Record<string, number> = { ppp: .28, pp: .38, p: .48, mp: .60, mf: .74, f: .86, ff: 1, fff: 1, sfz: 1, fp: .48 };
+const dynamicMark = (value?: string) => (value ?? '').trim().toLowerCase().split(/\s+/).reverse()
+  .find(mark => Object.hasOwn(dynamics, mark));
+type DynamicEvent = { at: number; level: number; end?: number; target?: number; attackEnd?: number };
 function playsMark(score: Score, note: Note, name: string, ornament?: string) {
   return score.appearance?.[JSON.stringify(['mark', note.id, name, null, null, ...(ornament ? [ornament] : [])])]?.playback !== false;
 }
 function dynamicPlan(score: Score, notes: Map<string, Note>) {
-  const byLane = new Map<string, { at: number; level: number; end?: number; target?: number }[]>();
+  const byLane = new Map<string, DynamicEvent[]>();
   for (const lane of score.lanes) {
-    const marks = new Map<number, number>();
+    const marks = new Map<number, DynamicEvent>();
     for (const note of score.notes) if (note.lane === lane.id) {
-      const level = playsMark(score, note, 'dynamic') ? dynamicLevel(note.dynamic) : undefined;
-      if (level !== undefined) marks.set(note.at, level);
+      const mark = playsMark(score, note, 'dynamic') ? dynamicMark(note.dynamic) : undefined;
+      if (mark) marks.set(note.at, {
+        at: note.at, level: dynamics[mark],
+        attackEnd: mark === 'fp' ? note.at + Math.min(QUARTER / 4, note.length / 3) : undefined
+      });
     }
     const ramps = score.spans.flatMap(span => {
       if (span.appearance?.playback === false || span.kind !== 'crescendo' && span.kind !== 'diminuendo') return [];
@@ -57,22 +62,26 @@ function dynamicPlan(score: Score, notes: Map<string, Note>) {
     const curve: NonNullable<ReturnType<typeof byLane.get>> = [];
     for (const at of events) {
       const prior = curve.at(-1);
-      const level = marks.get(at) ?? (prior ? sampleDynamic(prior, at) : .72);
+      const { level, attackEnd } = marks.get(at) ?? { level: prior ? sampleDynamic(prior, at) : .72 };
       const ramp = ramps.find(item => item.at === at && item.end > at);
-      if (!ramp) { curve.push({ at, level }); continue; }
+      if (!ramp) { curve.push({ at, level, attackEnd }); continue; }
       const steps = DYNAMIC_STEPS.map(mark => dynamics[mark]);
       const nearest = steps.reduce((best, step, index) => Math.abs(step - level) < Math.abs(steps[best] - level) ? index : best, 0);
       const index = nearest + (ramp.span.kind === 'crescendo' ? 1 : -1);
       const auto = steps[Math.max(0, Math.min(steps.length - 1, index))];
-      curve.push({ at, level, end: ramp.end, target: (ramp.span.dynamicTarget ? dynamics[ramp.span.dynamicTarget] : marks.get(ramp.end)) ?? auto });
+      curve.push({ at, level, attackEnd, end: ramp.end,
+        target: (ramp.span.dynamicTarget ? dynamics[ramp.span.dynamicTarget] : marks.get(ramp.end)?.level) ?? auto });
     }
     byLane.set(lane.id, curve);
   }
   return byLane;
 }
-function sampleDynamic(event: { at: number; level: number; end?: number; target?: number }, at: number) {
-  if (event.end === undefined || event.target === undefined) return event.level;
-  return event.level + (event.target - event.level) * Math.max(0, Math.min(1, (at - event.at) / (event.end - event.at)));
+function sampleDynamic(event: DynamicEvent, at: number) {
+  const level = event.end === undefined || event.target === undefined ? event.level :
+    event.level + (event.target - event.level) * Math.max(0, Math.min(1, (at - event.at) / (event.end - event.at)));
+  if (event.attackEnd === undefined || at >= event.attackEnd) return level;
+  const remaining = (event.attackEnd - at) / (event.attackEnd - event.at);
+  return level + (dynamics.f - level) * remaining;
 }
 const tremoloUnit = (strokes = 3) => QUARTER / 2 ** (strokes + 1);
 function attackSeries(tone: Tone, unit: number, pitches: number[], limit = Math.ceil((tone.end - tone.start) / unit)) {
@@ -200,8 +209,9 @@ export function scoreTones(score: Score): Tone[] {
             continued.end = end;
             previous.set(pitchKey(event.id, index), continued);
           } else {
-            const tone = { lane: note.lane, midi, start, end: event.staccato && !next ? start + (end - start) * .53 : end,
-              level: event.accent ? 1.22 : 1 };
+            const detached = !!event.staccato && !next;
+            const tone = { lane: note.lane, midi, start, end: detached ? start + (end - start) * .53 : end,
+              level: event.accent ? 1.22 : 1, detached };
             graces.push(tone);
             previous.set(pitchKey(event.id, index), tone);
           }
@@ -215,9 +225,10 @@ export function scoreTones(score: Score): Tone[] {
       const held = outgoing.has(key) || incoming.has(key);
       const start = note.at + (incoming.has(key) ? 0 : budget.before);
       const end = tickEnd(note) - (outgoing.has(key) ? 0 : budget.after);
+      const detached = !!note.staccato && playsMark(score, note, 'staccato') && !held;
       byPitch.set(key, {
-        lane: note.lane, midi: sound(pitch, measures[measure].tonic), start,
-        end: note.staccato && playsMark(score, note, 'staccato') && !held ? start + (end - start) * .53 : end,
+        lane: note.lane, midi: sound(pitch, measures[measure].tonic), start, detached,
+        end: detached ? start + (end - start) * .53 : end,
         level: note.accent && playsMark(score, note, 'accent') ? 1.22 : 1
       });
     });
@@ -261,9 +272,10 @@ export function scoreTones(score: Score): Tone[] {
       const event = curve.filter(event => event.at <= at).at(-1);
       return Math.min(1, factor * (event ? sampleDynamic(event, at) : .72));
     };
-    const overlapping = curve.filter(event => event.end !== undefined && event.at < tone.end && event.end > tone.start);
-    const points = [...new Set([...overlapping.flatMap(event => [event.at, event.end!])
-      .filter(at => at > tone.start && at < tone.end), tone.end])].sort((a, b) => a - b);
+    const overlapping = curve.filter(event => event.at < tone.end &&
+      Math.max(event.end ?? -Infinity, event.attackEnd ?? -Infinity) > tone.start);
+    const points = [...new Set([...overlapping.flatMap(event => [event.at, event.end, event.attackEnd])
+      .filter((at): at is number => at !== undefined && at > tone.start && at < tone.end), tone.end])].sort((a, b) => a - b);
     const time = (at: number) => {
       const pairs = swing.get(tone.lane);
       if (!pairs) return at;
@@ -498,46 +510,37 @@ export class Player {
   private master?: GainNode;
   private compressor?: DynamicsCompressorNode;
   private buses = new Map<string, GainNode>();
-  private voices = new Map<OscillatorNode, GainNode>();
+  private voices = new Map<AudioScheduledSourceNode, GainNode>();
+  private sounds = new Map<string, string | undefined>();
   private timer?: ReturnType<typeof setInterval>;
   private frame?: number;
   private sampleTick?: () => number;
   private generation = 0;
   private playing = false;
   private clickMix = { volume: .55, muted: true };
-  private previewVoices: OscillatorNode[] = [];
+  private previewVoices: AudioScheduledSourceNode[] = [];
   private previewRequest = 0;
 
-  async preview(pitches: number[], divide: boolean, seconds = .5, volume = 1) {
+  async preview(pitches: number[], divide: boolean, seconds = .5, volume = 1, id?: string) {
     if (this.playing || !pitches.length || volume <= 0) return;
     const request = ++this.previewRequest;
     try {
       const context = this.context ??= new AudioContext();
-      await context.resume();
+      await Promise.all([context.resume(), factorySoundsReady]);
       if (request !== this.previewRequest || this.playing) return;
       for (const oscillator of this.previewVoices) oscillator.stop();
       const start = context.currentTime;
       const end = start + seconds;
-      const level = .11 * volume / (divide ? Math.sqrt(pitches.length) : 1);
-      this.previewVoices = pitches.map(midi => {
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        oscillator.type = 'triangle';
-        oscillator.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(level, start + .015);
-        gain.gain.setValueAtTime(level, end - .05);
-        gain.gain.linearRampToValueAtTime(0, end);
-        oscillator.connect(gain).connect(context.destination);
-        oscillator.onended = () => {
-          this.previewVoices = this.previewVoices.filter(voice => voice !== oscillator);
-          oscillator.disconnect();
-          gain.disconnect();
-        };
-        oscillator.start(start);
-        oscillator.stop(end);
-        return oscillator;
-      });
+      const level = .155 * volume / (divide ? Math.sqrt(pitches.length) : 1);
+      this.previewVoices = pitches.flatMap(midi => scheduleVoices(context, context.destination, { midi, level, detached: true }, start, end, id))
+        .map(({ source, envelope }) => {
+          source.onended = () => {
+            this.previewVoices = this.previewVoices.filter(voice => voice !== source);
+            source.disconnect();
+            envelope.disconnect();
+          };
+          return source;
+        });
     } catch { /* A browser can deny audio until it receives a user gesture. */ }
   }
 
@@ -560,7 +563,7 @@ export class Player {
     this.previewVoices = [];
     const generation = this.generation;
     const context = this.context ??= new AudioContext();
-    await context.resume();
+    await Promise.all([context.resume(), factorySoundsReady]);
     if (generation !== this.generation) return;
     const secondsPerTick = 60 / bpm / QUARTER;
     const secondsAt = tempo?.secondsAt ?? ((tick: number) => tick * secondsPerTick);
@@ -572,7 +575,7 @@ export class Player {
     const loopSeconds = secondsAt(loopTick);
     const loopDuration = secondsAt(range.end) - loopSeconds;
     const master = this.master = context.createGain();
-    master.gain.value = .16 / Math.sqrt(Math.max(1, mix.size));
+    master.gain.value = scorePlaybackGain(mix.size);
     const compressor = this.compressor = context.createDynamicsCompressor();
     master.connect(compressor);
     compressor.connect(context.destination);
@@ -601,7 +604,7 @@ export class Player {
     const buildClip = (from: number) => {
       const base = secondsAt(from);
       const clip: Tone[] = clipTones(tones, from, range.end).map(tone => ({ ...tone,
-        levels: tone.levels?.map(point => ({ ...point, at: secondsAt(from + point.at) - base })),
+        levels: tone.levels?.map(point => ({ ...point, at: secondsAt(from + point.at) - secondsAt(from + tone.start) })),
         start: secondsAt(from + tone.start) - base, end: secondsAt(from + tone.end) - base }));
       for (const click of clicks) if (click.at >= from && click.at < range.end) {
         const at = secondsAt(click.at) - base;
@@ -625,7 +628,7 @@ export class Player {
     };
     const schedule = () => {
       const now = context.currentTime;
-      if (!range.loop && now >= origin + duration) { this.stop(); return; }
+      if (!range.loop && now >= origin + duration && !this.voices.size) { this.stop(); return; }
       const elapsed = Math.max(0, now - origin);
       const cycleNow = elapsed < duration ? 0 : 1 + Math.floor((elapsed - duration) / loopDuration);
       if (range.loop && cycleNow > cycle) { cycle = cycleNow; index = 0; }
@@ -651,31 +654,17 @@ export class Player {
     const bus = this.buses.get(tone.lane);
     if (!bus) return;
     const context = this.context!;
-    const oscillator = context.createOscillator();
-    oscillator.type = tone.percussion ? 'square' : 'triangle';
-    oscillator.frequency.setValueAtTime(440 * 2 ** ((tone.midi - 69) / 12), start);
-    if (tone.bendTo !== undefined) oscillator.frequency.exponentialRampToValueAtTime(440 * 2 ** ((tone.bendTo - 69) / 12), end);
-    const envelope = context.createGain();
-    const attack = Math.min(.015, (end - start) / 3);
-    envelope.gain.setValueAtTime(0, start);
-    envelope.gain.linearRampToValueAtTime(tone.level, start + attack);
-    const release = Math.max(start + attack, end - .035);
-    if (tone.levels?.length) {
-      for (const point of tone.levels) envelope.gain.linearRampToValueAtTime(point.level, Math.max(start + attack, Math.min(release, end + point.at - tone.end)));
-    } else envelope.gain.setValueAtTime(tone.level, release);
-    envelope.gain.linearRampToValueAtTime(0, end);
-    oscillator.connect(envelope);
-    envelope.connect(bus);
-    this.voices.set(oscillator, envelope);
-    oscillator.onended = () => { this.voices.delete(oscillator); oscillator.disconnect(); envelope.disconnect(); };
-    oscillator.start(start);
-    oscillator.stop(end);
+    for (const { source, envelope } of scheduleVoices(context, bus, tone, start, end, this.sounds.get(tone.lane))) {
+      this.voices.set(source, envelope);
+      source.onended = () => { this.voices.delete(source); source.disconnect(); envelope.disconnect(); };
+    }
   }
 
   applyMix(mix: Map<string, MixChannel>, immediate = false) {
     const time = this.context?.currentTime ?? 0;
     const solo = [...mix.values()].some(channel => channel.solo);
     for (const [lane, channel] of mix) {
+      this.sounds.set(lane, channel.sound);
       const gain = this.buses.get(lane)?.gain;
       if (!gain) continue;
       if (immediate) gain.value = channelLevel(channel, solo);
@@ -699,6 +688,7 @@ export class Player {
     this.voices.clear();
     for (const bus of this.buses.values()) bus.disconnect();
     this.buses.clear();
+    this.sounds.clear();
     this.master?.disconnect();
     this.master = undefined;
     this.compressor?.disconnect();

@@ -3,10 +3,21 @@ import assert from 'node:assert/strict';
 import { engrave } from '../dist/engrave.js';
 import { exportMusicXML } from '../dist/musicxml-export.js';
 import { arrangePlayback, repeatIntervals, scoreTones } from '../dist/playback.js';
-import { deleteMeasures, insertBlankMeasure, newScore, openScore, setBoundaryBreak, setBoundaryStyle, writeNote } from '../dist/score.js';
+import { addSideLane, deleteMeasures, insertBlankMeasure, newScore, openScore, setBoundaryBreak, setBoundaryStyle, writeNote } from '../dist/score.js';
 import { scoreTempoAt, tempoClock, tempoLineEnd } from '../dist/tempo.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`);
+
+test('MusicXML exports a temporary voice’s tempo text and dash endpoint on that voice', () => {
+  const score = newScore();
+  const side = addSideLane(score, 'S', 0, 384);
+  writeNote(score, { lane: side.id, at: 0 }, [{ degree: 1, octave: 4, alter: 0 }], 192, 0);
+  score.tempoLines = [{ id: 'line', lane: side.id, from: 0, to: 192, kind: 'rit.' }];
+
+  const { xml } = exportMusicXML(score);
+  assert.match(xml, /<dashes type="start" number="1"\/><\/direction-type><voice>2<\/voice>/);
+  assert.match(xml, /<dashes type="stop" number="1"\/><\/direction-type><offset sound="yes">\d+<\/offset><voice>2<\/voice>/);
+});
 
 test('written beat units, last-speed restoration, title restoration and overrides drive playback', () => {
   const score = newScore();
@@ -84,7 +95,9 @@ test('a discrete mark cuts a ramp and hidden cross-page dashes keep their own la
   assert.match(pages, /class="score-invisible"><line[^>]+class="tempo-dashes"/);
   assert.equal((pages.match(/data-endpoint="from"/g) ?? []).length, 1);
   assert.equal((pages.match(/data-endpoint="to"/g) ?? []).length, 1);
-  assert.doesNotMatch(exportMusicXML(score).xml, /<dashes/);
+  const xml = exportMusicXML(score).xml;
+  assert.doesNotMatch(xml, /<dashes/);
+  assert.match(xml, /id="shupu-tempo-line-1"><direction-type><words>rit\.<\/words>/);
   insertBlankMeasure(score, 1, false);
   assert.equal(score.tempoMarks[0].at, 960);
   assert.equal(score.tempoLines[0].to, 1152);
