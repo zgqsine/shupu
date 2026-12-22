@@ -45,3 +45,9 @@ test('fixed shortcut slots can be rebound without removing a step or its require
   assert.throws(() => parseBindings(bindingsFile({ 'accidental-up-main': ['Ctrl+J'] }), slots));
   assert.throws(() => parseBindings(bindingsFile({ 'tuplet-prefix': ['J'] }), slots));
 });
+
+test('shifted octave brackets accept both key labels on the same physical key',()=>{
+  for(const [code,normal,shifted] of [['BracketRight',']','}'],['BracketLeft','[','{']]){
+    for(const key of [normal,shifted])assert.equal(shortcutKeys({code,key,shiftKey:true,getModifierState:()=>false})[0],'Shift+'+normal);
+  }
+});

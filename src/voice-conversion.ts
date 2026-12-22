@@ -1,4 +1,5 @@
-import { addSideLane, noteVerses, sound, tickEnd, tonicAt, uid } from './score.js';
+import { keyFields, isNoteAttachment, isNoteFragment } from './element-keys.js';
+import { moveLaneAnnotations, addSideLane, measureNoteHasContent, noteVerses, removeLanes, sound, tickEnd, tonicAt, uid } from './score.js';
 import type { Note, Score, Span, Tuplet } from './score.js';
 
 export interface VoiceRange { lanes: string[]; start: number; end: number }
@@ -17,7 +18,7 @@ function selectedNotes(score: Score, range: VoiceRange) {
   return notes;
 }
 
-function migrate(score: Score, notes: Map<string, Destination[]>, common: Map<string, Note>) {
+function migrate(score: Score, notes: Map<string, Destination[]>, common: Map<string, Note>, customIds = new Map<string, string>()) {
   const lookup = new Map<string, Note>(score.notes.map(note => [note.id, note]));
   const endpoint = (span: Span, field: 'from' | 'to') => {
     const id = span[field];
@@ -38,10 +39,12 @@ function migrate(score: Score, notes: Map<string, Destination[]>, common: Map<st
   if (!score.appearance) return;
   const appearance = { ...score.appearance };
   for (const [key, look] of Object.entries(score.appearance)) {
-    const parts: unknown[] = JSON.parse(key);
+    const parts = keyFields(key);
+    if (!parts) continue;
     const [kind, id, field] = parts;
     if (typeof id !== 'string' || (!notes.has(id) && !common.has(id))) continue;
-    if (!['pitch', 'extension', 'generated-tie', 'mark'].includes(String(kind))) continue;
+    if (!isNoteFragment(kind) && !isNoteAttachment(kind)) continue;
+    if (kind === 'custom-symbol' && typeof field === 'string') parts[2] = customIds.get(key) ?? field;
     const pitchSlot = kind === 'pitch' || kind === 'generated-tie' || kind === 'mark' && field === 'accidental' ? 3 : undefined;
     const target = pitchSlot !== undefined ? notes.get(id)?.[Number(parts[pitchSlot])] : undefined;
     parts[1] = target?.note.id ?? common.get(id)?.id ?? id;
@@ -119,6 +122,8 @@ export function mergeVoices(score: Score, range: VoiceRange) {
   if (range.start < (destination.start ?? 0) || range.end > (destination.end ?? Infinity))
     throw Error('目标声部无法容纳整个选区。');
   const all = selectedNotes(score, range);
+  if (all.some(note => !play(note) && measureNoteHasContent(note)))
+    throw Error('选区的休止上还有歌词或记号，请先移动它们再合并声部。');
   const events = all.filter(play).sort((a, b) => a.at - b.at);
   if (!events.length) throw Error('选区内没有发声音符。');
   const groups = (score.tuplets ?? []).filter(group => inside(group, range));
@@ -128,6 +133,7 @@ export function mergeVoices(score: Score, range: VoiceRange) {
   for (const group of groups) unique.set(groupKey(group), group);
   const folded = new Map<string, Destination[]>();
   const common = new Map<string, Note>();
+  const customIds = new Map<string, string>();
   const result: Note[] = [];
   for (let i = 0; i < events.length;) {
     const start = i, anchor = events[i++];
@@ -138,11 +144,19 @@ export function mergeVoices(score: Score, range: VoiceRange) {
     if (chord.length > 1 && chord.some(note => note.unpitched)) throw Error('节奏音符 X 不能和其他音叠放。');
     if (chord.reduce((sum, note) => sum + note.pitches.length, 0) > 8) throw Error('一个叠音最多八个数字。');
     const primary = chord.find(note => note.lane === destination.id) ?? anchor;
-    const combined = { ...primary, lane: destination.id, pitches: [] } as Note;
+    const combined = { ...primary, lane: destination.id, pitches: [], customMarks: undefined } as Note;
+    const marks = [...(primary.customMarks ?? [])];
+    const markIds = new Set(marks.map(mark => mark.id));
     for (const note of chord) {
       const slots = noteTargets(note).map(({ index }) => ({ note: combined, index: combined.pitches.push(note.pitches[index]) - 1 }));
       folded.set(note.id, slots);
       common.set(note.id, combined);
+      if (note !== primary) for (const mark of note.customMarks ?? []) {
+        const id = markIds.has(mark.id) ? uid() : mark.id;
+        marks.push({ ...mark, id });
+        markIds.add(id);
+        if (id !== mark.id) customIds.set(JSON.stringify(['custom-symbol', note.id, mark.id]), id);
+      }
       const verses = noteVerses(note).filter(item => item.text || item.extend);
       if (verses.length) {
         const saved = noteVerses(combined);
@@ -158,6 +172,8 @@ export function mergeVoices(score: Score, range: VoiceRange) {
         Object.assign(combined, { [key]: note[key] });
       }
     }
+    if (marks.length > 30) throw Error('合并后单个音符上的自定义符号会超过 30 个。' + describe(anchor));
+    if (marks.length) combined.customMarks = marks;
     result.push(combined);
   }
   const ids = new Map(groups.map(group => [group.id, unique.get(groupKey(group))!.id]));
@@ -165,15 +181,21 @@ export function mergeVoices(score: Score, range: VoiceRange) {
     ...score.tuplets.filter(group => !groups.includes(group)),
     ...[...unique.values()].map(group => ({ ...group, lane: destination.id, parent: group.parent && ids.get(group.parent) }))
   ];
-  migrate(score, folded, common);
+  migrate(score, folded, common, customIds);
   score.notes = [...score.notes.filter(note => !all.includes(note)), ...result].sort((a, b) => a.at - b.at);
   const noteIds = new Set(score.notes.map(note => note.id));
   if (score.spans.some(span => !noteIds.has(span.from) || !noteIds.has(span.to)))
     throw Error('选区内有仍被引用的休止或范围记号。');
   for (const symbol of score.chordSymbols ?? []) if (range.lanes.includes(symbol.lane) && symbol.at >= range.start && symbol.at < range.end)
     symbol.lane = destination.id;
-  score.lanes = score.lanes.filter(lane => lane.id === destination.id || !range.lanes.includes(lane.id) || !lane.parent ||
-    lane.start! < range.start || lane.end! > range.end || score.notes.some(note => note.lane === lane.id) ||
-    score.tuplets?.some(group => group.lane === lane.id));
+  for (const id of range.lanes) if (id !== destination.id)
+    moveLaneAnnotations(score, id, destination.id, range.start, range.end);
+  const removed = new Set(score.lanes.filter(lane => lane.id !== destination.id && range.lanes.includes(lane.id) && lane.parent &&
+    lane.start! >= range.start && lane.end! <= range.end && !score.notes.some(note => note.lane === lane.id) &&
+    !score.tuplets?.some(group => group.lane === lane.id)).map(lane => lane.id));
+  if (removed.size) {
+    for (const line of score.tempoLines ?? []) if (line.lane && removed.has(line.lane)) line.lane = destination.id;
+    removeLanes(score, removed);
+  }
   return destination.id;
 }

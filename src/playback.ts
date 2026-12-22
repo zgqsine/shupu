@@ -1,16 +1,60 @@
+import { continuesRhythm, octaveOffsets, instrumentShift, softAttackNotes } from './score.js';
 import { beatStarts, boundaryAt, dotted, DYNAMIC_STEPS, endingRange, endsRepeat, GRACE_SIDES, measureTable, QUARTER, sound, startsRepeat, tickEnd, tupletAt } from './score.js';
 import type { Note, Score } from './score.js';
 import type { tempoClock } from './tempo.js';
-import { isSwing } from './tempo.js';
+import { expression, isSwing } from './tempo.js';
 import { factorySoundsReady, scheduleVoices, scorePlaybackGain } from './instruments.js';
 import { notation } from './notation.js';
 import type { Ornament, OrnamentKind } from './score.js';
 
-export interface Tone { lane: string; midi: number; start: number; end: number; level: number; levels?: { at: number; level: number }[]; percussion?: boolean; bendTo?: number; detached?: boolean }
-export interface MixChannel { volume: number; muted: boolean; solo: boolean; sound?: string }
+export interface Tone { lane: string; midi: number; start: number; end: number; level: number; levels?: { at: number; level: number }[]; percussion?: boolean; bendTo?: number; detached?: boolean; clickWeight?: Click['weight'] }
+export interface MixChannel { pan?:number; volume: number; muted: boolean; solo: boolean; sound?: string }
 export interface PlaybackRange { start: number; end: number; loop: boolean; loopStart?: number }
 export interface Click { at: number; weight: 0 | 1 | 2 }
+export function setMasterDynamics(node:DynamicsCompressorNode){
+  node.threshold.value=-6;
+  node.knee.value=6;
+  node.ratio.value=12;
+  node.attack.value=.003;
+  node.release.value=.12;
+  return node;
+}
 const CLICK_LANE = '__metronome';
+// Keep the original metric accent when starting mid-bar or playing a pickup.
+function clickWeight(groups:number[], unit:number): Click['weight'] {
+  if (unit === 0) return 2;
+  if (groups.every(size => size === 1)) return groups.length === 4 && unit === 2 ? 1 : 0;
+  let start = 0;
+  for (const size of groups) {
+    start += size;
+    if (start === unit) return 1;
+  }
+  return 0;
+}
+
+// Three non-periodic attacks. A brighter snap on the downbeat carries over
+// sustained voices even at modest click levels. Match energy across rates.
+export function clickSamples(rate:number, weight:Click['weight']) {
+  const samples = new Float32Array(Math.ceil(.035 * rate));
+  const pole = Math.exp(-2 * Math.PI * [1650,3100,5200][weight] / rate);
+  const decay = [ .0038, .0055, .007 ][weight];
+  let seed = 73, low = 0, body = 0, energy = 0;
+  for (let i = 0; i < samples.length; i++) {
+    seed = seed * 16807 % 2147483647;
+    const noise = seed / 1073741824 - 1, time = i / rate;
+    low = low * pole + noise * (1 - pole);
+    body = body * pole + low * (1 - pole);
+    // Muffled tap, open tap, then a sharp clack with a short reflected attack.
+    const tap = weight === 0 ? body : weight === 1 ? .6 * low + .4 * body : low;
+    const snap = weight === 2 ? (noise - body) * (.7 * Math.exp(-time / .002)
+      + (time >= .006 ? .45 * Math.exp(- (time - .006) / .003) : 0)) : 0;
+    const x = samples[i] = tap * Math.exp(-time / decay) + snap;
+    energy += x * x;
+  }
+  const scale = [.085, .135, .21][weight] * Math.sqrt(samples.length / energy);
+  for (let i = 0; i < samples.length; i++) samples[i] *= scale;
+  return samples;
+}
 export function metronome(score: Score, segments: { start: number; end: number; at: number }[], subdivisions: boolean) {
   const measures = measureTable(score);
   return segments.flatMap(segment => measures.filter(bar => bar.start < segment.end && bar.end > segment.start).flatMap(bar => {
@@ -21,7 +65,7 @@ export function metronome(score: Score, segments: { start: number; end: number; 
     const beats = subdivisions ? Array.from({ length: meter.numerator }, (_, index) => start + index * unit) : points;
     return beats.filter(at => at >= Math.max(bar.start, segment.start) && at < Math.min(bar.end, segment.end))
       .map(at => ({ at: segment.at + at - segment.start,
-        weight: (at === start ? 2 : points.includes(at) ? 1 : 0) as Click['weight'] }));
+        weight: clickWeight(meter.groups, (at-start)/unit) }));
   }));
 }
 export function preCount(meter: ReturnType<typeof measureTable>[number]['meter'], bars: number, bpm: number, subdivisions: boolean) {
@@ -31,10 +75,14 @@ export function preCount(meter: ReturnType<typeof measureTable>[number]['meter']
   for (const size of meter.groups) { groupStarts.push(offset); offset += size; }
   const points = subdivisions ? Array.from({ length: meter.numerator }, (_, i) => i) : groupStarts;
   return { seconds: unit * meter.numerator * bars, clicks: Array.from({ length: bars }, (_, bar) => points.map(at => ({
-    at: (bar * meter.numerator + at) * unit, weight: (at === 0 ? 2 : groupStarts.includes(at) ? 1 : 0) as Click['weight']
+    at: (bar * meter.numerator + at) * unit, weight: clickWeight(meter.groups, at)
   }))).flat() };
 }
-const dynamics: Record<string, number> = { ppp: .28, pp: .38, p: .48, mp: .60, mf: .74, f: .86, ff: 1, fff: 1, sfz: 1, fp: .48 };
+const dynamics: Record<string, number> = {
+  pppp:.05,ppp:.09,pp:.16,p:.27,mp:.43,mf:.67,f:1,ff:1.35,fff:1.68,ffff:2,
+  sfz:1.4,fp:.27,sf:1.2,sfp:.27,sfpp:.16,fz:1.2,rf:1.2,rfz:1.4,sffz:1.68,sfzp:.27
+};
+const emphasis=(strong:boolean,percent=expression.accents)=>Math.pow(strong?2:1.55,percent/100);
 const dynamicMark = (value?: string) => (value ?? '').trim().toLowerCase().split(/\s+/).reverse()
   .find(mark => Object.hasOwn(dynamics, mark));
 type DynamicEvent = { at: number; level: number; end?: number; target?: number; attackEnd?: number };
@@ -49,8 +97,15 @@ function dynamicPlan(score: Score, notes: Map<string, Note>) {
       const mark = playsMark(score, note, 'dynamic') ? dynamicMark(note.dynamic) : undefined;
       if (mark) marks.set(note.at, {
         at: note.at, level: dynamics[mark],
-        attackEnd: mark === 'fp' ? note.at + Math.min(QUARTER / 4, note.length / 3) : undefined
+        attackEnd: ['fp','sfp','sfpp','sfzp'].includes(mark) ? note.at + Math.min(QUARTER / 4, note.length / 3) : undefined
       });
+    }
+    for (const event of score.timeMarks ?? []) if (event.kind === 'dynamic' && event.lane === lane.id && event.appearance?.playback !== false) {
+      const mark = dynamicMark(event.text);
+      if (!mark) continue;
+      const onset = score.notes.find(note => note.lane === lane.id && note.at === event.at && note.pitches.length);
+      marks.set(event.at, { at: event.at, level: dynamics[mark],
+        attackEnd: ['fp','sfp','sfpp','sfzp'].includes(mark) && onset ? event.at + Math.min(QUARTER / 4, onset.length / 3) : undefined });
     }
     const ramps = score.spans.flatMap(span => {
       if (span.appearance?.playback === false || span.kind !== 'crescendo' && span.kind !== 'diminuendo') return [];
@@ -65,7 +120,7 @@ function dynamicPlan(score: Score, notes: Map<string, Note>) {
       const { level, attackEnd } = marks.get(at) ?? { level: prior ? sampleDynamic(prior, at) : .72 };
       const ramp = ramps.find(item => item.at === at && item.end > at);
       if (!ramp) { curve.push({ at, level, attackEnd }); continue; }
-      const steps = DYNAMIC_STEPS.map(mark => dynamics[mark]);
+      const steps = ["pppp",...DYNAMIC_STEPS,"ffff"].map(mark => dynamics[mark]);
       const nearest = steps.reduce((best, step, index) => Math.abs(step - level) < Math.abs(steps[best] - level) ? index : best, 0);
       const index = nearest + (ramp.span.kind === 'crescendo' ? 1 : -1);
       const auto = steps[Math.max(0, Math.min(steps.length - 1, index))];
@@ -83,7 +138,7 @@ function sampleDynamic(event: DynamicEvent, at: number) {
   const remaining = (event.attackEnd - at) / (event.attackEnd - event.at);
   return level + (dynamics.f - level) * remaining;
 }
-const tremoloUnit = (strokes = 3) => QUARTER / 2 ** (strokes + 1);
+const tremoloUnit = (strokes = 3) => QUARTER / 2 ** strokes;
 function attackSeries(tone: Tone, unit: number, pitches: number[], limit = Math.ceil((tone.end - tone.start) / unit)) {
   const count = Math.max(1, Math.min(256, limit));
   const step = (tone.end - tone.start) / count;
@@ -151,6 +206,7 @@ function swingPairs(score: Score, measures: ReturnType<typeof measureTable>) {
 }
 
 export function scoreTones(score: Score): Tone[] {
+  const soft=softAttackNotes(score);
   const measures = measureTable(score);
   const notes = new Map(score.notes.map(note => [note.id, note]));
   const incoming = new Map<string, string>();
@@ -179,10 +235,13 @@ export function scoreTones(score: Score): Tone[] {
   const seconds = new Set([...pairs.values()].map(span => pitchKey(span.to, 0)));
   const volume = dynamicPlan(score, notes);
   const graces: Tone[] = [];
+  const priorNote = new Map<string, Note>();
   let measure = 0;
   for (const note of [...score.notes].sort((left, right) => left.at - right.at)) {
     while (measure + 1 < measures.length && note.at >= measures[measure].end) measure++;
-    if (note.unpitched && !note.unpitchedContinuation) {
+    const previous = priorNote.get(note.lane);
+    priorNote.set(note.lane, note);
+    if (note.unpitched && !continuesRhythm(previous, note)) {
       const hit = { lane: note.lane, midi: 38, start: note.at, end: tickEnd(note), percussion: true, level: .7 };
       const tremolo = playsMark(score, note, 'ornament', 'tremolo') ? note.ornaments?.tremolo : undefined;
       const hits = tremolo ? attackSeries(hit, tremoloUnit(tremolo.strokes), [38]) : [hit];
@@ -196,7 +255,8 @@ export function scoreTones(score: Score): Tone[] {
       if (!events?.length || !budget[side]) continue;
       const written = events.reduce((sum, event) => sum + dotted(event.value, event.dots ?? 0), 0);
       let start = side === 'before' ? note.at : tickEnd(note) - budget.after;
-      const ties = (group?.links ?? []).filter(link => link.kind === 'tie');
+      const ties = (group?.links ?? []).filter(link => link.kind === 'tie' &&
+        score.appearance?.[JSON.stringify(['grace-line', note.id, side, link.id])]?.playback !== false);
       const previous = new Map<string, Tone>();
       for (const event of events) {
         const end = start + budget[side] * dotted(event.value, event.dots ?? 0) / written;
@@ -209,9 +269,17 @@ export function scoreTones(score: Score): Tone[] {
             continued.end = end;
             previous.set(pitchKey(event.id, index), continued);
           } else {
-            const detached = !!event.staccato && !next;
-            const tone = { lane: note.lane, midi, start, end: detached ? start + (end - start) * .53 : end,
-              level: event.accent ? 1.22 : 1, detached };
+            const look = score.appearance?.[JSON.stringify(['grace', note.id, side, event.id, index])];
+            const effects = look?.playback !== false;
+            const active=(tech:string)=>event.customMarks?.find(m=>m.technique===tech&&score.appearance?.[JSON.stringify(['custom-symbol',note.id,m.id])]?.playback!==false);
+          const roll=active('roll-up')?1:active('roll-down')?-1:0;
+          const delay=roll?event.pitches.filter(p=>roll*(sound(p,0)-sound(event.pitches[index],0))<0).length*(end-start)*.35/event.pitches.length:0;
+          const detached = effects && !!event.staccato && !next;
+            const strong=active('marcato');
+            const gate=(look?.gatePercent??expression.staccatoPercent)/100;
+            const tone = { lane: note.lane, midi, start:start+delay, end: detached ? start+delay+(end-start-delay)*gate : end,
+              level: strong?emphasis(true,score.appearance?.[JSON.stringify(['custom-symbol',note.id,strong.id])]?.accentPercent)
+                : effects && event.accent ? emphasis(false,look?.accentPercent) : 1, detached };
             graces.push(tone);
             previous.set(pitchKey(event.id, index), tone);
           }
@@ -219,17 +287,29 @@ export function scoreTones(score: Score): Tone[] {
         start = end;
       }
     }
+    const technique=(name:string)=>note.customMarks?.find(m=>m.technique===name &&
+      score.appearance?.[JSON.stringify(['custom-symbol',note.id,m.id])]?.playback!==false);
+    const strong=technique('marcato');
+    const markLook=(field:string)=>score.appearance?.[JSON.stringify(['mark',note.id,field,null,null])];
+    const breath=note.breath&&playsMark(score,note,'breath') ? markLook('breath')?.breathPercent??expression.breathPercent : 0;
+    const gate=note.staccato ? (markLook('staccato')?.gatePercent??(soft.has(note.id)?expression.softPercent:expression.staccatoPercent))/100 : 1;
+    const roll=technique('roll-up')?1:technique('roll-down')?-1:0;
+    const order=roll?note.pitches.map((p,i)=>({i,key:sound(p,0)})).sort((a,b)=>roll*(a.key-b.key)).map(item=>item.i):[];
     if (!note.unpitched) note.pitches.forEach((pitch, index) => {
       const key = pitchKey(note.id, index);
       instructions.set(key, { note, index });
       const held = outgoing.has(key) || incoming.has(key);
-      const start = note.at + (incoming.has(key) ? 0 : budget.before);
-      const end = tickEnd(note) - (outgoing.has(key) ? 0 : budget.after);
+      const spread=roll && !held ? order.indexOf(index)*Math.min(QUARTER/18, (note.length-budget.before-budget.after)/3/order.length):0;
+      const start = note.at + (incoming.has(key) ? 0 : budget.before+spread);
+      const breathe=breath>0&&!outgoing.has(key);
+      const naturalEnd = tickEnd(note) - (outgoing.has(key) ? 0 : budget.after);
+      const end = naturalEnd - (breathe ? Math.min(QUARTER*breath/100,(naturalEnd-start)*.36) : 0);
       const detached = !!note.staccato && playsMark(score, note, 'staccato') && !held;
       byPitch.set(key, {
-        lane: note.lane, midi: sound(pitch, measures[measure].tonic), start, detached,
-        end: detached ? start + (end - start) * .53 : end,
-        level: note.accent && playsMark(score, note, 'accent') ? 1.22 : 1
+        lane: note.lane, midi: sound(pitch, measures[measure].tonic), start, detached:detached||!!breathe,
+        end: detached ? start + (end - start) * gate : end,
+        level: strong?emphasis(true,score.appearance?.[JSON.stringify(['custom-symbol',note.id,strong.id])]?.accentPercent)
+          : note.accent && playsMark(score, note, 'accent') ? emphasis(false,markLook('accent')?.accentPercent) : 1
       });
     });
   }
@@ -265,16 +345,22 @@ export function scoreTones(score: Score): Tone[] {
     if (destination) tones.push({ ...tone, start: slideAt, bendTo: destination.midi });
   }
   const swing = swingPairs(score, measures);
-  const arranged = [...tones, ...graces].map(tone => {
+  const shifts=new Map(score.lanes.map(l=>[l.id,instrumentShift(score,l.id)]));
+  const octaves=score.timeMarks?.some(m=>m.kind==='symbol'&&m.end!==undefined&&m.symbol.technique);
+  const sounding=[...tones,...graces];
+  const expanded=octaves?sounding.flatMap(t=>t.percussion?t:octaveOffsets(score,t.lane,t.start).map(n=>n?
+    {...t,midi:t.midi+n,...t.bendTo!==undefined?{bendTo:t.bendTo+n}:{}}:t)):sounding;
+  const arranged = expanded.map(tone => {
     const curve = volume.get(tone.lane) ?? [];
     const factor = tone.level;
     const levelAt = (at: number) => {
       const event = curve.filter(event => event.at <= at).at(-1);
-      return Math.min(1, factor * (event ? sampleDynamic(event, at) : .72));
+      const base=event?sampleDynamic(event,at):.72;
+      return factor*(expression.contrast===100?base:.72*Math.pow(base/.72,expression.contrast/100));
     };
     const overlapping = curve.filter(event => event.at < tone.end &&
-      Math.max(event.end ?? -Infinity, event.attackEnd ?? -Infinity) > tone.start);
-    const points = [...new Set([...overlapping.flatMap(event => [event.at, event.end, event.attackEnd])
+      Math.max(event.at, event.end ?? -Infinity, event.attackEnd ?? -Infinity) > tone.start);
+    const points = [...new Set([...overlapping.flatMap(event => [event.at - .001, event.at, event.end, event.attackEnd])
       .filter((at): at is number => at !== undefined && at > tone.start && at < tone.end), tone.end])].sort((a, b) => a - b);
     const time = (at: number) => {
       const pairs = swing.get(tone.lane);
@@ -290,7 +376,8 @@ export function scoreTones(score: Score): Tone[] {
       const x = (at - pair.start) / pair.unit;
       return pair.start + (x <= 1 ? x * pair.middle : pair.middle + (x - 1) * (2 * pair.unit - pair.middle));
     };
-    return { ...tone, start: time(tone.start), end: time(tone.end), level: levelAt(tone.start),
+    const shift=tone.percussion?0:shifts.get(tone.lane)??0;
+    return { ...tone, midi:tone.midi+shift, ...(tone.bendTo!==undefined?{bendTo:tone.bendTo+shift}:{}), start: time(tone.start), end: time(tone.end), level: levelAt(tone.start),
       levels: overlapping.length ? points.map(at => ({ at: time(at), level: levelAt(at === tone.end ? at - 1e-7 : at) })) : undefined };
   }).sort((a, b) => a.start - b.start);
   return normalizeVoiceVolume(score, arranged);
@@ -306,7 +393,7 @@ function normalizeVoiceVolume(score: Score, tones: Tone[]) {
     group.push(tone);
     groups.set(parent.id, group);
   }
-  for (const group of groups.values()) {
+  for (const [parentId, group] of groups) {
     const changes = new Map<number, Map<string, number>>();
     const record = (at: number, lane: string, delta: number) => {
       const event = changes.get(at) ?? new Map<string, number>();
@@ -317,6 +404,17 @@ function normalizeVoiceVolume(score: Score, tones: Tone[]) {
       record(tone.start, tone.lane, 1);
       record(tone.end, tone.lane, -1);
     }
+    // Each written row keeps its share during rests. A split can begin or end
+    // inside a sustained tone without any note-on or note-off at that tick.
+    const splits = new Map<number, number>();
+    for (const lane of score.lanes) {
+      if (lane.parent !== parentId) continue;
+      for (const [at, delta] of [[lane.start!, 1], [lane.end!, -1]]) {
+        splits.set(at, (splits.get(at) ?? 0) + delta);
+        if (!changes.has(at)) changes.set(at, new Map());
+      }
+    }
+    let rows = 1;
     const active = new Map<string, number>();
     const times = [...changes.keys()].sort((a, b) => a - b);
     const indexes = new Map(times.map((at, index) => [at, index]));
@@ -326,7 +424,8 @@ function normalizeVoiceVolume(score: Score, tones: Tone[]) {
         if (count > 0) active.set(lane, count);
         else active.delete(lane);
       }
-      return new Map(active);
+      rows += splits.get(at) ?? 0;
+      return { rows, pitches: new Map(active) };
     });
     for (const tone of group) {
       const points = [{ at: tone.start, level: tone.level }, ...tone.levels ?? [], { at: tone.end, level: tone.levels?.at(-1)?.level ?? tone.level }];
@@ -337,10 +436,10 @@ function normalizeVoiceVolume(score: Score, tones: Tone[]) {
         return a.level + (b.level - a.level) * (at - a.at) / (b.at - a.at);
       };
       const startIndex = indexes.get(tone.start)!, stopIndex = indexes.get(tone.end)!;
-      // Split power equally across sounding rows, then across pitches within each row.
+      // Divide again only for the pitches sounding within this row.
       const divisorAt = (index: number) => {
-        const rows = snapshots[index];
-        return Math.sqrt(Math.max(1, rows.size) * (rows.get(tone.lane) ?? 1));
+        const { rows, pitches } = snapshots[index];
+        return Math.sqrt(rows * (pitches.get(tone.lane) ?? 1));
       };
       const events = times.slice(startIndex + 1, stopIndex).filter(at => {
         const index = indexes.get(at)!;
@@ -407,10 +506,16 @@ export function repeatIntervals(score: Score, first: number, last: number) {
   const targets = measures.flatMap(bar => (bar.route ?? []).filter(mark => score.appearance?.[JSON.stringify(['route', mark.id])]?.playback !== false && (mark.kind === 'segno' || mark.kind === 'coda'))
     .map(mark => ({ bar, mark })));
   let lastPass = 1;
-  for (let at = initial, steps = 0; at < limit && steps < 9600; steps++) {
+  for (let at = initial, steps = 0; at < limit && steps < Math.max(9600, score.measures.length * 16); steps++) {
     const measure = measures.find(item => at < item.end)!;
     const item = endings.find(item => at >= item.from && at < item.to);
     let active = stack.at(-1);
+    if (!skipRepeats && at === measure.start && startsRepeat(repeatStyle(measure.index)) && active?.start !== at &&
+      (!active || !item || item.ending.passes.includes(active.pass))) {
+      active = { start: at, pass: 1 };
+      stack.push(active);
+      lastPass = 1;
+    }
     let pass = active?.pass ?? lastPass;
     if (item && skipRepeats) {
       let end = item.to;
@@ -428,11 +533,6 @@ export function repeatIntervals(score: Score, first: number, last: number) {
       at = item.to;
       continue;
     }
-    if (!skipRepeats && at === measure.start && startsRepeat(repeatStyle(measure.index)) && active?.start !== at) {
-      active = { start: at, pass: 1 };
-      stack.push(active);
-      lastPass = 1;
-    }
     const next = Math.min(measure.end, endings.find(item => item.from > at)?.from ?? limit);
     const prior = order.at(-1);
     if (prior?.index === measure.index && prior.end === at) prior.end = next;
@@ -442,7 +542,7 @@ export function repeatIntervals(score: Score, first: number, last: number) {
     const boundary = boundaryAt(score, measure.index + 1);
     if (!skipRepeats && endsRepeat(repeatStyle(measure.index + 1))) {
       const repeated = active ?? { start: repeatStart, pass: 1 };
-      if (repeated.pass <= (boundary.repeats ?? 0)) {
+      if (repeated.pass <= boundary.repeats!) {
         if (!active) stack.push(repeated);
         repeated.pass++;
         at = repeated.start;
@@ -507,12 +607,35 @@ export function channelLevel(channel: MixChannel, anySolo: boolean) {
 
 export class Player {
   private context?: AudioContext;
+  private readonly clicks = new Map<Click['weight'],AudioBuffer>();
   private master?: GainNode;
   private compressor?: DynamicsCompressorNode;
+  private panners = new Map<string,StereoPannerNode>();
+  private meters = new Map<string,AnalyserNode>();
+  private samples = new Float32Array(2048);
+  private tap(context:AudioContext, source:AudioNode, id:string) {
+    if(!context.createAnalyser) return;
+    const split=context.createChannelSplitter?.(2);
+    if(split)source.connect(split);
+    for(let i=0;i<(split?2:1);i++){
+      const node=context.createAnalyser();node.fftSize=this.samples.length;
+      (split??source).connect(node,i);
+      this.meters.set(id+(i?':R':':L'),node);
+    }
+  }
+  peak(id:string,right=false) {
+    const node=this.meters.get(id+(right&&id!=='@click'?':R':':L'))??this.meters.get(id+':L');
+    if(!node)return 0;
+    node.getFloatTimeDomainData(this.samples);
+    let v=0;
+    for(const sample of this.samples)v=Math.max(v,Math.abs(sample));
+    return v;
+  }
   private buses = new Map<string, GainNode>();
   private voices = new Map<AudioScheduledSourceNode, GainNode>();
   private sounds = new Map<string, string | undefined>();
   private timer?: ReturnType<typeof setInterval>;
+  private visibilityChanged?: () => void;
   private frame?: number;
   private sampleTick?: () => number;
   private generation = 0;
@@ -556,7 +679,7 @@ export class Player {
   get currentTick() { return this.sampleTick?.(); }
 
   async start(tones: Tone[], range: PlaybackRange, bpm: number, mix: Map<string, MixChannel>, positionAt = (tick: number) => tick,
-    tempo?: ReturnType<typeof tempoClock>, clicks: Click[] = [], count?: ReturnType<typeof preCount>) {
+    tempo?: ReturnType<typeof tempoClock>, clicks: Click[] = [], count?: ReturnType<typeof preCount>, primaryCount = mix.size) {
     this.stop();
     this.previewRequest++;
     for (const oscillator of this.previewVoices) oscillator.stop();
@@ -575,17 +698,26 @@ export class Player {
     const loopSeconds = secondsAt(loopTick);
     const loopDuration = secondsAt(range.end) - loopSeconds;
     const master = this.master = context.createGain();
-    master.gain.value = scorePlaybackGain(mix.size);
+    master.gain.value = scorePlaybackGain(primaryCount);
     const compressor = this.compressor = context.createDynamicsCompressor();
+    setMasterDynamics(compressor);
+    this.tap(context,master,'@master');
     master.connect(compressor);
     compressor.connect(context.destination);
     for (const lane of mix.keys()) {
       const bus = context.createGain();
-      bus.connect(master);
+
+      if(context.createStereoPanner){
+        const pan=context.createStereoPanner();
+        this.panners.set(lane,pan);
+        bus.connect(pan).connect(master);
+        this.tap(context,pan,lane);
+      }else {bus.connect(master);this.tap(context,bus,lane);}
       this.buses.set(lane, bus);
     }
     this.applyMix(mix, true);
     const clickBus = context.createGain();
+    this.tap(context,clickBus,'@click');
     clickBus.connect(master);
     clickBus.gain.value = this.clickMix.muted ? 0 : this.clickMix.volume;
     this.buses.set(CLICK_LANE, clickBus);
@@ -594,8 +726,7 @@ export class Player {
     countBus.connect(master);
     countBus.gain.value = this.clickMix.volume;
     this.buses.set(countLane, countBus);
-    const clickTone = (lane: string, weight: number) => ({ lane, midi: [83, 88, 95][weight], start: 0, end: .035,
-      level: [.40, .6, .82][weight] });
+    const clickTone = (lane: string, clickWeight: Click['weight']) => ({ lane, midi: 0, start: 0, end: .035, level: 1, clickWeight });
     let index = 0;
     let cycle = 0;
     const opening = context.currentTime + .05;
@@ -632,7 +763,7 @@ export class Player {
       const elapsed = Math.max(0, now - origin);
       const cycleNow = elapsed < duration ? 0 : 1 + Math.floor((elapsed - duration) / loopDuration);
       if (range.loop && cycleNow > cycle) { cycle = cycleNow; index = 0; }
-      const horizon = now + .14;
+      const horizon = now + (document.hidden ? 3 : .25);
       while (cycle === 0 || range.loop) {
         const clip = cycle === 0 ? initialClip : loopClip;
         if (!clip.length) { if (cycle === 0 && range.loop && loopClip.length) { cycle++; continue; } break; }
@@ -645,6 +776,8 @@ export class Player {
         if (++index === clip.length) { index = 0; cycle++; }
       }
     };
+    this.visibilityChanged = schedule;
+    document.addEventListener('visibilitychange', schedule);
     this.timer = setInterval(schedule, 35);
     schedule();
     display();
@@ -654,6 +787,22 @@ export class Player {
     const bus = this.buses.get(tone.lane);
     if (!bus) return;
     const context = this.context!;
+    if (tone.clickWeight !== undefined) {
+      const source=context.createBufferSource(), envelope=context.createGain();
+      let buffer=this.clicks.get(tone.clickWeight);
+      if(!buffer){
+        const samples=clickSamples(context.sampleRate,tone.clickWeight);
+        buffer=context.createBuffer(1,samples.length,context.sampleRate);
+        buffer.getChannelData(0).set(samples);
+        this.clicks.set(tone.clickWeight,buffer);
+      }
+      source.buffer=buffer;
+      source.connect(envelope).connect(bus);
+      this.voices.set(source,envelope);
+      source.onended=()=>{this.voices.delete(source);source.disconnect();envelope.disconnect();};
+      source.start(start,0,Math.min(.035,end-start));
+      return;
+    }
     for (const { source, envelope } of scheduleVoices(context, bus, tone, start, end, this.sounds.get(tone.lane))) {
       this.voices.set(source, envelope);
       source.onended = () => { this.voices.delete(source); source.disconnect(); envelope.disconnect(); };
@@ -665,6 +814,11 @@ export class Player {
     const solo = [...mix.values()].some(channel => channel.solo);
     for (const [lane, channel] of mix) {
       this.sounds.set(lane, channel.sound);
+      const pan=this.panners.get(lane)?.pan;
+      if(pan) {
+        if(immediate)pan.value=channel.pan??0;
+        else pan.setTargetAtTime(channel.pan??0,time,.012);
+      }
       const gain = this.buses.get(lane)?.gain;
       if (!gain) continue;
       if (immediate) gain.value = channelLevel(channel, solo);
@@ -676,6 +830,10 @@ export class Player {
     this.generation++;
     this.playing = false;
     clearInterval(this.timer);
+    if (this.visibilityChanged) {
+      document.removeEventListener('visibilitychange', this.visibilityChanged);
+      this.visibilityChanged = undefined;
+    }
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.frame = undefined;
     this.sampleTick = undefined;
@@ -688,6 +846,9 @@ export class Player {
     this.voices.clear();
     for (const bus of this.buses.values()) bus.disconnect();
     this.buses.clear();
+    for(const panner of this.panners.values())panner.disconnect();
+    this.panners.clear();
+    this.meters.clear();
     this.sounds.clear();
     this.master?.disconnect();
     this.master = undefined;

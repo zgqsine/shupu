@@ -66,6 +66,16 @@ test('unsupported project content reports the project error, including invalid g
   assert.throws(() => openScore(JSON.stringify(score)), expected);
 });
 
+test('cutting a measure removes out-of-range extension text and preserves the remaining project', () => {
+  const score = newScore();
+  writeNote(score, { lane: 'S', at: 0 }, [pitch], 384, 0);
+  score.notes[0].extensionText = { 96: { text: '留' }, 288: { text: '切' } };
+  setMeasureLength(score, 0, 192, false);
+  const restored = openScore(JSON.stringify(score));
+  assert.equal(restored.notes[0].length, 192);
+  assert.deepEqual(restored.notes[0].extensionText, { 96: { text: '留' } });
+});
+
 test('inserting from the bar template leaves the new interval empty and rebases boundary objects', () => {
   const score = newScore();
   const side = addSideLane(score, 'S', 288, 720);

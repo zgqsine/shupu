@@ -28,9 +28,11 @@ test('combined boundary preserves the left repeat and uses additional rather tha
   setBoundaryStyle(score, 2, 'repeat-start', true);
   setBoundaryStyle(score, 4, 'repeat-end');
   assert.deepEqual([boundaryAt(score, 2).style, boundaryAt(score, 2).repeats], ['repeat-both', 2]);
-  assert.equal(boundaryAt(score, 4).repeats, 0);
+  assert.equal(boundaryAt(score, 4).repeats, 1);
   setBoundaryBreak(score, 2, 'page');
   const restored = openScore(JSON.stringify(score));
+  assert.deepEqual(repeatOrder(restored, 0, 3), [0, 1, 0, 1, 0, 1, 2, 3, 2, 3]);
+  restored.boundaries[4].repeats = 0;
   assert.deepEqual(repeatOrder(restored, 0, 3), [0, 1, 0, 1, 0, 1, 2, 3]);
   assert.equal(boundaryAt(restored, 2).break, 'page');
   setBoundaryBreak(restored, 2);

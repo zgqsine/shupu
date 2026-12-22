@@ -13,15 +13,15 @@ test('text and wedge dynamics use endpoint marks and preserve the envelope when 
   start.dynamic = 'p'; end.dynamic = 'f';
   score.spans.push({ kind: 'crescendo', from: start.id, to: end.id, dynamicText: 'poco a poco' });
   const tones = scoreTones(score);
-  assert.ok(Math.abs(tones[1].level - .67) < 1e-6);
-  assert.equal(tones[2].level, .86);
-  assert.ok(Math.abs(clipTones(tones, 144, 192)[0].level - .765) < 1e-6);
+  assert.ok(Math.abs(tones[1].level - .635) < 1e-6);
+  assert.equal(tones[2].level, 1);
+  assert.ok(Math.abs(clipTones(tones, 144, 192)[0].level - .8175) < 1e-6);
   score.spans[0].dynamicText = undefined;
   score.spans[0].dynamicTarget = 'mp';
-  assert.ok(Math.abs(scoreTones(score)[1].level - .54) < 1e-6);
+  assert.ok(Math.abs(scoreTones(score)[1].level - .35) < 1e-6);
   delete score.spans[0].dynamicTarget;
   delete end.dynamic;
-  assert.equal(scoreTones(score)[2].level, .60);
+  assert.equal(scoreTones(score)[2].level, .43);
 });
 
 test('cross-bar ties sustain only their matching pitch and an independent side lane stays separate', () => {

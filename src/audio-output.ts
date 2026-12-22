@@ -1,91 +1,188 @@
-import { arrangePlayback, channelLevel, repeatIntervals, scoreTones } from './playback.js';
+import { setMasterDynamics, arrangePlayback, channelLevel, repeatIntervals, scoreTones } from './playback.js';
 import type { MixChannel } from './playback.js';
 import { factorySoundsReady, knownSound, scheduleVoices, scorePlaybackGain } from './instruments.js';
-import { measureTable, QUARTER } from './score.js';
+import { measureTable, meterLength, QUARTER } from './score.js';
 import type { Score } from './score.js';
 import { tempoClock } from './tempo.js';
 
-function performance(score: Score) {
-  const bars = measureTable(score);
-  const plan = arrangePlayback(score, scoreTones(score), repeatIntervals(score, 0, bars.length - 1));
-  return { bars, plan, clock: tempoClock(score, plan.segments) };
+export interface MusicRange {start:number; end:number; repeats:boolean}
+export interface AudioSettings {rate:number;bits:number;channels:number;bitrate:number;tail:number}
+export const frameBudget=24_000_000;
+function performance(score: Score,range?:MusicRange) {
+  const bars=measureTable(score);
+  const start=range?.start??0,end=range?.end??bars.at(-1)!.end;
+  if(!(start>=0&&end>start&&end<=bars.at(-1)!.end))throw Error('请选择有效的演奏范围。');
+  const order=range?.repeats===false?[{index:0,start,end}]:
+    repeatIntervals(score,bars.findIndex(b=>b.end>start),bars.findIndex(b=>b.end>=end))
+    .filter(b=>b.start<end&&b.end>start)
+    .map(b=>({...b,start:Math.max(start,b.start),end:Math.min(end,b.end)}));
+  if(!order.length)throw Error('此范围没有可播放的段落。');
+  const plan=arrangePlayback(score,scoreTones(score),order);
+  return {bars,plan,clock:tempoClock(score,plan.segments)};
 }
-
-const sampleRate = 44100;
-export async function renderAudio(score: Score, mix: ReadonlyMap<string, MixChannel>, respectSolo: boolean) {
-  await factorySoundsReady;
-  const { plan, clock } = performance(score);
-  const frames = Math.ceil((clock.secondsAt(plan.length) + .12) * sampleRate);
-  if (frames > 24_000_000) throw Error('这份音频太长，超过单次导出的内存上限。可以分段或导出 MIDI。');
-  const context = new OfflineAudioContext(2, Math.max(1, frames), sampleRate);
+// Count only pitched tracks that actually sound within the exported range.
+function melodicTracks(tones:readonly Voice[]){
+  return new Set(tones.filter(t=>!t.percussion).map(t=>t.lane));
+}
+export function audioSummary(score:Score,range?:MusicRange){
+  const {clock,plan}=performance(score,range);
+  return {seconds:clock.secondsAt(plan.length),melodic:melodicTracks(plan.tones)};
+}
+export function midiChannels(melodic:ReadonlySet<string>,mix:ReadonlyMap<string,MixChannel>){
+  let count=0;
+  for(const id of melodic){
+    const setting=mix.get(id);
+    if(!setting || setting.sound!=='drums' && channelLevel(setting,false)>0) count++;
+  }
+  return count;
+}
+export function audioDuration(score:Score,range?:MusicRange){
+  return audioSummary(score,range).seconds;
+}
+type Voice=ReturnType<typeof performance>['plan']['tones'][number];
+function timeline(score:Score,range?:MusicRange){
+  const {clock,plan}=performance(score,range);
+  return {seconds:clock.secondsAt(plan.length),tones:plan.tones.map(tone=>{
+    const start=clock.secondsAt(tone.start);
+    return {...tone,start,end:clock.secondsAt(tone.end),levels:tone.levels?.map(p=>({...p,at:clock.secondsAt(p.at)-start}))};
+  })};
+}
+// Start on the same Web Audio render quantum. Replay all intersecting voices
+// from their actual attack, including sustained samples and automation.
+async function renderPart(tones:Voice[],mix:ReadonlyMap<string,MixChannel>,respectSolo:boolean,rate:number,from:number,to:number,primaryCount:number){
+  const warm=Math.max(0,from/rate-5);
+  const voices=tones.filter(t=>t.end+.12>=warm&&t.start<to/rate);
+  const base=128*Math.floor(voices.reduce((s,v)=>Math.min(s,v.start),warm)*rate/128);
+  if(to-base>frameBudget)throw Error('持续音过长，无法安全衔接。请缩小导出范围或降低采样率。');
+  const context = new OfflineAudioContext(2,to-base,rate);
   const master = context.createGain();
-  master.gain.value = scorePlaybackGain(mix.size);
-  master.connect(context.createDynamicsCompressor()).connect(context.destination);
+  master.gain.value = scorePlaybackGain(primaryCount);
+  master.connect(setMasterDynamics(context.createDynamicsCompressor())).connect(context.destination);
   const solo = respectSolo && [...mix.values()].some(channel => channel.solo);
   const buses = new Map([...mix.entries()].map(([id, channel]) => {
     const bus = context.createGain();
     bus.gain.value = channelLevel(channel, solo);
-    bus.connect(master);
+    if(channel.pan && context.createStereoPanner) {
+      const pan=context.createStereoPanner();
+      pan.pan.value=channel.pan;
+      bus.connect(pan).connect(master);
+    } else bus.connect(master);
     return [id, bus] as const;
   }));
-  for (const tone of plan.tones) {
-    const bus = buses.get(tone.lane);
-    if (!bus?.gain.value) continue;
-    const start = clock.secondsAt(tone.start), end = clock.secondsAt(tone.end);
-    if (end <= start) continue;
-    scheduleVoices(context, bus, { ...tone, levels: tone.levels?.map(point => ({ ...point, at: clock.secondsAt(point.at) - start })) },
-      start, end, mix.get(tone.lane)?.sound);
+  for(const tone of voices){
+    const bus=buses.get(tone.lane);
+    if(!bus?.gain.value||tone.end<=tone.start)continue;
+    // Avoid crossing integral sample boundaries through cancellation when
+    // subtracting a block origin. Use the same sub-frame phase in every block.
+    const local=(seconds:number)=>(Math.round(seconds*rate*65536)/65536-base+1e-6)/rate;
+    scheduleVoices(context,bus,tone,local(tone.start),local(tone.end),mix.get(tone.lane)?.sound);
   }
-  return context.startRendering();
+  return {audio:await context.startRendering(),offset:from-base};
 }
 
-function pcm(audio: AudioBuffer, channel: number, from: number, to: number) {
-  const samples = audio.getChannelData(Math.min(channel, audio.numberOfChannels - 1));
-  return Int16Array.from(samples.subarray(from, to), sample => Math.round(Math.max(-1, Math.min(1, sample)) * (sample < 0 ? 32768 : 32767)));
+function wavHeader(frames:number,rate:number,ch:number,bits:number){
+  const stride=ch*(bits/8), length=frames*stride;
+  if(length>0xffffffff-64)throw Error('超出 WAV 文件容量，请缩短范围或降低音频规格。');
+  const header=new DataView(new ArrayBuffer(bits===32?56:44));
+  const name=(at:number,value:string)=>[...value].forEach((c,i)=>header.setUint8(at+i,c.charCodeAt(0)));
+  name(0,'RIFF');header.setUint32(4,header.byteLength-8+length+(length%2),true);
+  name(8,'WAVE');name(12,'fmt ');header.setUint32(16,16,true);
+  header.setUint16(20,bits===32?3:1,true);header.setUint16(22,ch,true);
+  header.setUint32(24,rate,true);header.setUint32(28,rate*stride,true);
+  header.setUint16(32,stride,true);header.setUint16(34,bits,true);
+  if(bits===32){name(36,'fact');header.setUint32(40,4,true);header.setUint32(44,frames,true);}
+  name(header.byteLength-8,'data');header.setUint32(header.byteLength-4,length,true);
+  return header.buffer;
 }
-
-export function encodeWav(audio: AudioBuffer) {
-  const bytes = new ArrayBuffer(44 + audio.length * 4);
-  const header = new DataView(bytes);
-  const name = (at: number, value: string) => [...value].forEach((char, i) => header.setUint8(at + i, char.charCodeAt(0)));
-  name(0, 'RIFF'); header.setUint32(4, bytes.byteLength - 8, true);
-  name(8, 'WAVE'); name(12, 'fmt '); header.setUint32(16, 16, true);
-  header.setUint16(20, 1, true); header.setUint16(22, 2, true);
-  header.setUint32(24, audio.sampleRate, true); header.setUint32(28, audio.sampleRate * 4, true);
-  header.setUint16(32, 4, true); header.setUint16(34, 16, true);
-  name(36, 'data'); header.setUint32(40, audio.length * 4, true);
-  for (let at = 0; at < audio.length; at += 8192) {
-    const last = Math.min(at + 8192, audio.length);
-    const left = pcm(audio, 0, at, last), right = pcm(audio, 1, at, last);
-    for (let i = 0; i < left.length; i++) {
-      header.setInt16(44 + (at + i) * 4, left[i], true);
-      header.setInt16(46 + (at + i) * 4, right[i], true);
+function wavBlock(audio:AudioBuffer,from:number,to:number,channels:number,bits:number){
+  const data=new DataView(new ArrayBuffer((to-from)*channels*(bits/8)));
+  const a=audio.getChannelData(0),b=audio.getChannelData(audio.numberOfChannels-1);
+  let pos=0;
+  for(let i=from;i<to;i++)for(let k=0;k<channels;k++){
+    const sample=channels===1?(a[i]+b[i])/2:k?b[i]:a[i];
+    if(bits===32)data.setFloat32(pos,sample,true);
+    else{
+      const max=2**(bits-1);
+      const val=Math.round(Math.max(-1,Math.min(1,sample))*(sample<0?max:max-1));
+      data.setUint16(pos,val,true);if(bits===24)data.setUint8(pos+2,val>>16);
     }
+    pos+=bits/8;
   }
-  return new Blob([bytes], { type: 'audio/wav' });
+  return data.buffer;
 }
-
-export async function encodeMp3(audio: AudioBuffer, onProgress: (percent: number) => void) {
+export function encodeWav(audio:AudioBuffer,bits=16,ch=2){
+  const pad=(audio.length*ch*bits/8)%2;
+  return new Blob([wavHeader(audio.length,audio.sampleRate,ch,bits),wavBlock(audio,0,audio.length,ch,bits),new Uint8Array(pad)],{type:'audio/wav'});
+}
+function mp3Encoder(channels:number,rate:number,bitrate:number){
   const api = (globalThis as typeof globalThis & { lamejs?: { Mp3Encoder: new (channels: number, rate: number, bitrate: number) =>
     { encodeBuffer: (left: Int16Array, right: Int16Array) => Int8Array; flush: () => Int8Array } } }).lamejs;
   if (!api) throw Error('MP3 编码器未加载。请使用离线发布版，或先导出 WAV。');
-  const encoder = new api.Mp3Encoder(2, audio.sampleRate, 192);
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  for (let at = 0; at < audio.length; at += 1152) {
-    if (at % (1152 * 64) === 0) {
-      onProgress(Math.round(at * 100 / audio.length));
-      await new Promise(resolve => setTimeout(resolve, 0));
-    }
-    const end = Math.min(at + 1152, audio.length);
-    parts.push(new Uint8Array(encoder.encodeBuffer(pcm(audio, 0, at, end), pcm(audio, 1, at, end))));
+  return new api.Mp3Encoder(channels,rate,bitrate);
+}
+function pcm(audio:AudioBuffer,channel:number,from:number,to:number){
+  const a=audio.getChannelData(Math.max(0,channel)),b=audio.getChannelData(1);
+  const out=new Int16Array(to-from);
+  for(let i=from;i<to;i++){
+    const x=channel===-1?(a[i]+b[i])/2:a[i];
+    out[i-from]=Math.round(Math.max(-1,Math.min(1,x))*(x<0?32768:32767));
   }
-  parts.push(new Uint8Array(encoder.flush()));
-  return new Blob(parts, { type: 'audio/mpeg' });
+  return out;
+}
+export async function exportAudio(score:Score,mix:ReadonlyMap<string,MixChannel>,range:MusicRange|undefined,format:'wav'|'mp3',
+    options:AudioSettings,progress:(pct:number)=>void,signal:AbortSignal,chunkLimit=frameBudget){
+  await factorySoundsReady;
+  const {rate,channels,tail,bits,bitrate}=options;
+  const {seconds,tones}=timeline(score,range);
+  const primaryCount=score.lanes.filter(l=>!l.parent).length;
+  const frames=Math.ceil((seconds+tail)*rate);
+  const encoder=format==='mp3'?mp3Encoder(channels,rate,bitrate):undefined;
+  const files:BlobPart[]=encoder?[]:[wavHeader(frames,rate,channels,bits)];
+  // Multiples of both 128 (Web Audio) and 1152 (MP3) preserve the time grid.
+  const chunk=frames<=chunkLimit?frames:Math.max(1152,Math.floor(Math.min(chunkLimit,rate*45)/1152)*1152);
+  let seam:Float32Array[]|undefined;
+  for(let from=0;from<frames;from+=chunk){
+    signal.throwIfAborted();
+    const end=Math.min(frames,from+chunk);
+    const {audio,offset}=await renderPart(tones,mix,false,rate,from,end,primaryCount);
+    if(seam)seam.forEach((part,c)=>{
+      const samples=audio.getChannelData(c);
+      for(let i=0;i<part.length;i++)if(Math.abs(part[i]-samples[offset-part.length+i])>1/32768)
+        throw Error('无法保证声音连续，请缩小导出范围或降低采样率。');
+    });
+    seam=[0,1].map(c=>audio.getChannelData(c).slice(-Math.min(8192,end-from)));
+    const pieces:BlobPart[]=[];
+    const step=encoder?1152:65536;
+    for(let at=from;at<end;at+=step){
+      if(((at-from)/step)%(encoder?64:4)===0){
+        progress(Math.floor(at/frames*100));await new Promise(r=>setTimeout(r,0));signal.throwIfAborted();
+      }
+      const i=offset+at-from,j=i+Math.min(end-at,step);
+      if(encoder){
+        const left=pcm(audio,channels===1?-1:0,i,j);
+        pieces.push(new Uint8Array(encoder.encodeBuffer(left,channels===1?left:pcm(audio,1,i,j))));
+      }else pieces.push(wavBlock(audio,i,j,channels,bits));
+    }
+    files.push(new Blob(pieces));
+  }
+  if(encoder)files.push(new Uint8Array(encoder.flush()));
+  else if((frames*channels*bits/8)%2)files.push(new Uint8Array(1));
+  progress(100);
+  return new Blob(files,{type:encoder?'audio/mpeg':'audio/wav'});
 }
 
 type MidiEvent = { at: number; order?: number; data: number[] };
 const ppq = 960;
 const tick = (at: number) => Math.round(at * ppq / QUARTER);
+function midiMeter(bar: ReturnType<typeof measureTable>[number]) {
+  if (bar.actualMeter) return bar.actualMeter;
+  if (bar.length === meterLength(bar.meter)) return bar.meter;
+  const denominator = [bar.meter.denominator, 4, 8, 16, 2].find(unit => {
+    const numerator = bar.length * unit / (4 * QUARTER);
+    return Number.isInteger(numerator) && numerator >= 1 && numerator <= 16;
+  });
+  return denominator ? { numerator: bar.length * denominator / (4 * QUARTER), denominator } : bar.meter;
+}
 const bytes = (value: number, size: number) => Array.from({ length: size }, (_, i) => value >>> ((size - 1 - i) * 8) & 255);
 const key = (value: string) => [...value].map(char => char.charCodeAt(0));
 function variable(value: number) {
@@ -105,11 +202,11 @@ function track(events: MidiEvent[], end: number) {
   return Uint8Array.from([...key('MTrk'), ...bytes(body.length, 4), ...body]);
 }
 
-export function exportMidi(score: Score, mix: ReadonlyMap<string, MixChannel>, respectSolo = false) {
-  const { bars, plan, clock } = performance(score);
+export function exportMidi(score: Score, mix: ReadonlyMap<string, MixChannel>, respectSolo = false,range?:MusicRange) {
+  const { bars, plan, clock } = performance(score,range);
   const end = tick(plan.length);
   const header: MidiEvent[] = [{ at: 0, data: meta(3, new TextEncoder().encode(score.title)) }];
-  const cuts = new Set([0, ...plan.segments.map(segment => segment.at)]);
+  const cuts = new Set([0, ...clock.cuts]);
   for (const segment of plan.segments) {
     for (const mark of score.tempoMarks ?? []) if (mark.at >= segment.start && mark.at < segment.end) cuts.add(segment.at + mark.at - segment.start);
     for (const line of score.tempoLines ?? []) if (line.playback !== false) {
@@ -127,14 +224,16 @@ export function exportMidi(score: Score, mix: ReadonlyMap<string, MixChannel>, r
   let signature = '';
   for (const segment of plan.segments) for (const bar of bars) {
     if (bar.end <= segment.start || bar.start >= segment.end) continue;
-    const next = [bar.meter.numerator, bar.meter.denominator, bar.key.fifths, bar.key.degree].join('/');
+    const meter = midiMeter(bar);
+    const next = [meter.numerator, meter.denominator, bar.key.fifths, bar.key.degree].join('/');
     if (next === signature) continue;
     signature = next;
     const at = tick(segment.at + Math.max(0, bar.start - segment.start));
-    header.push({ at, data: meta(88, [bar.meter.numerator, Math.log2(bar.meter.denominator), 24, 8]) });
+    header.push({ at, data: meta(88, [meter.numerator, Math.log2(meter.denominator), 24, 8]) });
     header.push({ at, data: meta(89, [bar.key.fifths & 255, Number(bar.key.degree === 6)]) });
   }
   const tracks = [track(header, end)];
+  const melodic = melodicTracks(plan.tones);
   const channelIds = Array.from({ length: 16 }, (_, index) => index).filter(index => index !== 9);
   const solo = respectSolo && [...mix.values()].some(channel => channel.solo);
   const missingEffects = new Set<string>();
@@ -146,11 +245,12 @@ export function exportMidi(score: Score, mix: ReadonlyMap<string, MixChannel>, r
     if (!tones.length) continue;
     const sound = knownSound(settings.sound);
     const drumKit = settings.sound === 'drums';
-    const channel = tones.some(tone => !tone.percussion) && !drumKit ? channelIds.shift() : 9;
+    const channel = melodic.has(lane.id) && !drumKit ? channelIds.shift() : 9;
     if (channel === undefined) throw Error('标准 MIDI 最多可独立导出 15 个旋律通道。请选择较少的声部，或导出音频。');
     const events: MidiEvent[] = [{ at: 0, data: meta(3, new TextEncoder().encode(lane.name)) }];
     if (channel !== 9) events.push(
       { at: 0, data: [192 + channel, sound?.program ?? 0] },
+      { at: 0, data: [176 + channel, 10, Math.round(63.5*(1+(settings.pan??0)))] },
       { at: 0, data: [176 + channel, 7, Math.min(127, Math.max(1, Math.round(127 * level)))] }
     );
     if (settings.sound?.startsWith('sf2:')) missingEffects.add('外部音色已按标准 MIDI 音色代号导出');
@@ -174,7 +274,7 @@ export function exportMidi(score: Score, mix: ReadonlyMap<string, MixChannel>, r
       }
       if (tone.levels?.length) missingEffects.add('持续力度变化在 MIDI 中以起音力度呈现');
       // Percussion shares one MIDI channel, so its per-voice mixer level is carried by note velocity.
-      const velocity = 127 * tone.level * (percussion ? level : 1);
+      const velocity = 127 * (tone.level <= .72 ? tone.level : 1-.28*Math.exp(-2*(tone.level-.72))) * (percussion ? level : 1);
       events.push({ at: start, order: 1, data: [144 + route, pitch, Math.max(1, Math.min(127, Math.round(velocity)))] },
         { at: stop, data: [128 + route, pitch, 0] });
     }

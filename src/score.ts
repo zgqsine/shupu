@@ -1,3 +1,6 @@
+import { validRhythm, type LyricRhythm } from './lyric-rhythm.js';
+import { boundarySlot, hasTimeSlot, isNoteAttachment, isNoteFragment, keyFields, syntheticRestLane } from './element-keys.js';
+import { validPageObject, validLayoutGap, type PageObject, type LayoutGap } from './page-objects.js';
 import { degreeForNote, noteForDegree, parseChord, transposeChord } from './chord-symbol.js';
 import type { ChordSymbol } from './chord-symbol.js';
 import type { LineRule, SectionLineRule } from './line-layout.js';
@@ -9,6 +12,7 @@ export const QUARTER = 96;
 export const VALUES = [384, 192, 96, 48, 24, 12, 6] as const;
 export const tick = (value: number) => Math.round(value * 1e8) / 1e8;
 export const tickEnd = (event: { at: number; length: number }) => tick(event.at + event.length);
+export const MAX_LYRIC_VERSE = 999;
 export function rhythmFraction(value: number, tolerance = 2e-8): [number, number] {
   const sign = value < 0 ? -1 : 1;
   let remaining = Math.abs(value), numerator = 1, denominator = 0, priorN = 0, priorD = 1;
@@ -30,14 +34,18 @@ export const TONICS = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 
 const MAJOR_KEYS = ['C♭', 'G♭', 'D♭', 'A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯'];
 const MINOR_KEYS = ['A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'A♯'];
 const DEFAULT_FIFTHS = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
-export interface KeySignature { fifths: number; degree: 1 | 6 }
+export interface KeySignature { centerShift?:number; fifths: number; degree: 1 | 6; spelling?:string }
+export function noteClass(name:string) {
+  if(!/^[A-G][♯♭]?$/.test(name))return NaN;
+  return [0,2,4,5,7,9,11]['CDEFGAB'.indexOf(name[0])] + (name.includes('♭')?-1:name.includes('♯')?1:0);
+}
 export function isKeySignature(key: KeySignature | undefined): key is KeySignature {
-  return !!key && (key.degree === 1 || key.degree === 6) && Number.isInteger(key.fifths) && key.fifths >= -7 && key.fifths <= 7;
+  return !!key && (key.centerShift===undefined||Number.isInteger(key.centerShift)&&Math.abs(key.centerShift)<=8) && (key.degree === 1 || key.degree === 6) && Number.isInteger(key.fifths) && key.fifths >= -7 && key.fifths <= 7 && (key.spelling===undefined || typeof key.spelling==='string' && (noteClass(key.spelling)+12)%12===(keyTonic(key)+(key.degree===6?9:0))%12);
 }
 export const keyTonic = (key: KeySignature) => (key.fifths * 7 % 12 + 12) % 12;
-export const keyName = (key: KeySignature) => `${key.degree}=${(key.degree === 1 ? MAJOR_KEYS : MINOR_KEYS)[key.fifths + 7]}`;
+export const keyName = (key: KeySignature) => `${key.degree}=${key.spelling??(key.degree === 1 ? MAJOR_KEYS : MINOR_KEYS)[key.fifths + 7]}`;
 const keyForTonic = (tonic: number): KeySignature => ({ fifths: DEFAULT_FIFTHS[tonic], degree: 1 });
-export const sameKey = (a: KeySignature, b: KeySignature) => a.fifths === b.fifths && a.degree === b.degree;
+export const sameKey = (a: KeySignature, b: KeySignature) => (a.centerShift??0)===(b.centerShift??0) && a.fifths === b.fifths && a.degree === b.degree && keyName(a)===keyName(b);
 export function setKeySignature(score: Score, index: number, key: KeySignature, only = false, transpose = false) {
   if (!isKeySignature(key)) throw Error('请选择有效的唱名基准和调号。');
   const old = measureTable(score);
@@ -65,7 +73,19 @@ export function setKeySignature(score: Score, index: number, key: KeySignature, 
         (chord.bass ? '/' + noteForDegree(chord.bass, bar.key.fifths, false) : '');
     }
   }
-  if (transpose) { pruneTies(score); return; }
+  if(transpose){
+    for(const note of score.notes){
+      const i=measureAt(old,note.at)?.index;
+      if(i===undefined)continue;
+      const delta=(updated[i].key.centerShift??0)-(old[i].key.centerShift??0);
+      if(delta)for(const item of [note,...note.grace?.before?.notes??[],...note.grace?.after?.notes??[]])
+        for(const pitch of item.pitches){
+          pitch.octave+=delta;
+          if(pitch.octave<0||pitch.octave>8)throw Error('移调后音高超出支持的八度范围。');
+        }
+    }
+    pruneTies(score);return;
+  }
   for (const note of score.notes) {
     const measure = old.find(item => note.at < item.end)!;
     const tonic = updated[measure.index].tonic;
@@ -76,20 +96,21 @@ export function setKeySignature(score: Score, index: number, key: KeySignature, 
 export interface Pitch { degree: number; octave: number; alter: number; natural?: boolean; courtesy?: boolean; signStyle?: 'show' | 'hide' }
 export const GRACE_SIDES = ['before', 'after'] as const;
 export type GraceSide = typeof GRACE_SIDES[number];
-export interface GraceNote { id: string; pitches: Pitch[]; value: number; dots?: number; beam?: BeamMode;
+export interface GraceNote { customMarks?: CustomMark[]; id: string; pitches: Pitch[]; value: number; dots?: number; beam?: BeamMode;
   staccato?: boolean; accent?: boolean; tenuto?: boolean; fermata?: boolean; breath?: BreathShape }
 export interface GraceLink { id: string; kind: 'tie' | 'slur'; from: string; to: string; fromPitch: number; toPitch: number }
 export interface GraceGroup { notes: GraceNote[]; borrow?: number; links?: GraceLink[]; layout?: { y?: number; x?: Record<string, number> } }
-export interface Verse { number: number; text?: string; extend?: 'start' | 'continue' | 'stop'; syllabicNext?: boolean }
+export interface Verse { prefix?:string; brace?:'open'|'close'|'both'; rows?:number; align?: 'first' | 'center' | 'last'; rhythm?: LyricRhythm; number: number; text?: string; extend?: 'start' | 'continue' | 'stop'; syllabicNext?: boolean }
 export type LyricFlow = 'auto' | 'each' | 'first';
 export type CurveHandle = 'from' | 'to' | 'height';
 export interface Placement { x?: number; y?: number; from?: number; to?: number; fromY?: number; toY?: number; height?: number; edge?: 'from' | 'to'; spaced?: boolean; manualX?: number; manualY?: number }
-export interface TextFace { font?: string; size?: number; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; align?: 'start' | 'middle' | 'end' }
+export interface TextFace { color?:string; background?:string; font?: string; size?: number; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; align?: 'start' | 'middle' | 'end' }
 export interface TextFormat extends TextFace { runs?: { from: number; to: number; face: TextFace }[] }
-export interface Appearance { playback?: boolean; visible?: boolean; layout?: boolean; placement?: Placement; text?: TextFormat; independentPosition?: boolean; noteSide?: 'left' | 'right'; alignment?: RhythmAlignment; alignDynamics?: boolean; arcShape?: 'long' | 'short'; arcSide?: 'inside' | 'outside'; stackOrder?: number }
-export type BeamMode = 'auto' | 'isolated' | 'break' | 'one' | 'two' | 'three' | 'join';
-export type BarStyle = 'normal' | 'double' | 'final' | 'repeat-start' | 'repeat-end' | 'repeat-both';
+export interface Appearance { color?:string; holdPercent?:number; breathPercent?:number; accentPercent?:number; gatePercent?:number; independentVisibility?: boolean; notation?:string; braceWidth?:number;braceStroke?:number; playback?: boolean; visible?: boolean; layout?: boolean; placement?: Placement; text?: TextFormat; independentPosition?: boolean; noteSide?: 'left' | 'right'; alignment?: RhythmAlignment; alignDynamics?: boolean; arcLine?: 'dashed'|'dotted'|'first'|'last'; arcShape?: 'long' | 'short'; arcSide?: 'inside' | 'outside'; stackOrder?: number }
+export type BeamMode = 'auto' | 'isolated' | 'break' | 'one' | 'two' | 'three' | 'four' | 'join';
+export type BarStyle = 'normal' | 'double' | 'final' | 'repeat-start' | 'repeat-end' | 'repeat-both' | 'dashed';
 export interface Boundary {
+  segments?:Record<string,{width?:number;color?:string;join?:boolean;style?:'normal'|'dashed'|'double'|'final';hidden?:boolean;top?:number;bottom?:number}>;
   style?: BarStyle; repeats?: number; break?: 'line' | 'page'; appearance?: Appearance; breakAppearance?: Appearance;
   fermata?: boolean; fermataAppearance?: Appearance;
 }
@@ -106,12 +127,16 @@ export const ORNAMENT_LABELS = ['颤音', '上波音', '下波音', '回音', '�
 export type OrnamentKind = typeof ORNAMENT_KINDS[number];
 export interface Ornament { upper?: number; lower?: number; strokes?: number; fromUpper?: boolean; delayed?: boolean; wave?: boolean }
 import { validDefinition } from './custom-symbols.js';
-import type { CustomMark } from './custom-symbols.js';
+import type { CustomMark, SymbolDefinition } from './custom-symbols.js';
 
+export type SlurUse = 'syllable'|'legato'|'phrase'|'bow';
 export interface Note {
+  splitBeats?: boolean; articulation?: 'soft'|'normal';
   id: string; lane: string; at: number; length: number; pitches: Pitch[];
   unpitched?: true;
   unpitchedContinuation?: true;
+  placeholder?: true;
+  placeholderContinuation?: true;
   ornaments?: Partial<Record<OrnamentKind, Ornament>>;
   customMarks?: CustomMark[];
   value?: number; dots?: number; lyric?: string; accent?: boolean; staccato?: boolean;
@@ -124,8 +149,11 @@ export interface Note {
 export type BreathShape = 'upbow' | 'comma' | 'tick' | 'salzedo';
 export const breathShape = (mark: Note['breath']) => mark === true ? 'upbow' : mark || undefined;
 export type LaneDisplay = 'show' | 'hide' | 'rest';
-export interface Lane { id: string; name: string; octave: number; shortName?: string; displayOctave?: number; parent?: string; start?: number; end?: number; splitStart?: boolean; fullNoteVolume?: boolean; playbackSound?: string;
-  display?: LaneDisplay; nameText?: TextFormat; shortNameText?: TextFormat; sharedNamePlacement?: Placement }
+export type ChannelSettings={volume:number;muted:boolean;solo:boolean;pan?:number};
+export interface Lane { mix?:ChannelSettings; pitchRange?:{low:number; high:number; min:number; max:number; written:boolean}; transpose?:number; instrument?: string; id: string; name: string; octave: number; shortName?: string; displayOctave?: number; parent?: string; start?: number; end?: number; splitStart?: boolean; fullNoteVolume?: boolean; playbackSound?: string;
+  display?: LaneDisplay; nameText?: TextFormat; shortNameText?: TextFormat; sharedNamePlacement?: Placement; shortPlacement?: Placement; fullPlacement?: Placement;
+  hideName?: boolean; hideShortName?: boolean;
+  groupLabel?: {id:string; name:string;shortName?:string;hideName?:boolean;hideShortName?:boolean} }
 export function notationOctaveCenter(lane: Lane, parent?: Lane, grace = false) {
   return (grace ? lane.displayOctave ?? parent?.displayOctave : parent?.displayOctave ?? lane.displayOctave) ?? lane.octave;
 }
@@ -137,10 +165,11 @@ export type NumberDisplay = 'auto' | 'show' | 'hide';
 export interface MeasureHighlight { color: string; opacity: number }
 export const BRACKET_TYPES = ['bracket', 'brace', 'square'] as const;
 export type BracketType = typeof BRACKET_TYPES[number];
-export interface StaffBracket { id: string; type: BracketType; top: string; bottom: string; appearance?: Appearance }
+export interface StaffBracket { piano?:true; id: string; type: BracketType; top: string; bottom: string; appearance?: Appearance }
 export interface SystemSettings { visibility?: Record<string, 'show' | 'hide'>; brackets?: Record<string, StaffBracket | null> }
 export interface LocalLaneName { content: string; text?: TextFormat }
-export interface Measure { id?: string; length: number; system?: 'line' | 'page'; meter?: Meter; actualMeter?: Meter; pickup?: boolean;
+export type FoldSettings={enabled:boolean;count?:boolean;size?:number;stroke?:number;width?:number;x?:number;y?:number};
+export interface Measure { foldSettings?:FoldSettings; keyStyle?:Partial<NotationRules>; caution?:boolean; id?: string; length: number; system?: 'line' | 'page'; meter?: Meter; actualMeter?: Meter; pickup?: boolean;
   key?: KeySignature; meterHidden?: boolean; keyHidden?: boolean; keyAppearance?: Appearance; meterAppearance?: Appearance; tonic?: number; number?: string;
   numberStep?: number; numberLabel?: string; numberDisplay?: NumberDisplay; numberAppearance?: Appearance;
   layout?: SystemSettings; localNames?: Record<string, LocalLaneName>; highlights?: Record<string, MeasureHighlight>; repeatStart?: boolean; repeatEnd?: number;
@@ -176,10 +205,12 @@ export function faceAfterEdit(format: TextFormat | undefined, before: string, af
   return { ...format, runs: runs.length ? runs : undefined };
 }
 export const ENGRAVING_STYLE = { arc: .95, wedge: 1, divisi: 1.3, continuation: 3,
+  chordGap: 3, chordVerticalPercent: 75,
   graceBefore: 1.4, graceAfter: 2.2, graceBetween: 1.15, graceBeamGap: 1.85, graceDotLift: 2, gracePercent: 67 };
 export type EngravingStyle = typeof ENGRAVING_STYLE;
 export const ENGRAVING_LIMITS: Record<keyof EngravingStyle, [number, number]> = {
   arc: [.5, 3], wedge: [.5, 3], divisi: [.5, 3], continuation: [.5, 8],
+  chordGap: [1, 16], chordVerticalPercent: [50, 100],
   graceBefore: [.5, 12], graceAfter: [.5, 12], graceBetween: [.5, 8], graceBeamGap: [.7, 6], graceDotLift: [0, 5], gracePercent: [40, 100]
 };
 export const DEFAULT_SPACING = { note: 9, bar: 8, voice: 9, system: 14, lyric: 4, marginX: 56, marginY: 48 };
@@ -202,10 +233,10 @@ export function paperSize(score: Pick<Score, 'paper'>) {
 export const SCORE_SCALE_RANGE = [25, 300] as const;
 const marginAxis = { marginLeft: 'marginX', marginRight: 'marginX', marginTop: 'marginY', marginBottom: 'marginY' } as const;
 export type Spacing = typeof DEFAULT_SPACING & Partial<Record<keyof typeof marginAxis, number>>;
-export interface PageLayout { spacing?: Partial<Spacing>; justifyBottom?: boolean }
+export interface PageLayout { spacing?: Partial<Spacing>; justifyBottom?: boolean; folioLabel?: string }
 export const DYNAMIC_STEPS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'] as const;
 export type DynamicStep = typeof DYNAMIC_STEPS[number];
-export interface Span { id?: string; kind: 'tie' | 'slur' | 'crescendo' | 'diminuendo' | 'slide' | 'tremolo'; from: string; to: string; pitch?: number; targetPitch?: number; fromAt?: number; toAt?: number; lyricFlow?: LyricFlow; appearance?: Appearance; strokes?: number; dynamicText?: string; dynamicTarget?: DynamicStep }
+export interface Span { use?: SlurUse; id?: string; kind: 'tie' | 'slur' | 'crescendo' | 'diminuendo' | 'slide' | 'tremolo'; from: string; to: string; pitch?: number; targetPitch?: number; fromAt?: number; toAt?: number; lyricFlow?: LyricFlow; appearance?: Appearance; strokes?: number; dynamicText?: string; dynamicTarget?: DynamicStep }
 export const TEMPO_UNITS = [384, 192, 96, 48, 24, 12] as const;
 export const TEMPO_LINE_KINDS = ['accel.', 'rit.', 'rall.', 'allarg.'] as const;
 export type TempoLineKind = typeof TEMPO_LINE_KINDS[number];
@@ -216,12 +247,76 @@ type TempoSettings = { override?: number; label?: string } & (
   { kind: 'swing' | 'straight'; swingUnit: 48 | 24; ratio: number });
 export type TempoMark = TempoSettings & { id: string; at: number; appearance?: Appearance };
 export interface TempoLine { id: string; from: number; to: number; kind: TempoLineKind; label?: string; target?: number; percent?: number;
-  lane?: string; playback?: boolean;
+  lane?: string; playback?: boolean; autoMuted?: boolean;
   dashVisible?: boolean; dashLayout?: boolean; appearance?: Appearance }
+export type TimeMark = { id: string; lane: string; at: number; appearance?: Appearance } & (
+  { kind: 'dynamic'; text: string } |
+  { kind: 'comment'; text: string; scope?: 'score'; printable?: boolean; resolved?: boolean; collapsed?:boolean; explanation?:boolean } |
+  { kind: 'symbol'; symbol: SymbolDefinition; end?: number });
+export const notationDefaults = {
+  autoPrefix:true,carry:false, tiedSign:true, inheritedSign:true, otherOct:true, prevPitch:true, prevOct:false,
+  otherPitch:false, otherCross:false, prevOther:false, prevOtherCross:false,
+  cueSize:100, cueBracket:'none', signSize:100, signBracket:'none', pitchFormat:'science', keyFormat:'name',
+  keyPosition:'auto', numberEvery:0, numberFrame:'none', cautionMeter:false, collapsible:false, minRests:2,
+  dynamicsSide:'auto', houseRoman:false, routeBelow:false
+};
+export type NotationRules=typeof notationDefaults;
+export function signKey(score:Score,degree:number,octave:number){
+  return score.rules?.carry===false?octave*10+degree:degree;
+}
+export function octaveOffsets(score:Score,lane:string,at:number){
+  let base=0;
+  const doubles=new Set([0]);
+  for(const mark of score.timeMarks??[]){
+    if(mark.kind!=='symbol'||mark.lane!==lane||mark.end===undefined||at<mark.at||at>=mark.end||mark.appearance?.playback===false)continue;
+    switch(mark.symbol.technique){
+      case 'ottava': base=12; break;
+      case 'bassa': base=-12; break;
+      case 'double-up': doubles.add(12);break;
+      case 'double-down': doubles.add(-12);break;
+    }
+  }
+  return [...doubles].map(n=>n+base);
+}
+export function instrumentShift(score:Score,id:string) {
+  const lane=score.lanes.find(l=>l.id===id);
+  return (lane?.parent?score.lanes.find(l=>l.id===lane.parent):lane)?.transpose??0;
+}
+export function writtenKey(key:KeySignature, center:number, format='science'){
+  const name=keyName(key).split('=')[1];
+  const natural=noteClass(name);
+  const octave=center+Math.round((keyTonic(key)+(key.degree===6?9:0)-natural)/12);
+  if(format!=='group'||octave<0||octave>10) return name+octave;
+  return (octave>=3?name.toLowerCase():name)+ (octave>=3?' ¹²³⁴⁵⁶⁷⁸'[octave-3]:' ₁₂₃'[2-octave]).trim();
+}
+export function keyCaption(score:Score,key:KeySignature,lane?:Lane,index=0){
+  const rules=score.measures[index]?.keyStyle?{...notationDefaults,...score.rules,...score.measures[index].keyStyle}:score.rules;
+  if(!rules || rules.keyFormat==='name')return keyName(key);
+  const mains=score.lanes.filter(l=>!l.parent);
+  const parts=lane?[lane]:rules.keyFormat==='all'?mains:mains.slice(0,1);
+  const labels=parts.map(l=>writtenKey(key,notationOctaveCenter(l,mains.find(m=>m.id===l.parent))+(key.centerShift??0),rules.pitchFormat));
+  return key.degree+'='+[...new Set(labels)].join('/');
+}
+export function softAttackNotes(score:Score){
+  const soft = new Set(score.notes.filter(n=>n.staccato && n.articulation==='soft').map(n=>n.id));
+  const notes=new Map(score.notes.map(n=>[n.id,n]));
+  const voices=new Map<string, Note[]>();
+  for(const span of score.spans) if(span.kind==='slur' && (span.use==='legato'||span.use==='bow')){
+    const left=notes.get(span.from),right=notes.get(span.to);
+    if(!left||!right)continue;
+    if(!voices.has(left.lane))voices.set(left.lane,score.notes.filter(n=>n.lane===left.lane&&n.staccato));
+    for(const n of voices.get(left.lane)!) if(n.at>=left.at && n.at<=right.at && !n.articulation)soft.add(n.id);
+  }
+  return soft;
+}
 export interface Score {
+  output?:{volume:number;muted:boolean};
+  rules?:NotationRules;
   version: 1; title: string; credit: string; tonic: number; tempo: number;
   numerator: number; denominator: number; groups: number[];
   measures: Measure[]; lanes: Lane[]; notes: Note[]; spans: Span[];
+  pageObjects?: PageObject[];
+  layoutGaps?: LayoutGap[];
   spacing?: Spacing;
   justifyBottom?: boolean;
   scalePercent?: number;
@@ -230,6 +325,7 @@ export interface Score {
   pageLayouts?: Record<number, PageLayout>;
   lineRule?: LineRule;
   chordSymbols?: ChordSymbol[];
+  timeMarks?: TimeMark[];
   titleSignatures?: { key?: boolean; meter?: boolean };
   linkedParts?: LinkedPart[];
   subtitle?: string; lyricist?: string; arranger?: string; composer?: string; copyright?: string;
@@ -312,7 +408,7 @@ export function scoreBrackets(score: Score): StaffBracket[] {
 }
 function sameStaffBracket(a: StaffBracket | null | undefined, b: StaffBracket | null | undefined) {
   if (!a || !b) return a === b;
-  return a.id === b.id && a.type === b.type && a.top === b.top && a.bottom === b.bottom &&
+  return a.id === b.id && a.piano === b.piano && a.type === b.type && a.top === b.top && a.bottom === b.bottom &&
     (a.appearance?.visible !== false) === (b.appearance?.visible !== false) &&
     (a.appearance?.layout !== false) === (b.appearance?.layout !== false) &&
     (a.appearance?.placement?.x ?? 0) === (b.appearance?.placement?.x ?? 0);
@@ -355,7 +451,8 @@ export function systemVisibility(score: Score, first: number, last: number, star
 }
 
 export function laneNameValue(lane: Lane, field: 'name' | 'shortName', measure?: Pick<Measure, 'localNames'>) {
-  return field === 'name' ? lane.name : (measure?.localNames?.[lane.id]?.content ?? lane.shortName) || lane.name;
+  const label = lane.groupLabel ?? lane;
+  return field === 'name' ? label.name : (measure?.localNames?.[lane.id]?.content ?? label.shortName) || label.name;
 }
 
 export function laneNameFormat(lane: Lane, field: 'name' | 'shortName', measure?: Pick<Measure, 'localNames'>) {
@@ -367,10 +464,12 @@ export function endingRange(ending: Ending, measures: ReturnType<typeof measureT
 }
 
 export function setEndingRange(score: Score, ending: Ending, from: number, to: number) {
+  from = tick(from);
+  to = tick(to);
   const measures = measureTable(score);
   const start = measures.find(item => from >= item.start && from < item.end)?.index;
   const end = measures.find(item => to > item.start && to <= item.end)?.index;
-  if (start === undefined || end === undefined || !Number.isInteger(from) || !Number.isInteger(to) || from >= to)
+  if (start === undefined || end === undefined || from >= to)
     throw Error('房子的起点必须早于终点，且在乐谱范围内。');
   if (score.endings?.some(other => {
     const range = endingRange(other, measures);
@@ -392,8 +491,8 @@ export function pageLayout(score: Score, page: number) {
   };
 }
 
-export const BAR_STYLES: BarStyle[] = ['normal', 'double', 'final', 'repeat-start', 'repeat-end', 'repeat-both'];
-export const BEAM_MODES: BeamMode[] = ['auto', 'isolated', 'break', 'one', 'two', 'three', 'join'];
+export const BAR_STYLES: BarStyle[] = ['normal', 'double', 'final', 'repeat-start', 'repeat-end', 'repeat-both', 'dashed'];
+export const BEAM_MODES: BeamMode[] = ['auto', 'isolated', 'break', 'one', 'two', 'three', 'four', 'join'];
 export const startsRepeat = (style: BarStyle) => style === 'repeat-start' || style === 'repeat-both';
 export const endsRepeat = (style: BarStyle) => style === 'repeat-end' || style === 'repeat-both';
 
@@ -406,7 +505,7 @@ export function boundaryAt(score: Score, index: number): Boundary & { style: Bar
     : left?.repeatEnd !== undefined ? 'repeat-end' : index === score.measures.length ? 'final' : 'normal');
   return {
     ...saved, style,
-    repeats: endsRepeat(style) ? saved?.repeats ?? (saved?.style === undefined && left?.repeatEnd !== undefined ? left.repeatEnd - 1 : 0) : undefined,
+    repeats: endsRepeat(style) ? saved?.repeats ?? (saved?.style === undefined && left?.repeatEnd !== undefined ? left.repeatEnd - 1 : 1) : undefined,
     break: saved && Object.hasOwn(saved, 'break') ? saved.break : right?.system
   };
 }
@@ -419,7 +518,7 @@ export function setBoundaryStyle(score: Score, index: number, style: BarStyle, m
     style = 'repeat-both';
   const target = (score.boundaries ??= {})[index] ??= {};
   target.style = style;
-  target.repeats = endsRepeat(style) ? previous.repeats ?? 0 : undefined;
+  target.repeats = endsRepeat(style) ? previous.repeats ?? 1 : undefined;
 }
 
 export function setBoundaryBreak(score: Score, index: number, value?: Boundary['break']) {
@@ -441,7 +540,7 @@ export function uid(): string {
 }
 
 export function defaultGroups(numerator: number, denominator: number): number[] {
-  if (denominator === 8 && numerator >= 6 && numerator % 3 === 0)
+  if (denominator === 8 && numerator >= 3 && numerator % 3 === 0)
     return Array.from({ length: numerator / 3 }, () => 3);
   if (denominator === 8 && numerator % 2 && numerator > 3)
     return [...Array.from({ length: (numerator - 3) / 2 }, () => 2), 3];
@@ -494,6 +593,12 @@ export function beatStarts(_score: Score, measure: ReturnType<typeof measureTabl
   return starts;
 }
 
+export function measureNoteHasContent(note: Note) {
+  return !!(note.pitches.length || note.unpitched || note.placeholder || note.grace || note.text || note.interNoteText || note.extensionText ||
+    note.rehearsal || note.dynamic || note.fermata || note.customMarks?.length || noteVerses(note).length || note.lyricFlow ||
+    note.accent || note.staccato || note.tenuto || note.breath || note.ornaments);
+}
+
 export function setMeasureLength(score: Score, index: number, length: number, keepMusic: boolean) {
   const old = measureTable(score)[index];
   const delta = length - old.length;
@@ -502,15 +607,22 @@ export function setMeasureLength(score: Score, index: number, length: number, ke
   if (delta < 0 && score.tuplets?.some(group => group.at >= old.start && group.at < old.end &&
     (group.at < cut && tickEnd(group) > cut || !keepMusic && tickEnd(group) > cut)))
     throw Error('小节调整会截断已有多连音组。');
-  if (delta < 0 && keepMusic && score.notes.some(note => note.at < old.end && tickEnd(note) > cut && (note.pitches.length || note.unpitched))) {
-    if (score.measures.length >= 600) throw Error('已达到 600 小节，无法插入重划的小节。');
+  const inTail = (at: number) => at >= cut && at < old.end;
+  if (delta < 0 && keepMusic && (score.notes.some(note => note.at < old.end && tickEnd(note) > cut && measureNoteHasContent(note)) ||
+      score.timeMarks?.some(m => inTail(m.at) || m.kind === 'symbol' && m.end !== undefined && m.end > cut && m.end <= old.end) ||
+      score.chordSymbols?.some(m => inTail(m.at)) || score.tempoMarks?.some(m => inTail(m.at)) ||
+      score.tempoLines?.some(line => inTail(line.from) || line.to > cut && line.to <= old.end) ||
+      layoutStores(score).some(store => store.pageObjects?.some(item => item.mode !== 'page' && inTail(item.at))))) {
     const bar = score.measures[index];
     bar.length = length;
+    if (bar.actualMeter && meterLength(bar.actualMeter) !== length) delete bar.actualMeter;
     const closing = bar.route?.filter(mark => !routeAtStart(mark));
     if (closing?.length) bar.route = bar.route?.filter(routeAtStart);
     score.measures.splice(index + 1, 0, { length: -delta, pickup: false, repeatEnd: bar.repeatEnd,
       route: closing?.length ? closing : undefined, lineSection: bar.lineSection,
-      keepWithNext: bar.keepWithNext, lockLineEnd: bar.lockLineEnd });
+      keepWithNext: bar.keepWithNext, lockLineEnd: bar.lockLineEnd,
+      layout: structuredClone(bar.layout), localNames: structuredClone(bar.localNames), highlights: structuredClone(bar.highlights) });
+    shiftSystemLooks(score, index + 1, 1);
     if (bar.lockLineEnd) { delete bar.lockLineEnd; bar.keepWithNext = true; }
     delete bar.repeatEnd;
     if (score.boundaries) score.boundaries = Object.fromEntries(Object.entries(score.boundaries).map(([key, value]) => [Number(key) > index ? Number(key) + 1 : key, value]));
@@ -525,12 +637,26 @@ export function setMeasureLength(score: Score, index: number, length: number, ke
   const at = (time: number) => time >= old.end ? tick(time + delta) : delta < 0 ? Math.min(cut, time) : time;
   const ticks = <Value>(entries: Record<number, Value> | undefined) => entries && Object.fromEntries(Object.entries(entries).map(([key, value]) => [at(Number(key)), value]));
   score.measures[index].length = length;
+  if (score.measures[index].actualMeter && meterLength(score.measures[index].actualMeter!) !== length) delete score.measures[index].actualMeter;
   score.notes = score.notes.filter(note => {
+    const oldAt = note.at, oldLength = note.length, oldExtension = note.extensionText;
     const start = at(note.at);
     const length = tick(at(tickEnd(note)) - start);
     if (length <= 0) return false;
+    const shorter = length < note.length;
     if (length !== note.length) { delete note.value; delete note.dots; }
     Object.assign(note, { at: start, length, beams: ticks(note.beams), xmlBeams: ticks(note.xmlBeams) });
+    if (shorter && oldExtension) {
+      const remapped: NonNullable<Note['extensionText']> = {};
+      for (const [offset, text] of Object.entries(oldExtension)) {
+        const absolute = tick(oldAt + Number(offset));
+        if (absolute >= cut && absolute < old.end) continue;
+        const relative = tick(at(absolute) - start);
+        if (relative === 0) Object.assign(note, text);
+        else if (relative > 0 && relative < length) remapped[relative] = { ...text };
+      }
+      note.extensionText = Object.keys(remapped).length ? remapped : undefined;
+    }
     return true;
   });
   for (const lane of score.lanes) if (lane.parent) { lane.start = at(lane.start!); lane.end = at(lane.end!); }
@@ -547,7 +673,9 @@ export function setMeasureLength(score: Score, index: number, length: number, ke
   }
   const measures = measureTable(score);
   moveTempoAnchors(score, at, at, () => false, measures.at(-1)!.end);
-  moveChordAnchors(score, at, time => delta < 0 && time >= cut && time < old.end);
+  const discarded = (time: number) => delta < 0 && time >= cut && time < old.end;
+  moveChordAnchors(score, at, discarded);
+  moveTimedObjects(score, at, at, discarded);
   score.endings = score.endings?.filter(ending => {
     const { from, to } = endingRange(ending, measures);
     if (from >= to || from >= measures[ending.start].end || to <= measures[ending.end].start) return false;
@@ -556,14 +684,11 @@ export function setMeasureLength(score: Score, index: number, length: number, ke
   });
   score.columns = ticks(score.columns);
   if (score.columns) delete score.columns[measures.at(-1)!.end];
-  if (score.appearance) score.appearance = Object.fromEntries(Object.entries(score.appearance).map(([key, value]) => {
-    const parts = JSON.parse(key);
-    if (['pitch', 'extension', 'generated-tie', 'divisi-brace'].includes(parts[0]) || parts[0] === 'lane-name' && parts[3] !== 'name') parts[2] = at(parts[2]);
-    return [JSON.stringify(parts), value];
-  }));
+  moveNoteLooks(score, at, at, discarded);
 }
 
 export function removeLanes(score: Score, ids: Set<string>) {
+  const parents = new Map(score.lanes.map(lane => [lane.id, lane.parent]));
   const order = score.lanes.filter(lane => !lane.parent).map(lane => lane.id);
   score.lanes = score.lanes.filter(lane => !ids.has(lane.id) && (!lane.parent || !ids.has(lane.parent)));
   const remaining = new Set(score.lanes.map(lane => lane.id));
@@ -590,6 +715,23 @@ export function removeLanes(score: Score, ids: Set<string>) {
   }
   score.notes = score.notes.filter(note => remaining.has(note.lane));
   score.chordSymbols = score.chordSymbols?.filter(symbol => remaining.has(symbol.lane));
+  const fallback = score.lanes.find(lane => !lane.parent)?.id;
+  for (const style of layoutStores(score)) {
+    for (const item of style.pageObjects ?? []) {
+      for(const point of [item,item.pin,item.endPin,...item.vertices?.map(v=>v.pin)??[]]) if(point?.lane&&!remaining.has(point.lane)){
+        const parent=parents.get(point.lane);
+        point.lane=parent&&remaining.has(parent)?parent:fallback;
+      }
+    }
+    style.layoutGaps = style.layoutGaps?.filter(gap => {
+      if (gap.axis === 'voice') return remaining.has(gap.upper) && remaining.has(gap.lower);
+      if (gap.axis === 'horizontal') return (!gap.lane || remaining.has(gap.lane)) && (!gap.from.lane || remaining.has(gap.from.lane)) &&
+        (!gap.to.lane || remaining.has(gap.to.lane));
+      return true;
+    });
+  }
+  score.timeMarks = score.timeMarks?.flatMap(mark => remaining.has(mark.lane) ? [mark] :
+    fallback && mark.kind === 'comment' && mark.scope === 'score' ? [{ ...mark, lane: fallback }] : []);
   if (score.tempoLines) score.tempoLines = score.tempoLines.filter(line => !line.lane || remaining.has(line.lane));
   if (score.tuplets) score.tuplets = score.tuplets.filter(group => remaining.has(group.lane));
   for (const measure of score.measures) if (measure.highlights) {
@@ -597,7 +739,7 @@ export function removeLanes(score: Score, ids: Set<string>) {
     if (!Object.keys(measure.highlights).length) delete measure.highlights;
   }
   if (score.appearance) for (const key of Object.keys(score.appearance))
-    if ((key.startsWith('["lane-name",') || key.startsWith('["divisi-brace",')) && !remaining.has(JSON.parse(key)[1])) delete score.appearance[key];
+    if ((key.startsWith('["lane-name",') || key.startsWith('["divisi-brace",')) && !remaining.has(String(keyFields(key)?.[1]))) delete score.appearance[key];
   score.importNotices = score.importNotices?.filter(notice => !notice.lane || remaining.has(notice.lane));
   pruneTies(score);
 }
@@ -605,8 +747,18 @@ export function removeLanes(score: Score, ids: Set<string>) {
 export const dotted = (value: number, dots: number) => value * (2 - 2 ** -dots);
 export const sound = (pitch: Pitch, tonic: number) =>
   (pitch.octave + 1) * 12 + tonic + [0, 2, 4, 5, 7, 9, 11][pitch.degree - 1] + pitch.alter;
-export function tonicAt(score: Score, at: number) {
-  return (measureTable(score).find(measure => at < measure.end)?.tonic ?? score.tonic);
+/** Find a bar in an already prepared time table without rebuilding it for each note. */
+export function measureAt(table: ReturnType<typeof measureTable>, at: number) {
+  let low = 0, high = table.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (at < table[mid].end) high = mid;
+    else low = mid + 1;
+  }
+  return table[low];
+}
+export function tonicAt(score: Score, at: number, table = measureTable(score)) {
+  return measureAt(table, at)?.tonic ?? table.at(-1)?.tonic ?? score.tonic;
 }
 export const noteAt = (score: Score, cursor: Cursor) => score.notes.find(
   note => note.lane === cursor.lane && note.at <= cursor.at && cursor.at < tickEnd(note)
@@ -619,7 +771,8 @@ export function pruneTies(score: Score) {
     const from = notes.get(span.from);
     const to = notes.get(span.to);
     if (!from || !to || from.lane !== to.lane) return false;
-    if (span.kind === 'slur' || span.kind === 'slide' || span.kind === 'tremolo')
+    if (span.kind === 'slur') return (from.pitches.length || from.placeholder || from.unpitched) && (to.pitches.length || to.placeholder || to.unpitched);
+    if (span.kind === 'slide' || span.kind === 'tremolo')
       return from.pitches.length && to.pitches.length &&
         (span.kind !== 'tremolo' || tickEnd(from) === to.at && from.length === to.length &&
           from.pitches.length === 1 && to.pitches.length === 1) &&
@@ -632,11 +785,16 @@ export function pruneTies(score: Score) {
       }
       return (span.fromAt ?? from.at) < (span.toAt ?? to.at);
     }
-    const first = from.pitches[span.pitch!];
-    const last = to.pitches[span.targetPitch!];
-    return first && last && tickEnd(from) === to.at
-      && sound(first, tonicAt(score, from.at)) === sound(last, tonicAt(score, to.at));
+    return validTie(score, span, from, to);
   });
+}
+
+function validTie(score: Score, span: Span, from: Note, to: Note) {
+  if (tickEnd(from) !== to.at || !Number.isInteger(span.pitch) || !Number.isInteger(span.targetPitch)) return false;
+  const first = from.pitches[span.pitch!], last = to.pitches[span.targetPitch!];
+  if (from.placeholder || to.placeholder)
+    return !!(from.placeholder ? span.pitch === 0 : first) && !!(to.placeholder ? span.targetPitch === 0 : last);
+  return !!first && !!last && sound(first, tonicAt(score, from.at)) === sound(last, tonicAt(score, to.at));
 }
 
 export function editTiedPitch(score: Score, note: Note, index: number, edit: (pitch: Pitch) => void, edited = new Set<Pitch>()) {
@@ -650,7 +808,7 @@ export function editTiedPitches(score: Score, targets: { note: Note; index: numb
 export function tiedPitchEditor(score: Score, edited = new Set<Pitch>(), changedNote?: (note: Note) => void) {
   const byId = new Map(score.notes.map(item => [item.id, item]));
   const measures = measureTable(score);
-  const tonicOf = (note: Note) => measures.find(measure => measure.start <= note.at && note.at < measure.end)!.tonic;
+  const tonicOf = (note: Note) => measureAt(measures, note.at)!.tonic;
   const related = new Map<string, Map<number, [string, number][]>>();
   const add = (from: string, pitch: number, to: string, target: number) => {
     if (!related.has(from)) related.set(from, new Map());
@@ -678,8 +836,8 @@ export function tiedPitchEditor(score: Score, edited = new Set<Pitch>(), changed
       edited.add(pitch);
       const tonic = tonicOf(item);
       const courtesy = pitch.courtesy;
-      Object.assign(pitch, tonic === startTonic ? changed : pitchAtSound(target, tonic), { courtesy });
       changedNote?.(item);
+      Object.assign(pitch, tonic === startTonic ? changed : pitchAtSound(target, tonic), { courtesy });
       pending.push(...(related.get(id)?.get(pitchIndex) ?? []));
     }
   };
@@ -709,7 +867,7 @@ function tailOf(note: Note, start: number): Note {
   const tail: Note = {
     id: uid(), lane: note.lane, at: start, length: tick(tickEnd(note) - start),
     pitches: structuredClone(note.pitches), lyricFlow: note.lyricFlow, unpitched: note.unpitched,
-    unpitchedContinuation: note.unpitched
+    splitBeats:note.splitBeats, unpitchedContinuation: note.unpitched, placeholder: note.placeholder, placeholderContinuation: note.placeholder
   };
   if (note.grace?.after) tail.grace = { after: structuredClone(note.grace.after) };
   if (note.extensionText) sliceExtensionText(note, tail);
@@ -745,11 +903,21 @@ function splitNote(score: Score, note: Note, at: number): Note {
   respellTail(score, tail, note);
   shorten(note, at);
   for (const span of score.spans) if (span.kind === 'tie' && span.from === note.id) span.from = tail.id;
-  note.pitches.forEach((_, index) => {
+  for (const index of note.placeholder ? [0] : note.pitches.keys()) {
     score.spans.push({ kind: 'tie', from: note.id, to: tail.id, pitch: index, targetPitch: index, lyricFlow: note.lyricFlow });
-  });
+  }
   score.notes.push(tail);
   return tail;
+}
+
+export function detachTie(score: Score, lane:string, at:number, index:number) {
+  const note=noteAt(score,{lane,at});
+  if(!note)return;
+  const right=splitNote(score,note,at);
+  delete right.placeholderContinuation;
+  delete right.unpitchedContinuation;
+  score.spans=score.spans.filter(span=>span.kind!=='tie'||span.to!==right.id||span.targetPitch!==index);
+  score.notes.sort((a,b)=>a.at-b.at);
 }
 
 export function isolateFragment(score: Score, displayed: Note, at: number, length: number): Note {
@@ -768,21 +936,46 @@ function cover(score: Score, lane: string, start: number, end: number, keep?: No
   if (start >= end) return;
   score.notes = score.notes.flatMap(note => {
     if (note === keep || note.lane !== lane || note.at >= end || tickEnd(note) <= start) return [note];
+    const head = note.at < start;
     const tail = tickEnd(note) > end ? tailOf(note, end) : null;
     if (tail) {
       delete tail.unpitchedContinuation;
+      delete tail.placeholderContinuation;
       respellTail(score, tail, note);
+      keepBeamAnchors(note, tail, end, false);
       for (const span of score.spans) {
         if (span.kind === 'tie' && span.from === note.id) span.from = tail.id;
         if (span.kind === 'tie' && span.to === note.id && keep?.id === span.from) span.to = tail.id;
       }
     }
-    if (note.at < start) {
+    remapCoverLooks(score, note.id, tail?.id, start, end, head);
+    if (head) {
+      note.beams = trimBeamAnchors(note.beams, start);
+      note.xmlBeams = trimBeamAnchors(note.xmlBeams, start);
       shorten(note, start);
       return tail ? [note, tail] : [note];
     }
     return tail ? [tail] : [];
   });
+}
+
+function trimBeamAnchors<Value>(anchors: Record<string, Value> | undefined, at: number) {
+  const kept = anchors && Object.fromEntries(Object.entries(anchors).filter(([key]) => Number(key) < at));
+  return kept && Object.keys(kept).length ? kept : undefined;
+}
+
+function remapCoverLooks(score: Score, oldId: string, tailId: string | undefined, start: number, end: number, keepHead: boolean) {
+  if (!score.appearance) return;
+  for (const [key, look] of Object.entries(score.appearance)) {
+    const parts = keyFields(key);
+    if (!parts || typeof parts[2] !== 'number' || parts[1] !== oldId || !isNoteFragment(parts[0])) continue;
+    const at = parts[2];
+    if (tailId && at >= end) {
+      parts[1] = tailId;
+      delete score.appearance[key];
+      score.appearance[JSON.stringify(parts)] = look;
+    } else if (!keepHead || at >= start) delete score.appearance[key];
+  }
 }
 
 export function eraseInterval(score: Score, lane: string, start: number, end: number) {
@@ -791,15 +984,45 @@ export function eraseInterval(score: Score, lane: string, start: number, end: nu
 }
 
 export function insertCopiedNote(score: Score, note: Note) {
-  const lane = score.lanes.find(item => item.id === note.lane);
-  if (!lane || note.at < (lane.start ?? 0) || lane.end !== undefined && tickEnd(note) > lane.end)
-    throw Error('粘贴范围超出临时副线或目标声部。');
-  while (measureTable(score).at(-1)!.end < tickEnd(note)) {
-    if (score.measures.length >= 600) throw Error('粘贴超过 600 小节。');
-    addMeasure(score);
+  insertCopiedNotes(score, [note]);
+}
+
+// Plan each lane before overwriting anything. Merge adjacent runs only:
+// an unselected gap between two runs must keep its original notes.
+export function insertCopiedNotes(score: Score, notes: Note[]) {
+  if (!notes.length) return;
+  const lanes = new Map(score.lanes.map(lane => [lane.id, lane]));
+  const runs = new Map<string, { start: number; end: number }[]>();
+  let end = 0;
+  for (const note of notes) {
+    const lane = lanes.get(note.lane);
+    const to = tickEnd(note);
+    if (!lane || note.at < (lane.start ?? 0) || lane.end !== undefined && to > lane.end)
+      throw Error('粘贴范围超出临时副线或目标声部。');
+    const spans = runs.get(note.lane) ?? [];
+    spans.push({start: note.at, end: to});
+    runs.set(note.lane, spans);
+    end = Math.max(end, to);
   }
-  cover(score, note.lane, note.at, tickEnd(note));
-  score.notes.push(note);
+  for (const spans of runs.values()) {
+    spans.sort((a, b) => a.start - b.start);
+    for (let i = 1; i < spans.length; i++) {
+      if (spans[i].start < spans[i-1].end) throw Error('粘贴的音符在同一声部内重叠。');
+    }
+  }
+  ensureDuration(score, end);
+  for (const [lane, spans] of runs) {
+    let current = spans[0];
+    for (let i = 1; i < spans.length; i++) {
+      if (current.end === spans[i].start) current.end = spans[i].end;
+      else {
+        cover(score, lane, current.start, current.end);
+        current = spans[i];
+      }
+    }
+    cover(score, lane, current.start, current.end);
+  }
+  for (const note of notes) score.notes.push(note);
 }
 
 export function resizeNote(score: Score, note: Note, value: number, dots: number) {
@@ -876,6 +1099,23 @@ export function setSpanEnd(score: Score, index: number, endpoint: 'from' | 'to',
   span[endpoint] = candidate.id;
 }
 
+export const MAX_LANES = 512;
+
+// Estimate simultaneous work, including generated rests in empty bars.
+export function checkScoreSize(bars: number, voices: number, notes = 0) {
+  const cells = bars * Math.max(1, voices);
+  if (!Number.isSafeInteger(bars) || bars < 1 || voices > MAX_LANES || cells + notes > 500_000)
+    throw Error('谱面规模过大，请减少同时排版的小节或声部，或分段打开。');
+  return bars > 1000 || cells > 8000 || notes > 30000;
+}
+export function ensureDuration(score: Score, end: number) {
+  const last = measureTable(score).at(-1)!;
+  if (last.end >= end) return;
+  const length = meterLength(last.meter);
+  const count = Math.ceil(tick(end - last.end) / length);
+  checkScoreSize(score.measures.length + count, score.lanes.filter(l => !l.parent).length, score.notes.length);
+  for (let i = 0; i < count; i++) score.measures.push({ length });
+}
 export function addMeasure(score: Score) {
   const { numerator, denominator } = measureTable(score).at(-1)!.meter;
   score.measures.push({ length: numerator * QUARTER * 4 / denominator });
@@ -910,7 +1150,7 @@ function saveEditedBoundaries(score: Score, entries: [number, Boundary][]) {
     if (index === 0 && endsRepeat(style)) style = startsRepeat(style) ? 'repeat-start' : fallback;
     if (index === count && startsRepeat(style)) style = endsRepeat(style) ? 'repeat-end' : fallback;
     const hardBreak = index > 0 && index < count ? saved.break : undefined;
-    if (style !== fallback || hardBreak || saved.appearance || saved.fermata || saved.fermataAppearance)
+    if (style !== fallback || hardBreak || saved.segments || saved.appearance || saved.fermata || saved.fermataAppearance)
       result[index] = { ...saved, style, break: hardBreak, repeats: endsRepeat(style) ? saved.repeats : undefined };
   }
   score.boundaries = Object.keys(result).length ? result : undefined;
@@ -951,8 +1191,73 @@ function moveChordAnchors(score: Score, start: TimeMap, removed: (at: number) =>
   score.chordSymbols = score.chordSymbols?.flatMap(symbol => removed(symbol.at) ? [] : [{ ...symbol, at: start(symbol.at) }]);
 }
 
+function layoutStores(score: Score): Pick<Score, 'pageObjects' | 'layoutGaps'>[] {
+  return [score, ...(score.linkedParts ?? []).flatMap(part => part.presentation?.style ?? [])];
+}
+
+function moveTimedObjects(score: Score, start: TimeMap, end: TimeMap, removedAt: (at: number) => boolean) {
+  const limit = measureTable(score).at(-1)!.end;
+  if (score.timeMarks) score.timeMarks = score.timeMarks.flatMap(mark => {
+    const laneEnd = mark.kind === 'symbol' && mark.symbol.anchor === 'barline' &&
+      score.lanes.some(lane => lane.id === mark.lane && lane.end === mark.at);
+    if (!laneEnd && removedAt(mark.at)) return [];
+    const at = laneEnd ? end(mark.at) : start(mark.at);
+    if (mark.kind === 'symbol' && mark.end !== undefined) {
+      const to = end(mark.end);
+      return at < to && to <= limit ? [{ ...mark, at, end: to }] : [];
+    }
+    return at < limit || at === limit && mark.kind === 'symbol' && mark.symbol.anchor === 'barline' ? [{ ...mark, at }] : [];
+  });
+  for (const style of layoutStores(score)) {
+    if (style.pageObjects) style.pageObjects = style.pageObjects.flatMap(item => {
+      // Both endpoints have independent anchors, even when the first is fixed to the page.
+      for (const point of [item.pin,item.endPin,...item.vertices?.map(v=>v.pin)??[]]) {
+        if (!point || point.mode === 'page') continue;
+        const tick = start(point.at);
+        if (removedAt(point.at) || tick >= limit) {
+          // Intermediate pin coordinates are offsets, not page positions.
+          // Release the deleted anchor and use the path's relative fallback.
+          if (point !== item.pin && point !== item.endPin) {
+            const node = item.vertices?.find(vertex => vertex.pin === point);
+            if (node) delete node.pin;
+            continue;
+          }
+          Object.assign(point, {mode:'page', at:0, lane:undefined, key:undefined, path:undefined});
+          if (point === item.endPin) Object.assign(point, {x:156,y:110});
+          continue;
+        }
+        point.at=tick;
+        if (point.key) {
+          try {
+            const key=JSON.parse(point.key);
+            if (Array.isArray(key)&&['pitch','extension','rhythm-detail','generated-tie'].includes(key[0])) {
+              key[2]=tick;
+              point.key=JSON.stringify(key);
+            }
+          } catch { delete point.key; }
+        }
+      }
+      if (item.mode === 'page') return [item];
+      const at = start(item.at);
+      // Preserve the illustration or text if its anchoring measure was removed.
+      if (removedAt(item.at) || at >= limit) return [{ ...item, mode: 'page', lane: undefined, x: 56, y: 110 }];
+      return [{ ...item, at }];
+    });
+    if (style.layoutGaps) style.layoutGaps = style.layoutGaps.flatMap<LayoutGap>(gap => {
+      if (gap.axis === 'horizontal') {
+        if (removedAt(gap.from.at) || removedAt(gap.to.at)) return [];
+        const from = { ...gap.from, at: start(gap.from.at) }, to = { ...gap.to, at: start(gap.to.at) };
+        return from.at <= to.at && to.at <= limit ? [{ ...gap, from, to }] : [];
+      }
+      const at = start(gap.at);
+      return !removedAt(gap.at) && at < limit ? [{ ...gap, at }] : [];
+    });
+  }
+}
+
 function moveAnchors(score: Score, oldBars: ReturnType<typeof measureTable>, start: TimeMap, end: TimeMap,
   removedAt: (at: number) => boolean, splitAnchors: Map<string, SplitAnchor>) {
+  moveTimedObjects(score, start, end, removedAt);
   moveTempoAnchors(score, start, end, removedAt, measureTable(score).at(-1)!.end);
   moveChordAnchors(score, start, removedAt);
   const timing = <T>(settings: Record<number, T> | undefined) => settings && Object.fromEntries(
@@ -980,37 +1285,94 @@ function moveAnchors(score: Score, oldBars: ReturnType<typeof measureTable>, sta
       (score.endings ??= []).push(ending);
     }
   }
-  if (score.appearance) {
-    const entries = [];
-    for (const [key, value] of Object.entries(score.appearance)) {
-      let parts: (string | number)[];
-      try { parts = JSON.parse(key); } catch { continue; }
-      const [kind, id, at, side] = parts;
-      if (kind === 'mark' && !notes.has(String(id))) continue;
-      if (kind === 'pitch' || kind === 'extension' || kind === 'generated-tie') {
-        const split = splitAnchors.get(String(id));
-        if (split && Number(at) >= split.from) parts[1] = split.id;
-        const rest = /^rest:(.+):(\d+(?:\.\d+)?)$/.exec(String(id));
-        if (removedAt(Number(at)) || !notes.has(String(parts[1])) && !rest) continue;
-        if (rest && !notes.has(String(id))) {
-          if (removedAt(Number(rest[2])) || emptyLanes.has(rest[1])) continue;
-          parts[1] = 'rest:' + rest[1] + ':' + start(Number(rest[2]));
-        }
-        parts[2] = start(Number(at));
-      } else if (kind === 'lane-name' && side !== 'name' || kind === 'divisi-brace') {
-        if (removedAt(Number(at)) && (kind !== 'divisi-brace' || !score.lanes.some(lane => lane.parent === id &&
-          (side === 'end' ? lane.end : lane.start) === start(Number(at))))) continue;
-        parts[2] = kind === 'divisi-brace' && side === 'end' ? end(Number(at)) : start(Number(at));
-      }
-      entries.push([JSON.stringify(parts), value] as const);
-    }
-    score.appearance = Object.fromEntries(entries);
-  }
+  moveNoteLooks(score, start, end, removedAt, splitAnchors);
   score.notes.sort((a, b) => a.at - b.at);
 }
 
+// Automatic rests have no persistent Note. Their id encodes the start of the
+// entire silent interval, which may differ from the tick of the selected zero.
+export function reanchorRests(score: Score, destinations?: Map<string, string>, from = 0, to = Infinity) {
+  const looks = score.appearance;
+  if (!looks) return;
+  const restKeys = Object.keys(looks).filter(key => key.includes('"rest:'));
+  if (!restKeys.length) return;
+  const ends = new Map(score.lanes.map(lane => [lane.id, [lane.start ?? 0]]));
+  const realIds = new Set<string>();
+  for (const note of score.notes) {
+    ends.get(note.lane)?.push(tickEnd(note));
+    if (note.id.startsWith('rest:')) realIds.add(note.id);
+  }
+  for (const times of ends.values()) times.sort((a,b) => a-b);
+  const updates: [string, Appearance][] = [];
+  for (const key of restKeys) {
+    const parts = keyFields(key);
+    if (!parts || typeof parts[2] !== 'number' || realIds.has(String(parts[1]))) continue;
+    const lane = syntheticRestLane(parts);
+    if (!lane) continue;
+    const at = parts[2];
+    const dest = at >= from && at < to ? destinations?.get(lane) ?? lane : lane;
+    const times = ends.get(dest);
+    const look = looks[key];
+    if (!times || at < times[0]) { delete looks[key]; continue; }
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (times[mid] <= at) lo = mid + 1; else hi = mid;
+    }
+    parts[1] = 'rest:' + dest + ':' + times[lo - 1];
+    const next = JSON.stringify(parts);
+    if (next === key) continue;
+    delete looks[key];
+    updates.push([next, look]);
+  }
+  for (const [key, look] of updates) looks[key] ??= look;
+}
+
+function moveNoteLooks(score: Score, start: TimeMap, end: TimeMap, removed: (at: number) => boolean,
+    splits?: Map<string, SplitAnchor>) {
+  if (!score.appearance) return;
+  const ids = new Set(score.notes.map(note => note.id));
+  const next: NonNullable<Score['appearance']> = {};
+  for (const [key, value] of Object.entries(score.appearance)) {
+    const parts = keyFields(key);
+    if (!parts) continue;
+    const [kind, id, time, side] = parts;
+    if (isNoteAttachment(kind) && !ids.has(String(id))) continue;
+    if (!hasTimeSlot(parts)) { next[key] = value; continue; }
+    const at = Number(time);
+    if (isNoteFragment(kind)) {
+      const split = splits?.get(String(id));
+      if (split && at >= split.from) parts[1] = split.id;
+      if (!ids.has(String(parts[1])) && !syntheticRestLane(parts)) continue;
+    }
+    const mapped = kind === 'divisi-brace' && side === 'end' ? end(at) : start(at);
+    if (removed(at) && (kind !== 'divisi-brace' || !score.lanes.some(lane => lane.parent === id &&
+      (side === 'end' ? lane.end : lane.start) === mapped))) continue;
+    parts[2] = mapped;
+    next[JSON.stringify(parts)] = value;
+  }
+  score.appearance = next;
+  reanchorRests(score);
+}
+
+function shiftSystemLooks(score: Score, first: number, delta: number) {
+  if (!score.appearance) return;
+  const next: NonNullable<Score['appearance']> = {};
+  for (const [raw, value] of Object.entries(score.appearance)) {
+    const parts = keyFields(raw);
+    const index = parts && boundarySlot(parts[0]);
+    if (!parts || index === undefined) { next[raw] = value; continue; }
+    const bar = Number(parts[index]);
+    if (bar >= first) {
+      if (delta < 0 && bar < first - delta) continue;
+      parts[index] = bar + delta;
+    }
+    next[JSON.stringify(parts)] = value;
+  }
+  score.appearance = next;
+}
+
 export function insertBlankMeasure(score: Score, anchor: number, after: boolean) {
-  if (score.measures.length >= 600) throw Error('乐谱已达到 600 小节。');
   const bars = measureTable(score);
   const template = bars[anchor];
   if (!template) throw Error('请选择插入位置。');
@@ -1057,16 +1419,18 @@ export function insertBlankMeasure(score: Score, anchor: number, after: boolean)
   const cut = boundaries[index];
   const entries: [number, Boundary][] = boundaries.flatMap((boundary, i) => i === index ? [] : [[i > index ? i + 1 : i, boundary]]);
   if (endsRepeat(cut.style)) entries.push([index, { ...cut, style: 'repeat-end', break: undefined, breakAppearance: undefined }]);
-  else if (index < bars.length && (cut.style === 'double' || cut.style === 'final'))
-    entries.push([index, { style: cut.style, appearance: cut.appearance, fermata: cut.fermata, fermataAppearance: cut.fermataAppearance }]);
+  else if (index < bars.length && (cut.style === 'double' || cut.style === 'final' || cut.style==='dashed'))
+    entries.push([index, { style: cut.style, segments:cut.segments, appearance: cut.appearance, fermata: cut.fermata, fermataAppearance: cut.fermataAppearance }]);
   entries.push([index + 1, { ...cut, style: index === bars.length
     ? cut.style === 'repeat-end' ? 'final' : cut.style
     : startsRepeat(cut.style) ? 'repeat-start' : 'normal', repeats: undefined,
-    appearance: endsRepeat(cut.style) || index < bars.length && ['double', 'final'].includes(cut.style) ? undefined : cut.appearance,
-    fermata: endsRepeat(cut.style) || index < bars.length && ['double', 'final'].includes(cut.style) ? undefined : cut.fermata,
-    fermataAppearance: endsRepeat(cut.style) || index < bars.length && ['double', 'final'].includes(cut.style) ? undefined : cut.fermataAppearance }]);
+    segments: endsRepeat(cut.style) || index < bars.length && ['double','final','dashed'].includes(cut.style) ? undefined : cut.segments,
+    appearance: endsRepeat(cut.style) || index < bars.length && ['double', 'final', 'dashed'].includes(cut.style) ? undefined : cut.appearance,
+    fermata: endsRepeat(cut.style) || index < bars.length && ['double', 'final', 'dashed'].includes(cut.style) ? undefined : cut.fermata,
+    fermataAppearance: endsRepeat(cut.style) || index < bars.length && ['double', 'final', 'dashed'].includes(cut.style) ? undefined : cut.fermataAppearance }]);
   saveEditedBoundaries(score, entries);
   for (const notice of score.importNotices ?? []) if (notice.measure !== undefined && notice.measure >= index) notice.measure++;
+  shiftSystemLooks(score, index, 1);
   moveAnchors(score, bars, forward, forwardEnd, () => false, splitAnchors);
   return index;
 }
@@ -1086,6 +1450,7 @@ function removeMeasureRun(score: Score, first: number, last: number) {
     const tail = tailOf(note, right);
     respellTail(score, tail, note);
     keepBeamAnchors(note, tail, right, false);
+    for (const span of score.spans) if (span.kind === 'tie' && span.from === note.id) span.from = tail.id;
     splitAnchors.set(note.id, { from: right, id: tail.id });
     tail.at = left;
     return [tail];
@@ -1108,15 +1473,17 @@ function removeMeasureRun(score: Score, first: number, last: number) {
   const tail = first > 0 && endsRepeat(l.style);
   const head = !!next && startsRepeat(r.style);
   const style = tail && head ? 'repeat-both' : tail ? 'repeat-end' : head ? 'repeat-start' :
-    next ? ['double', 'final'].includes(r.style) ? r.style : ['double', 'final'].includes(l.style) && first > 0 ? l.style : 'normal' : 'final';
+    next ? ['double', 'final', 'dashed'].includes(r.style) ? r.style : ['double', 'final', 'dashed'].includes(l.style) && first > 0 ? l.style : 'normal' : 'final';
   const entries: [number, Boundary][] = boundaries.flatMap((item, index) =>
     index < first ? [[index, item]] : index > last + 1 ? [[index - (last - first + 1), item]] : []);
   entries.push([first, { style, repeats: tail ? l.repeats : undefined, break: next ? r.break : undefined,
+    segments:(tail?l:r).segments??(tail?r:l).segments,
     appearance: (tail ? l : r).appearance, breakAppearance: next ? r.breakAppearance : undefined,
     fermata: l.fermata || r.fermata, fermataAppearance: r.fermata ? r.fermataAppearance : l.fermataAppearance }]);
   saveEditedBoundaries(score, entries);
   score.importNotices = score.importNotices?.flatMap(notice => notice.measure === undefined || notice.measure < first ? [notice]
     : notice.measure <= last ? [] : [{ ...notice, measure: notice.measure - (last - first + 1) }]);
+  shiftSystemLooks(score, first, first-last-1);
   moveAnchors(score, bars, shift, shift, removed, splitAnchors);
 }
 
@@ -1135,7 +1502,15 @@ export function deleteMeasures(score: Score, picked: Iterable<number>) {
     score.notes = []; score.spans = [];
     delete score.boundaries; delete score.endings; delete score.columns;
     delete score.tempoMarks; delete score.tempoLines; delete score.tuplets;
-    delete score.chordSymbols;
+    delete score.chordSymbols; delete score.timeMarks;
+    for(const item of score.pageObjects??[]){
+      if(item.mode!=='page')Object.assign(item,{mode:'page',lane:undefined,x:56,y:110});
+      for(const point of [item.pin,item.endPin,...item.vertices?.map(v=>v.pin)??[]])if(point&&point.mode!=='page'){
+        Object.assign(point,{mode:'page',at:0,lane:undefined,key:undefined,path:undefined});
+        if(point===item.endPin)Object.assign(point,{x:156,y:110});
+      }
+    }
+    delete score.layoutGaps;
     score.importNotices = score.importNotices?.filter(notice => notice.measure === undefined);
     if (score.appearance) score.appearance = Object.fromEntries(Object.entries(score.appearance)
       .filter(([key]) => key.startsWith('["header",') || key.startsWith('["signature",0,')));
@@ -1152,6 +1527,13 @@ export function deleteMeasures(score: Score, picked: Iterable<number>) {
   return Math.min(indices[0], score.measures.length - 1);
 }
 
+/** An X or placeholder only continues a matching, contiguous attack in this voice. */
+export function continuesRhythm(previous: Note | undefined, note: Note): boolean {
+  return !!previous && previous.lane === note.lane && tickEnd(previous) === note.at &&
+    !!(note.unpitchedContinuation && previous.unpitched && note.unpitched ||
+       note.placeholderContinuation && previous.placeholder && note.placeholder);
+}
+
 export function writeNote(score: Score, cursor: Cursor, pitches: Pitch[], value: number, dots: number, unpitched = false): number {
   const lane = score.lanes.find(item => item.id === cursor.lane)!;
   const group = tupletAt(score, cursor.lane, cursor.at);
@@ -1161,15 +1543,38 @@ export function writeNote(score: Score, cursor: Cursor, pitches: Pitch[], value:
   checkTupletEdit(score, cursor, end, group);
   if (lane.parent && (cursor.at < lane.start! || end > lane.end!))
     throw new Error('音符超出临时副线范围，请缩短时值或扩大副线。');
-  while (measureTable(score).at(-1)!.end <= end && !lane.parent) addMeasure(score);
+  if (!lane.parent) ensureDuration(score, end);
   cover(score, cursor.lane, cursor.at, end);
-  const id = uid();
+  const filling = source?.at === cursor.at && (source.placeholder || source.unpitched) && (pitches.length || unpitched);
+  const id = filling ? source.id : uid();
   const previousKey = JSON.stringify(['pitch', source?.id, cursor.at, 0]);
   const look = score.appearance?.[previousKey];
-  if (look?.alignment !== undefined || look?.placement?.x !== undefined)
+  if (!filling && (look?.alignment !== undefined || look?.placement?.x !== undefined))
     (score.appearance ??= {})[JSON.stringify(['pitch', id, cursor.at, 0])] = { alignment: look.alignment, placement: look.placement };
-  score.notes.push({ id, ...cursor, pitches: structuredClone(pitches), length: tick(end - cursor.at), value, dots,
-    unpitched: unpitched || undefined });
+  const replacement: Note = { ...(filling ? source : {}), id, ...cursor, pitches: structuredClone(pitches), length: tick(end - cursor.at), value, dots,
+    unpitched: unpitched || undefined };
+  if (filling) {
+    delete replacement.placeholder;
+    delete replacement.placeholderContinuation;
+    delete replacement.unpitchedContinuation;
+    if (replacement.length !== source.length) {
+      delete replacement.xmlBeams;
+      for (const key of Object.keys(replacement.extensionText ?? {}))
+        if (Number(key) >= replacement.length) delete replacement.extensionText![Number(key)];
+    }
+  } else if (source?.at === cursor.at && (pitches.length || unpitched) && noteVerses(source).length) {
+    replacement.verses = structuredClone(noteVerses(source));
+    if (score.appearance) for (const {number} of replacement.verses) {
+      for (const key of [['mark',source.id,'lyric',null,number],['mark',source.id,'lyric-extension',null,number],['lyric-hyphen',source.id,number],...['prefix','open','close'].map(part=>['lyric-hyphen',source.id,number,part])]) {
+        const old = JSON.stringify(key);
+        if (!score.appearance[old]) continue;
+        key[1] = id;
+        score.appearance[JSON.stringify(key)] = score.appearance[old];
+        delete score.appearance[old];
+      }
+    }
+  }
+  score.notes.push(replacement);
   score.notes.sort((first, second) => first.at - second.at);
   pruneTies(score);
   return end;
@@ -1200,7 +1605,7 @@ export function addSideLane(score: Score, anchor: string, start: number, end: nu
   const voices = new Set([main.id, ...score.lanes.filter(lane => lane.parent === main.id).map(lane => lane.id)]);
   if (score.tuplets?.some(group => voices.has(group.lane) && [start, end].some(at => group.at < at && at < tickEnd(group))))
     throw Error('临时分部边界不能切进多连音组。');
-  if (score.lanes.length >= 100) throw new Error('乐谱已达到 100 条声部线。');
+  if (score.lanes.length >= MAX_LANES) throw new Error('乐谱已达到 512 条声部线。');
   const siblings = score.lanes.filter(lane => lane.parent === main.id);
   const lane = { id: uid(), name: `${main.name}${siblings.length + 2}`, octave: source.octave, displayOctave: source.displayOctave, parent: main.id, start, end };
   score.lanes.splice(score.lanes.indexOf(source) + 1, 0, lane);
@@ -1215,6 +1620,50 @@ export function temporaryStack(score: Score, cursor: Cursor) {
     .sort((a, b) => Number(!!a.parent) - Number(!!b.parent));
 }
 
+function remapTimeMarkLane(mark: TimeMark, target: string | undefined, start: number, end: number, sourceEnd?: number): TimeMark[] {
+  if (!target) return [mark];
+  if (mark.kind !== 'symbol' || mark.end === undefined) {
+    const belongs = mark.at < end || mark.at === end && sourceEnd === end && mark.kind === 'symbol' && mark.symbol.anchor === 'barline';
+    return mark.at >= start && belongs ? [{ ...mark, lane: target }] : [mark];
+  }
+  const left = Math.max(mark.at, start), right = Math.min(mark.end, end);
+  if (left >= right) return [mark];
+  return [
+    ...(mark.at < left ? [{ ...mark, end: left }] : []),
+    { ...mark, id: mark.at < left ? uid() : mark.id, at: left, end: right, lane: target },
+    ...(mark.end > right ? [{ ...mark, id: uid(), at: right }] : [])
+  ];
+}
+
+function remapLayoutLanes(score: Score, targets: Map<string, string>, start: number, end: number) {
+  const map = (id: string, at: number) => at >= start && at < end ? targets.get(id) ?? id : id;
+  for (const style of layoutStores(score)) {
+    for (const item of style.pageObjects ?? []) {
+      for (const point of [item,item.pin,item.endPin,...item.vertices?.map(v=>v.pin)??[]]) if (point?.lane && point.mode!=='page') point.lane=map(point.lane,point.at);
+    }
+    style.layoutGaps = style.layoutGaps?.filter(gap => {
+      if (gap.axis === 'voice') {
+        gap.upper = map(gap.upper, gap.at);
+        gap.lower = map(gap.lower, gap.at);
+        return gap.upper !== gap.lower;
+      }
+      if (gap.axis === 'horizontal') {
+        for (const anchor of [gap.from, gap.to]) if (anchor.lane) anchor.lane = map(anchor.lane, anchor.at);
+        if (gap.lane) gap.lane = map(gap.lane, gap.reverse ? gap.to.at : gap.from.at);
+      }
+      return true;
+    });
+  }
+}
+
+export function moveLaneAnnotations(score: Score, source: string, target: string, start: number, end: number) {
+  remapLayoutLanes(score, new Map([[source, target]]), start, end);
+  const sourceLane = score.lanes.find(item => item.id === source);
+  if (score.timeMarks?.length) score.timeMarks = score.timeMarks.flatMap(mark =>
+    remapTimeMarkLane(mark, mark.lane === source ? target : undefined, start, end, sourceLane?.end));
+  for (const line of score.tempoLines ?? []) if (line.lane === source && line.from >= start && line.from < end) line.lane = target;
+}
+
 function moveLaneInterval(score: Score, source: string, target: string, start: number, end: number) {
   for (const note of [...score.notes]) if (note.lane === source && note.at < end && tickEnd(note) > start) {
     const left = Math.max(start, note.at);
@@ -1227,8 +1676,8 @@ function moveLaneInterval(score: Score, source: string, target: string, start: n
         if (span.to === note.id && span.toAt !== undefined && span.toAt > left && span.toAt <= right) span.to = moved.id;
       }
       for (const [key, value] of Object.entries(score.appearance ?? {})) {
-        const parts = JSON.parse(key);
-        if (parts[1] !== note.id || !['pitch', 'extension', 'generated-tie'].includes(parts[0]) || parts[2] < left || parts[2] >= right) continue;
+        const parts = keyFields(key);
+        if (!parts || typeof parts[2] !== 'number' || parts[1] !== note.id || !isNoteFragment(parts[0]) || parts[2] < left || parts[2] >= right) continue;
         parts[1] = moved.id;
         delete score.appearance![key];
         score.appearance![JSON.stringify(parts)] = value;
@@ -1237,18 +1686,19 @@ function moveLaneInterval(score: Score, source: string, target: string, start: n
   }
   for (const group of score.tuplets ?? []) if (group.lane === source && group.at >= start && tickEnd(group) <= end) group.lane = target;
   for (const symbol of score.chordSymbols ?? []) if (symbol.lane === source && symbol.at >= start && symbol.at < end) symbol.lane = target;
-  for (const line of score.tempoLines ?? []) if (line.lane === source && line.from >= start && line.from < end) line.lane = target;
+  moveLaneAnnotations(score, source, target, start, end);
 }
 
 function splitSideAt(score: Score, lane: Lane, at: number, explicit = false) {
   if (!(lane.start! < at && at < lane.end!)) return;
   if (score.tuplets?.some(group => group.lane === lane.id && group.at < at && at < tickEnd(group)))
     throw Error('切分点不能落在多连音组内部。');
-  if (score.lanes.length >= 100) throw Error('乐谱已达到 100 条声部线。');
+  if (score.lanes.length >= MAX_LANES) throw Error('乐谱已达到 512 条声部线。');
   const right: Lane = { ...lane, id: uid(), start: at, splitStart: explicit || undefined };
   moveLaneInterval(score, lane.id, right.id, at, lane.end!);
   lane.end = at;
   score.lanes.splice(score.lanes.indexOf(lane) + 1, 0, right);
+  reanchorRests(score, new Map([[lane.id, right.id]]), at, right.end);
 }
 
 export function splitTemporaryVoices(score: Score, cursor: Cursor, at: number) {
@@ -1277,6 +1727,7 @@ export function mergeTemporaryVoices(score: Score, main: string) {
       const before = left[index], after = right[index];
       moveLaneInterval(score, after.id, before.id, after.start!, after.end!);
       before.end = after.end;
+      reanchorRests(score, new Map([[after.id, before.id]]), after.start, after.end);
     }
     removeLanes(score, new Set(right.map(lane => lane.id)));
   }
@@ -1299,9 +1750,18 @@ export function deleteTemporaryVoiceInterval(score: Score, cursor: Cursor, end: 
   if (source === 0) {
     eraseInterval(score, main.id, from, to);
     moveLaneInterval(score, side.id, main.id, from, limit);
+    reanchorRests(score, new Map([[side.id, main.id]]), from, limit);
   } else eraseInterval(score, side.id, from, limit);
   if (score.tempoLines) score.tempoLines = score.tempoLines.filter(line => line.lane !== side.id || line.from < from || line.from >= limit);
   splitSideAt(score, side, limit);
+  score.chordSymbols = score.chordSymbols?.filter(mark => mark.lane !== side.id || mark.at < from);
+  remapLayoutLanes(score, new Map([[side.id, main.id]]), from, limit);
+  score.timeMarks = score.timeMarks?.flatMap(mark => {
+    if (mark.lane !== side.id) return [mark];
+    if (mark.kind === 'comment' && mark.scope === 'score') return [{ ...mark, lane: main.id }];
+    if (mark.at >= from) return [];
+    return [mark.kind === 'symbol' && mark.end !== undefined && mark.end > from ? { ...mark, end: from } : mark];
+  });
   if (from <= side.start!) removeLanes(score, new Set([side.id]));
   else side.end = from;
   if (source === 0 && limit < to) deleteTemporaryVoiceInterval(score, { lane: main.id, at: limit }, to);
@@ -1334,8 +1794,8 @@ export function swapTemporaryVoices(score: Score, cursor: Cursor, first: number,
       if (span.to === note.id && span.toAt !== undefined && span.toAt > at) span.to = tail.id;
     }
     for (const [key, appearance] of Object.entries(score.appearance ?? {})) {
-      const parts = JSON.parse(key);
-      if (['pitch', 'extension', 'generated-tie'].includes(parts[0]) && parts[1] === note.id && parts[2] >= at) {
+      const parts = keyFields(key);
+      if (parts && typeof parts[2] === 'number' && isNoteFragment(parts[0]) && parts[1] === note.id && parts[2] >= at) {
         parts[1] = tail.id;
         delete score.appearance![key];
         score.appearance![JSON.stringify(parts)] = appearance;
@@ -1345,36 +1805,48 @@ export function swapTemporaryVoices(score: Score, cursor: Cursor, first: number,
   for (const note of score.notes) if (note.at >= from && note.at < to && destinations.has(note.lane)) note.lane = destinations.get(note.lane)!;
   for (const symbol of score.chordSymbols ?? []) if (symbol.at >= from && symbol.at < to && destinations.has(symbol.lane))
     symbol.lane = destinations.get(symbol.lane)!;
-  if (score.appearance) score.appearance = Object.fromEntries(Object.entries(score.appearance).map(([key, value]) => {
-    const parts = JSON.parse(key);
-    const rest = typeof parts[1] === 'string' && /^rest:(.+):(\d+)$/.exec(parts[1]);
-    if (parts[0] !== 'pitch' || !rest || !destinations.has(rest[1]) || +rest[2] < from || +rest[2] >= to) return [key, value];
-    parts[1] = `rest:${destinations.get(rest[1])}:${rest[2]}`;
-    return [JSON.stringify(parts), value];
-  }));
+  remapLayoutLanes(score, destinations, from, to);
+  if (score.timeMarks?.length) score.timeMarks = score.timeMarks.flatMap(mark =>
+    remapTimeMarkLane(mark, destinations.get(mark.lane), from, to, mark.lane === a.id ? a.end : b.end));
+  reanchorRests(score, destinations, from, to);
   score.notes.sort((a, b) => a.at - b.at);
   pruneTies(score);
   return { lane: destinations.get(cursor.lane) ?? cursor.lane, at: cursor.at };
 }
 
+const invalidScore = () => new Error('不是受支持的简谱工程，或工程内容不完整。');
 export function openScore(json: string): Score {
-  const invalid = () => new Error('不是受支持的简谱工程，或工程内容不完整。');
   let score: Score;
   try { score = JSON.parse(json); }
-  catch { throw invalid(); }
+  catch { throw invalidScore(); }
+  validateScore(score);
+  reanchorRests(score);
+  return score;
+}
+
+export function validateScore(score: Score): Score {
   const valid = (condition: unknown) => {
-    if (!condition) throw invalid();
+    if (!condition) throw invalidScore();
   };
   const record = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
-  const records = (value: unknown, maximum: number) =>
+  const records = (value: unknown, maximum = Infinity) =>
     Array.isArray(value) && value.length <= maximum && value.every(record);
   const integer = (value: number, minimum: number, maximum: number) =>
     Number.isInteger(value) && value >= minimum && value <= maximum;
+  if(score?.rules!==undefined){
+    valid(record(score.rules));
+    const rules={...notationDefaults,...score.rules};
+    for(const k of Object.keys(notationDefaults) as (keyof NotationRules)[])valid(typeof rules[k]===typeof notationDefaults[k]);
+    valid(integer(rules.minRests,1,Number.MAX_SAFE_INTEGER)&&integer(rules.numberEvery,0,999)&&[rules.cueSize,rules.signSize].every(n=>integer(n,50,160)));
+    score.rules=rules;
+  }
   const time = (value: number, minimum: number, maximum: number) =>
     Number.isFinite(value) && value >= minimum && value <= maximum;
   const text = (value: unknown) => typeof value === 'string' && value.length <= 300;
   const coordinate = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1200;
+  const validColor=(color:unknown)=>color===undefined||typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color);
   const textFace = (value: TextFace) => !!value && typeof value === 'object' &&
+    validColor(value.color)&&validColor(value.background)&&
     (value.font === undefined || /^[\p{L}\p{N} ._-]{1,80}$/u.test(value.font)) &&
     (value.size === undefined || integer(value.size, 9, 48)) &&
     [value.bold, value.italic, value.underline, value.strike].every(item => item === undefined || typeof item === 'boolean') &&
@@ -1383,10 +1855,15 @@ export function openScore(json: string): Score {
     (format.runs === undefined || Array.isArray(format.runs) && format.runs.length <= 300 &&
       format.runs.every(run => run && integer(run.from, 0, 299) && integer(run.to, run.from + 1, 300) && textFace(run.face)));
   const appearance = (value: Appearance | undefined) => value === undefined || !!value && typeof value === 'object' &&
-    [value.visible, value.layout, value.independentPosition, value.alignDynamics, value.playback].every(flag => flag === undefined || typeof flag === 'boolean') &&
+    validColor(value.color)&&
+    (value.holdPercent===undefined||integer(value.holdPercent,100,300)) &&
+    (value.breathPercent===undefined||integer(value.breathPercent,0,40)) &&
+    (value.accentPercent===undefined||integer(value.accentPercent,0,150)) &&
+    (value.gatePercent===undefined||integer(value.gatePercent,1,100)) &&
+    [value.visible, value.layout, value.independentVisibility, value.independentPosition, value.alignDynamics, value.playback].every(flag => flag === undefined || typeof flag === 'boolean') &&
     [undefined, 'left', 'right'].includes(value.noteSide) &&
     [undefined, 'full', 'half', 'none'].includes(value.alignment) &&
-    [undefined, 'long', 'short'].includes(value.arcShape) &&
+    [undefined,'dashed','dotted','first','last'].includes(value.arcLine) && [undefined, 'long', 'short'].includes(value.arcShape) &&
     [undefined, 'inside', 'outside'].includes(value.arcSide) &&
     (value.stackOrder === undefined || coordinate(value.stackOrder)) &&
     (value.placement === undefined || !!value.placement && typeof value.placement === 'object' && !Array.isArray(value.placement) &&
@@ -1405,15 +1882,17 @@ export function openScore(json: string): Score {
   valid(Array.isArray(score.groups) && score.groups.every(group => integer(group, 1, 16))
     && score.groups.reduce((sum, group) => sum + group, 0) === score.numerator);
   const validLineRule = (rule?: LineRule) => rule === undefined || rule && Number.isSafeInteger(rule.start) &&
-    (rule.by !== 'position' || rule.start >= 1) && integer(rule.count, 1, 600) &&
+    (rule.by !== 'position' || rule.start >= 1) && integer(rule.count, 1, Number.MAX_SAFE_INTEGER) &&
     ['position', 'number'].includes(rule.by) && ['continue', 'restart'].includes(rule.overflow);
   valid(validLineRule(score.lineRule));
-  valid(records(score.measures, 600) && score.measures.every(bar => bar.lineSection === undefined || bar.lineSection &&
+  valid(records(score.measures) && score.measures.every(bar => bar.lineSection === undefined || bar.lineSection &&
     text(bar.lineSection.id) && validLineRule({ ...bar.lineSection, start: 1 })));
   if (score.spacing !== undefined) valid(score.spacing && Object.entries(SPACING_LIMITS).every(([key, [min, max]]) => {
     const value = score.spacing![key as keyof Spacing];
     return value === undefined ? Object.hasOwn(marginAxis, key) : integer(value, min, max);
   }));
+  const gain=(v:number)=>Number.isFinite(v)&&v>=0&&v<=4;
+  valid(!score.output||(gain(score.output.volume)&&typeof score.output.muted==='boolean'));
   const flag = (value: unknown) => value === undefined || typeof value === 'boolean';
   valid(score.titleSignatures === undefined || score.titleSignatures && flag(score.titleSignatures.key) && flag(score.titleSignatures.meter));
   valid(flag(score.justifyBottom));
@@ -1425,12 +1904,16 @@ export function openScore(json: string): Score {
   if (score.textStyles !== undefined) valid(record(score.textStyles) && Object.entries(score.textStyles).every(([key, style]) =>
     STYLE_ROLES.includes(key as StyleRole) && style && typeof style.font === 'string' && /^[\p{L}\p{N} ._-]{1,80}$/u.test(style.font) &&
     (style.cjkFont === undefined || typeof style.cjkFont === 'string' && /^[\p{L}\p{N} ._-]{1,80}$/u.test(style.cjkFont)) && flag(style.italic) && integer(style.size, 9, 48)));
+  if (score.pageObjects !== undefined) valid(Array.isArray(score.pageObjects) && 
+    score.pageObjects.every(validPageObject) && new Set(score.pageObjects.map(item => item.id)).size === score.pageObjects.length);
+  if (score.layoutGaps !== undefined) valid(Array.isArray(score.layoutGaps) && 
+    score.layoutGaps.every(validLayoutGap) && new Set(score.layoutGaps.map(item => item.id)).size === score.layoutGaps.length);
   if (score.engravingStyle !== undefined) valid(record(score.engravingStyle) && Object.entries(score.engravingStyle).every(([key, value]) =>
     Object.hasOwn(ENGRAVING_STYLE, key) && Number.isFinite(value) &&
     value >= ENGRAVING_LIMITS[key as keyof EngravingStyle][0] && value <= ENGRAVING_LIMITS[key as keyof EngravingStyle][1]));
   if (score.pageLayouts !== undefined) valid(record(score.pageLayouts) &&
-    Object.entries(score.pageLayouts).every(([page, settings]) => /^[1-9]\d*$/.test(page) && integer(Number(page), 1, 601) &&
-      record(settings) && flag(settings.justifyBottom) && (settings.spacing === undefined || record(settings.spacing) &&
+    Object.entries(score.pageLayouts).every(([page, settings]) => /^[1-9]\d*$/.test(page) && integer(Number(page), 1, Number.MAX_SAFE_INTEGER) &&
+      record(settings) && flag(settings.justifyBottom) && (settings.folioLabel === undefined || typeof settings.folioLabel === 'string' && settings.folioLabel.length <= 80) && (settings.spacing === undefined || record(settings.spacing) &&
         Object.entries(settings.spacing).every(([key, value]) => {
           if (!Object.hasOwn(SPACING_LIMITS, key)) return false;
           const [min, max] = SPACING_LIMITS[key as keyof Spacing];
@@ -1438,6 +1921,9 @@ export function openScore(json: string): Score {
         }))));
   valid(score.measures.length > 0
     && score.measures.every(measure => time(measure.length, 1e-8, 3072)
+      && (measure.foldSettings===undefined || record(measure.foldSettings) && typeof measure.foldSettings.enabled==='boolean'
+        && ['size','width','stroke','x','y'].every(k=>{const v=measure.foldSettings![k as keyof FoldSettings];return v===undefined||typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=500;}))
+      && (measure.keyStyle===undefined || record(measure.keyStyle)&&Object.keys(measure.keyStyle).every(k=>['keyFormat','pitchFormat','keyPosition'].includes(k)))
       && [undefined, 'line', 'page'].includes(measure.system)
       && (measure.number === undefined || text(measure.number))
       && (measure.numberLabel === undefined || text(measure.numberLabel))
@@ -1452,17 +1938,17 @@ export function openScore(json: string): Score {
       && validKey(measure.key) && validMeter(measure.meter) && validMeter(measure.actualMeter) && flag(measure.pickup) && flag(measure.meterHidden) && flag(measure.keyHidden)
       && (!measure.actualMeter || meterLength(measure.actualMeter) === measure.length)));
   const measures = measureTable(score);
-  if (score.endings !== undefined) valid(records(score.endings, 600) &&
+  if (score.endings !== undefined) valid(records(score.endings) &&
     score.endings.every(ending => integer(ending.start, 0, score.measures.length - 1) &&
       integer(ending.end, ending.start, score.measures.length - 1) && Array.isArray(ending.passes) &&
       ending.passes.length > 0 && ending.passes.every(pass => integer(pass, 1, 8)) && appearance(ending.appearance) &&
       (ending.fromAt === undefined || time(ending.fromAt, measures[ending.start].start, measures[ending.start].end) && ending.fromAt < measures[ending.start].end) &&
-      (ending.toAt === undefined || integer(ending.toAt, measures[ending.end].start + 1, measures[ending.end].end)) &&
+      (ending.toAt === undefined || time(ending.toAt, measures[ending.end].start, measures[ending.end].end) && ending.toAt > measures[ending.end].start) &&
       endingRange(ending, measures).from < endingRange(ending, measures).to &&
       (ending.open === undefined || typeof ending.open === 'boolean')));
   const end = measures.at(-1)!.end;
   const rate = (value: number) => Number.isFinite(value) && value > 0 && value <= 1200;
-  if (score.tempoMarks !== undefined) valid(records(score.tempoMarks, 5000) &&
+  if (score.tempoMarks !== undefined) valid(records(score.tempoMarks) &&
     new Set(score.tempoMarks.map(mark => mark.id)).size === score.tempoMarks.length &&
     new Set(score.tempoMarks.map(mark => `${mark.at}:${mark.kind === 'swing' || mark.kind === 'straight'}`)).size === score.tempoMarks.length && score.tempoMarks.every(mark =>
       text(mark.id) && time(mark.at, 0, end) && mark.at < end && appearance(mark.appearance) && (mark.label === undefined || text(mark.label)) &&
@@ -1473,11 +1959,11 @@ export function openScore(json: string): Score {
           TEMPO_UNITS.includes(mark.rightUnit as typeof TEMPO_UNITS[number]) && integer(mark.dots, 0, 2) && integer(mark.rightDots, 0, 2) ||
         mark.kind === 'metronome' && TEMPO_UNITS.includes(mark.unit as typeof TEMPO_UNITS[number]) &&
         integer(mark.dots, 0, 2) && rate(mark.bpm) && (mark.writtenRate === undefined || text(mark.writtenRate)))));
-  if (score.tempoLines !== undefined) valid(records(score.tempoLines, 5000) &&
+  if (score.tempoLines !== undefined) valid(records(score.tempoLines) &&
     new Set(score.tempoLines.map(line => line.id)).size === score.tempoLines.length && score.tempoLines.every(line =>
       text(line.id) && time(line.from, 0, end) && time(line.to, line.from, end) && line.to > line.from && TEMPO_LINE_KINDS.includes(line.kind) &&
       (line.label === undefined || text(line.label)) && (line.target === undefined || rate(line.target)) &&
-      (line.percent === undefined || rate(line.percent)) && flag(line.dashVisible) && flag(line.dashLayout) && flag(line.playback) &&
+      (line.percent === undefined || rate(line.percent)) && flag(line.dashVisible) && flag(line.dashLayout) && flag(line.playback) && flag(line.autoMuted) &&
       (line.lane === undefined || typeof line.lane === 'string') && appearance(line.appearance)));
   if (score.columns !== undefined) valid(record(score.columns) && Object.entries(score.columns).every(([at, x]) =>
     /^\d+(?:\.\d+)?$/.test(at) && time(Number(at), 0, end) && coordinate(x)));
@@ -1485,26 +1971,43 @@ export function openScore(json: string): Score {
     !Array.isArray(score.appearance) && Object.entries(score.appearance).every(([key, value]) => key.startsWith('[') && appearance(value)));
   if (score.boundaries !== undefined) valid(score.boundaries && typeof score.boundaries === 'object' && !Array.isArray(score.boundaries) &&
     Object.entries(score.boundaries).every(([index, boundary]) => /^\d+$/.test(index) && integer(Number(index), 0, score.measures.length) &&
-      boundary && (boundary.style === undefined || BAR_STYLES.includes(boundary.style) &&
+      boundary && (boundary.segments===undefined||record(boundary.segments)&&Object.values(boundary.segments).every(seg=>record(seg)&&flag(seg.hidden)&&flag(seg.join)&&(seg.color===undefined||typeof seg.color==='string'&&/^#[\da-f]{6}$/i.test(seg.color))&&(seg.width===undefined||time(seg.width,.25,5))&&[undefined,'normal','double','dashed','final'].includes(seg.style)&&[seg.top,seg.bottom].every(v=>v===undefined||time(v,-8,80)))) && (boundary.style === undefined || BAR_STYLES.includes(boundary.style) &&
         (Number(index) > 0 || !endsRepeat(boundary.style)) &&
         (Number(index) < score.measures.length || !startsRepeat(boundary.style))) &&
       (boundary.repeats === undefined || integer(boundary.repeats, 0, 7)) &&
       [undefined, 'line', 'page'].includes(boundary.break) && flag(boundary.fermata) && appearance(boundary.appearance) &&
       appearance(boundary.breakAppearance) && appearance(boundary.fermataAppearance)));
-  valid(records(score.lanes, 100) && score.lanes.length > 0
-    && score.lanes.every(lane => text(lane.id) && text(lane.name) && integer(lane.octave, 1, 7) && flag(lane.splitStart) && flag(lane.fullNoteVolume) &&
+  valid(records(score.lanes, MAX_LANES) && score.lanes.length > 0
+    && score.lanes.every(lane => text(lane.id) && text(lane.name) && integer(lane.octave, 0, 8) && flag(lane.splitStart) && flag(lane.fullNoteVolume) &&
+      (!lane.mix||(gain(lane.mix.volume)&&typeof lane.mix.solo==='boolean'&&typeof lane.mix.muted==='boolean'&&
+       (lane.mix.pan===undefined||Number.isFinite(lane.mix.pan)&&Math.abs(lane.mix.pan)<=1))) &&
       (lane.playbackSound === undefined || text(lane.playbackSound)) &&
-      (lane.shortName === undefined || text(lane.shortName)) && (lane.displayOctave === undefined || integer(lane.displayOctave, 1, 7))
+      (!lane.pitchRange||[lane.pitchRange.min,lane.pitchRange.low,lane.pitchRange.high,lane.pitchRange.max].every((n,i,a)=>integer(n,0,127)&&(!i||n>=a[i-1]))) &&
+      (lane.transpose===undefined || integer(lane.transpose,-48,48)) && (lane.shortName === undefined || text(lane.shortName)) && (lane.displayOctave === undefined || integer(lane.displayOctave, 0, 8))
       && [undefined, 'show', 'hide', 'rest'].includes(lane.display) && textFormat(lane.nameText) && textFormat(lane.shortNameText) &&
-      (lane.sharedNamePlacement === undefined || appearance({ placement: lane.sharedNamePlacement }))));
+      [lane.hideName,lane.hideShortName,lane.groupLabel?.hideName,lane.groupLabel?.hideShortName].every(flag=>flag===undefined||typeof flag==='boolean') &&
+      (lane.groupLabel===undefined || (typeof lane.groupLabel?.id==='string' && lane.groupLabel.id.length>0 && lane.groupLabel.id.length<=128 &&
+        typeof lane.groupLabel.name==='string' && lane.groupLabel.name.length<=80 &&
+        (lane.groupLabel.shortName===undefined||typeof lane.groupLabel.shortName==='string'&&lane.groupLabel.shortName.length<=40))) &&
+      [lane.sharedNamePlacement,lane.fullPlacement,lane.shortPlacement].every(p=>p===undefined||appearance({placement:p}))));
   const lanes = new Map(score.lanes.map(lane => [lane.id, lane]));
   valid(lanes.size === score.lanes.length && score.lanes.some(lane => lane.parent === undefined));
-  if (score.chordSymbols !== undefined) valid(records(score.chordSymbols, 5000) &&
+  if (score.chordSymbols !== undefined) valid(records(score.chordSymbols) &&
     new Set(score.chordSymbols.map(symbol => symbol.id)).size === score.chordSymbols.length &&
     score.chordSymbols.every(symbol => text(symbol.id) && text(symbol.text) &&
       (symbol.actual === undefined || text(symbol.actual) && parseChord(symbol.actual)) &&
       time(symbol.at, 0, end) && symbol.at < end && lanes.has(symbol.lane) &&
       (!lanes.get(symbol.lane)?.parent || lanes.get(symbol.lane)!.start! <= symbol.at && symbol.at < lanes.get(symbol.lane)!.end!)));
+  if (score.timeMarks !== undefined) valid(records(score.timeMarks) &&
+    new Set(score.timeMarks.map(mark => mark.id)).size === score.timeMarks.length && score.timeMarks.every(mark => {
+      const lane = lanes.get(mark.lane);
+      if (!lane || !text(mark.id) || !time(mark.at, lane.start ?? 0, lane.end ?? end) || !appearance(mark.appearance)) return false;
+      if (mark.at === (lane.end ?? end) && !(mark.kind === 'symbol' && mark.symbol?.anchor === 'barline')) return false;
+      if (mark.kind === 'dynamic') return text(mark.text);
+      if (mark.kind === 'comment') return text(mark.text) && [undefined, 'score'].includes(mark.scope) && flag(mark.printable) && flag(mark.resolved) && flag(mark.collapsed) && flag(mark.explanation);
+      return mark.kind === 'symbol' && validDefinition(mark.symbol) &&
+        (mark.symbol.anchor === 'line' ? mark.end !== undefined && mark.end > mark.at && time(mark.end, mark.at, lane.end ?? end) : mark.end === undefined);
+    }));
   const routeIds = new Set<string>();
   valid(score.measures.every(bar => flag(bar.keepWithNext) && flag(bar.lockLineEnd) && (bar.route === undefined ||
     Array.isArray(bar.route) && bar.route.length <= 30 && bar.route.every(mark => {
@@ -1528,7 +2031,7 @@ export function openScore(json: string): Score {
   valid(score.measures.every(bar => bar.partBreaks === undefined || record(bar.partBreaks) &&
     Object.entries(bar.partBreaks).every(([id, value]) => parts.has(id) && (value === 'line' || value === 'page'))));
   const validBracket = (item: StaffBracket) => item && text(item.id) && BRACKET_TYPES.includes(item.type) &&
-    main(item.top) && main(item.bottom) && appearance(item.appearance);
+    main(item.top) && main(item.bottom) && (item.piano===undefined||item.piano===true) && appearance(item.appearance);
   valid(score.brackets === undefined || Array.isArray(score.brackets) && score.brackets.every(validBracket) &&
     new Set(score.brackets.map(item => item.id)).size === score.brackets.length);
   valid(score.measures.every(bar =>
@@ -1549,11 +2052,12 @@ export function openScore(json: string): Score {
     valid(lanes.has(lane.parent) && !lanes.get(lane.parent)!.parent
       && time(lane.start!, 0, end) && time(lane.end!, lane.start!, end) && lane.start! < lane.end!);
   }
-  valid(records(score.notes, 30000));
+  valid(records(score.notes));
+  checkScoreSize(score.measures.length, score.lanes.filter(l => !l.parent).length, score.notes.length);
   const notes = new Map<string, Note>();
   const laneEnds = new Map<string, number>();
   if (score.tuplets !== undefined) {
-    valid(records(score.tuplets, 30000));
+    valid(records(score.tuplets));
     const groups = new Map(score.tuplets.map(group => [group.id, group]));
     const stacks = new Map<string, Tuplet[]>();
     const bars = measureTable(score);
@@ -1582,10 +2086,13 @@ export function openScore(json: string): Score {
       && time(tickEnd(note), note.at, lane?.end ?? end) && note.length > 0 && note.at >= (laneEnds.get(note.lane) ?? 0)
       && Array.isArray(note.pitches) && note.pitches.length <= 8
       && (note.unpitched === undefined || note.unpitched === true)
+      && (note.placeholder === undefined || note.placeholder === true && !note.unpitched && !note.pitches.length)
+      && (note.placeholderContinuation === undefined || note.placeholderContinuation === true && note.placeholder === true)
       && (note.unpitchedContinuation === undefined || note.unpitchedContinuation === true && note.unpitched === true)
       && (note.customMarks === undefined || records(note.customMarks, 30) &&
         new Set(note.customMarks.map(mark => mark.id)).size === note.customMarks.length &&
-        note.customMarks.every(mark => text(mark.id) && validDefinition(mark)))
+        note.customMarks.every(mark => text(mark.id) &&
+          (mark.source === undefined || mark.source === 'folk' || mark.source === 'custom') && validDefinition(mark)))
       && (note.ornaments === undefined || record(note.ornaments) && Object.entries(note.ornaments).every(([kind, item]) =>
         ORNAMENT_KINDS.includes(kind as OrnamentKind) && record(item) &&
         (item.upper === undefined || integer(item.upper, -2, 2)) && (item.lower === undefined || integer(item.lower, -2, 2)) &&
@@ -1593,7 +2100,7 @@ export function openScore(json: string): Score {
       && note.pitches.every(pitch => record(pitch) && integer(pitch.degree, 1, 7) && integer(pitch.octave, 0, 8)
         && integer(pitch.alter, -2, 2) && flag(pitch.natural) && flag(pitch.courtesy) && [undefined, 'show', 'hide'].includes(pitch.signStyle))
       && (note.value === undefined || [...VALUES, 6, 3].some(value => value === note.value))
-      && (note.dots === undefined || integer(note.dots, 0, 2))
+      && (note.dots === undefined || integer(note.dots, 0, 3))
       && (note.grace === undefined || record(note.grace) && (note.pitches.length > 0 || note.unpitched) && Object.entries(note.grace).every(([side, group]) =>
         GRACE_SIDES.some(item => item === side) && record(group) && records(group.notes, 64) && group.notes.length > 0 &&
         new Set(group.notes.map(item => item.id)).size === group.notes.length &&
@@ -1601,11 +2108,14 @@ export function openScore(json: string): Score {
         (group.layout === undefined || record(group.layout) &&
           (group.layout.y === undefined || time(group.layout.y, -160, 160)) &&
           (group.layout.x === undefined || record(group.layout.x) && Object.values(group.layout.x).every(value => time(value, -160, 160)))) &&
-        group.notes.every(item => text(item.id) && VALUES.some(value => value === item.value) &&
+        group.notes.every(item => text(item.id) &&
+              (item.customMarks===undefined || records(item.customMarks,30) &&
+                new Set(item.customMarks.map(m=>m.id)).size===item.customMarks.length &&
+                item.customMarks.every(m=>text(m.id)&&(m.source===undefined||m.source==='folk'||m.source==='custom')&&validDefinition(m))) && VALUES.some(value => value === item.value) &&
           (item.beam === undefined || BEAM_MODES.includes(item.beam)) &&
           [item.staccato, item.accent, item.tenuto, item.fermata].every(flag) &&
           [undefined, 'upbow', 'comma', 'tick', 'salzedo'].includes(item.breath) &&
-          (item.dots === undefined || integer(item.dots, 0, 2)) && Array.isArray(item.pitches) && item.pitches.length > 0 && item.pitches.length <= 8 &&
+          (item.dots === undefined || integer(item.dots, 0, 3)) && Array.isArray(item.pitches) && item.pitches.length > 0 && item.pitches.length <= 8 &&
           item.pitches.every(pitch => record(pitch) && integer(pitch.degree, 1, 7) && integer(pitch.octave, 0, 8) &&
             integer(pitch.alter, -2, 2) && flag(pitch.natural) && flag(pitch.courtesy) && [undefined, 'show', 'hide'].includes(pitch.signStyle))) &&
         (group.links === undefined || records(group.links, 512) && group.links.every(link => {
@@ -1616,22 +2126,24 @@ export function openScore(json: string): Score {
       && [note.lyric, note.dynamic, note.text, note.interNoteText, note.rehearsal].every(value => value === undefined || text(value))
       && (note.extensionText === undefined || record(note.extensionText) && Object.entries(note.extensionText).every(([offset, row]) =>
         time(Number(offset), 0, note.length) && Number(offset) > 0 && Number(offset) < note.length && record(row) && Object.entries(row).every(([key, value]) => isExtensionText(key) && text(value))))
-      && (note.verses === undefined || records(note.verses, 20) &&
+      && (note.verses === undefined || records(note.verses, MAX_LYRIC_VERSE) &&
         new Set(note.verses.map(verse => verse.number)).size === note.verses.length &&
-        note.verses.every(verse => integer(verse.number, 1, 20) && (verse.text === undefined || text(verse.text)) &&
-          [undefined, 'start', 'continue', 'stop'].includes(verse.extend) && flag(verse.syllabicNext)))
+        note.verses.every(verse => integer(verse.number, 1, MAX_LYRIC_VERSE) && (verse.text === undefined || text(verse.text)) &&
+          [undefined, 'start', 'continue', 'stop'].includes(verse.extend) && flag(verse.syllabicNext) &&
+          (verse.prefix===undefined||text(verse.prefix)) && (verse.rows===undefined||integer(verse.rows,2,MAX_LYRIC_VERSE)) &&
+        [undefined,'open','close','both'].includes(verse.brace) && (verse.align === undefined || ['first','center','last'].includes(verse.align)) && (verse.rhythm === undefined || validRhythm(verse.rhythm))))
       && [undefined, 'break', 'join'].includes(note.beam)
       && (note.beams === undefined || note.beams && typeof note.beams === 'object' && !Array.isArray(note.beams) &&
         Object.entries(note.beams).every(([at, mode]) => /^\d+(?:\.\d+)?$/.test(at) && BEAM_MODES.includes(mode)))
       && (note.xmlBeams === undefined || note.xmlBeams && typeof note.xmlBeams === 'object' && !Array.isArray(note.xmlBeams) &&
         Object.entries(note.xmlBeams).every(([at, mask]) => /^\d+(?:\.\d+)?$/.test(at) && integer(mask, 0, 255)))
-      && flow(note.lyricFlow)
+      && [undefined,"soft","normal"].includes(note.articulation) && (note.splitBeats===undefined || typeof note.splitBeats==='boolean') && flow(note.lyricFlow)
       && [note.accent, note.staccato, note.fermata, note.split, note.tenuto].every(value => value === undefined || typeof value === 'boolean')
       && [undefined, true, false, 'upbow', 'comma', 'tick', 'salzedo'].includes(note.breath));
     notes.set(note.id, note);
     laneEnds.set(note.lane, tickEnd(note));
   }
-  valid(records(score.spans, 30000));
+  valid(records(score.spans));
   for (const span of score.spans) {
     const from = notes.get(span.from);
     const to = notes.get(span.to);
@@ -1642,14 +2154,12 @@ export function openScore(json: string): Score {
     valid(from && to && from.lane === to.lane && (span.fromAt ?? from.at) < (span.toAt ?? to.at)
       && (span.fromAt === undefined || wedge && time(span.fromAt, lane?.start ?? 0, lane?.end ?? end))
       && (span.toAt === undefined || wedge && time(span.toAt, lane?.start ?? 0, lane?.end ?? end))
-      && flow(span.lyricFlow) && appearance(span.appearance)
+      && (span.use===undefined || ['syllable','legato','phrase','bow'].includes(span.use)) && flow(span.lyricFlow) && appearance(span.appearance)
       && ['tie', 'slur', 'crescendo', 'diminuendo', 'slide', 'tremolo'].includes(span.kind) &&
       (span.strokes === undefined || integer(span.strokes, 1, 3)));
-    if (span.kind === 'tie') valid(tickEnd(from!) === to!.at
-      && integer(span.pitch!, 0, from!.pitches.length - 1)
-      && integer(span.targetPitch!, 0, to!.pitches.length - 1)
-      && sound(from!.pitches[span.pitch!], tonicAt(score, from!.at)) === sound(to!.pitches[span.targetPitch!], tonicAt(score, to!.at)));
-    if (span.kind === 'slur' || span.kind === 'slide') valid(from!.pitches.length && to!.pitches.length);
+    if (span.kind === 'tie') valid(validTie(score, span, from!, to!));
+    if (span.kind === 'slur') valid((from!.pitches.length || from!.placeholder || from!.unpitched) && (to!.pitches.length || to!.placeholder || to!.unpitched));
+    if (span.kind === 'slide') valid(from!.pitches.length && to!.pitches.length);
     if (span.kind === 'tremolo') valid(tickEnd(from!) === to!.at && from!.length === to!.length &&
       from!.pitches.length === 1 && to!.pitches.length === 1);
   }

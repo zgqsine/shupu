@@ -1,4 +1,31 @@
-import { alignmentOf, appearanceKey, appearanceOf, engrave, MARK_LAYERS, markLayerOrder, rhythmPick, titleSignature } from './engrave.js';
+import {fontPicker,readFonts,localFontKeys} from './font-picker.js';
+import {fontKey,fontHistoryKey, fontStarsKey, validFont} from './font-catalog.js';
+import {presetLanes,groupPresetLanes} from './score-presets.js';
+import {mountFindOptions} from './find-options.js';
+import {matchMusic,musicIndex,parseMusic,selectedText} from './music-search.js';
+import {foldBlocks} from './rest-fold.js';
+import {byInterval,describeInterval,qualities} from './key-interval.js';
+import {nextRehearsal} from './rehearsal.js';
+import {exchangeSummary} from './exchange-review.js';
+import {prepareInspector} from './inspector.js';
+import {alignGroups,grouping,nameInputs} from './lane-labels.js';
+import {tutorialScore, parsePitchName, midiLabel, countMusic, playTimes} from './score-review.js';
+import {multi,arcShape,usesNodes,vertices,type DrawNode} from './path-shapes.js';
+import {createNodeEditor} from './node-editor.js';
+import {artKey, pt, gfx, boundsOf, pinSite, drawTargets, followGraphics, pagePlane} from './graphic-geometry.js';
+import {artwork,shapes,sector,refPoint,linear,type Pin,type Endpoint,type Point} from './shapes.js';
+import { systemVisibility, octaveOffsets, keyCaption, writtenKey, keyTonic, notationDefaults, signKey, instrumentShift } from './score.js';
+import { isNoteFragment, keyFields } from './element-keys.js';
+import { readSelection, oncePerRead, indexTokens, groupPicks } from './selection-context.js';
+import { gapSymbols } from './workbench.js';
+import { canCutElement, canDeleteElement, copyPolicy, elementPolicy, policyFor, usesLayout } from './element-policy.js';
+import { openProjectFile, writeProjectFile } from './project-file.js';
+import { measureAt } from './score.js';
+import { drawPageObject, layoutPageText, pictureType, resizePageBox, resolveGapConstraints, type ResizeEdge, type LayoutGap, type GapAnchor, type PageObject, type PageObjectMode } from './page-objects.js';
+import { openPageTextEditor } from './page-object-editor.js';
+import { alignmentOf, engrave, MARK_LAYERS, markLayerOrder, titleSignature } from './engrave.js';
+import { guideViewport, type DisplayedObject } from './anchor-guides.js';
+import { appearanceKey, appearanceOf, rhythmDetailPick, rhythmPick, type ElementSelection, type RhythmDetailPick } from './elements.js';
 import { DYNAMIC_STEPS } from './score.js';
 import type { DynamicStep } from './score.js';
 import type { LineRule } from './line-layout.js';
@@ -8,72 +35,132 @@ import { doubleSharpPath } from './accidental-outline.js';
 import type { RouteKind, RouteMark } from './roadmap.js';
 import { capturePartPresentation, editablePart, ensurePartAnchors, independentPart, mergePartEdit, partScore } from './linked-parts.js';
 import type { LinkedPart } from './linked-parts.js';
-import type { ElementSelection, EngravedPage, MarkLayer } from './engrave.js';
+import type { EngravedPage, MarkLayer } from './engrave.js';
 import type { GraceCaret } from './engrave.js';
-import { beamMode, displayedDuration, editInAccidentalOrder, notation, pitchInMeasure, pitchOrder, rhythmAlignment } from './notation.js';
+import { beamMode, connected, graceConnected, graceRhythm, displayedDuration, editInAccidentalOrder, notation, pitchInMeasure, pitchOrder, rhythmAlignment } from './notation.js';
 import { ORNAMENT_KINDS, ORNAMENT_LABELS } from './score.js';
 import { mergeVoices, splitChords } from './voice-conversion.js';
 import { packPages, pageRange, rasterPage } from './sheet-output.js';
 import { DEFAULT_FOLIO, paperSize, tiedPitchEditor } from './score.js';
 import type { Ornament, OrnamentKind } from './score.js';
 import type { Token } from './notation.js';
-import { distributeLyrics, distributePastedLyrics, graphemes, lyricGroups, lyricPlainText, lyricStops, lyricValue } from './lyric-input.js';
-import { barLabels, beamLabels, dynamicSymbols, meterPresets, mountResizablePanels, mountToolbarDisplay, mountWorkbench, noteLineIcon, performanceSymbols, symbolGroups } from './workbench.js';
-import type { Command } from './workbench.js';
-import { accidentalSlots, keyCombination, keyName as shortcutKeyName, lowerOctaveSlots, mountShortcuts, shortcutKeys, specialShortcuts, tupletDigitSlots, wheelShortcut } from './shortcuts.js';
+import { lyricMenu, patternKey, wordButtons } from './lyric-tools.js';
+import { lyricUnits, fitsRhythm, validRhythm, type LyricRhythm } from './lyric-rhythm.js';
+import { canSing, distributeLyrics, distributePastedLyrics, graphemes, lyricGroups, lyricPlainText, lyricStops, lyricValue } from './lyric-input.js';
+import {inkControl,sizeChoices,drawHighlights,printInk} from './colors.js';
+import { barLabels, beamLabels, dynamicSymbols, meterPresets, mountResizablePanels, mountToolbarDisplay, mountWorkbench, noteLineIcon, performanceSymbols, symbolGroups, symbolPager } from './workbench.js';
+import type { Command, PaletteMenuItem, SymbolEntry } from './workbench.js';
+import { mountReset } from './reset-dialog.js';
+import { backupParts, profileKeys, specs, localChanges, reloadSettings, type BackupPart } from './settings-registry.js';
+import { resetData, undoReset, discardInverse, bankSummary, readBanks, importProfile, type Bank } from './settings-data.js';
+import { exclusiveChange } from './workspace-access.js';
+import { flushRecovery, clearRecoveryTab, recoveryPrefix } from './workspace-store.js';
+import { clearImportedSounds, bankKey } from './instruments.js';
+import { writeProjectZip, readProjectZip } from './project-zip.js';
+import { validInk } from './colors.js';
+import { splitReset } from './reset-menu.js';
+import { inlineSelection } from './inline-selection.js';
+import { featureMatch } from './search-terms.js';
+import { parseBindings, accidentalSlots, keyCombination, keyName as shortcutKeyName, lowerOctaveSlots, mountShortcuts, shortcutKeys, specialShortcuts, tupletDigitSlots, wheelShortcut } from './shortcuts.js';
 import type { Shortcut, ShortcutScope } from './shortcuts.js';
 import { mountHelpPages } from './help-pages.js';
 import { mountCommandSearch, mountInspirations } from './discovery.js';
+import { resolvePinNode } from './graphic-geometry.js';
 import { exampleScore } from './sample.js';
 import { importMusicXML, readMusicFile } from './musicxml.js';
+import { importJPWABC, readJPWABC } from './jpwabc.js';
+import { encodeJPWABC, exportJPWABC } from './jpwabc-export.js';
 import { exportMusicXML } from './musicxml-export.js';
 import type { ImportResult } from './musicxml.js';
 import { arrangePlayback, metronome, Player, preCount, repeatIntervals, scoreTones } from './playback.js';
 import type { MixChannel } from './playback.js';
-import { defaultTempoPercent, isSwing, placeTempoLine, RHYTHM_TEMPO, scoreTempoAt, setTempoLinePlayback, tempoClock, tempoLabel, TEMPO_GLYPHS, TEMPO_PRESETS } from './tempo.js';
-import { boundedOctave, notationOctaveCenter, createTuplet, ENGRAVING_LIMITS, isExtensionText, respellNote, sliceExtensionText, TEMPO_LINE_KINDS, TEMPO_UNITS, tick, tickEnd, tupletAt, tupletScale, tupletUnit } from './score.js';
+import { expression, defaultTempoPercent, isSwing, placeTempoLine, RHYTHM_TEMPO, scoreTempoAt, setTempoLinePlayback, tempoClock, tempoLabel, TEMPO_GLYPHS, TEMPO_PRESETS } from './tempo.js';
+import { scoreJSON } from './recovery.js';
+import { protectRecovery, saveSession, backupPending, recoveryList, readRecovery, discardRecovery, recoveryIssues, chooseRecovery, recoveryStatus } from './workspace-store.js';
+import { documentSession, type DocumentState, type SignatureFocus } from './document-session.js';
+import { commonValue, displaySelect, displayField, displayCheck } from './property-fields.js';
+import { writePastedPageObjects } from './page-paste.js';
+import * as entry from './pitch-entry.js';
+import { isPitched, pitchChain } from './pitch-entry.js';
+import { blockedInPitchEntry, commandEnabled } from './command-state.js';
+import { patchPages } from './page-patch.js';
+import { pushHistory, changedEntry, type EntryMode } from './edit-history.js';
+import { planStep, runSteps, type PastePlan, type PasteStep } from './paste-plan.js';
+import { PitchHistory } from './pitch-history.js';
+import { SystemCache } from './system-cache.js';
+import { softAttackNotes, detachTie, ensureDuration, checkScoreSize, MAX_LANES, reanchorRests, boundedOctave, notationOctaveCenter, createTuplet, ENGRAVING_LIMITS, isExtensionText, respellNote, sliceExtensionText, TEMPO_LINE_KINDS, TEMPO_UNITS, tick, tickEnd, tupletAt, tupletScale, tupletUnit } from './score.js';
 import type { RhythmAlignment, Tuplet } from './score.js';
-import type { GraceNote, GraceSide } from './score.js';
-import type { CurveHandle, TempoLine, TempoLineKind, TempoMark } from './score.js';
+import type { GraceGroup, GraceNote, GraceSide } from './score.js';
+import type { CurveHandle, TempoLine, TempoLineKind, TempoMark, TimeMark } from './score.js';
 import { addSoundFont, defaultChoir, factorySounds, importedSounds, knownSound, soundFontStore } from './instruments.js';
-import { copyRhythm, pasteRhythm, shortenIntoNext } from './rhythm-edit.js';
+import { copyRhythm, layRhythm, pasteRhythm, rhythmUnits, shortenIntoNext } from './rhythm-edit.js';
 import type { RhythmClipboard } from './rhythm-edit.js';
-import { readSymbolSvg, symbolDrawing, symbolWidth, traditionalSymbols, validDefinition } from './custom-symbols.js';
-import type { SymbolDefinition } from './custom-symbols.js';
-import { encodeMp3, encodeWav, exportMidi, renderAudio } from './audio-output.js';
+import { builtinSymbols, POINT_ANCHORS, readSymbolSvg, symbolAnchors, symbolDrawing, symbolWidth, traditionalSymbols, validDefinition } from './custom-symbols.js';
+import type { CustomMark, PointAnchor, SymbolAnchor, SymbolDefinition } from './custom-symbols.js';
+import { mergeSymbolPartitions, partitionNamed, openSymbolLibrary, partitionDeletion, personalPartition, PERSONAL_PARTITION, unpackSymbols,
+  type PackedSymbol, type SymbolListing, type SymbolPartition } from './symbol-library.js';
+import { focusBounds, focusScroll } from './viewport-focus.js';
+import type { FocusBox } from './viewport-focus.js';
+import { audioSummary, midiChannels, exportAudio, exportMidi, type AudioSettings, type MusicRange } from './audio-output.js';
 import { addSideLane, BAR_STYLES, BEAM_MODES, boundaryAt, DEFAULT_SPACING, editTiedPitch, endingRange, endsRepeat, isolateFragment, measureTable, moveSpanEnd, newScore, noteAt, noteVerses, openScore, pruneTies, QUARTER, resizeNote, setBoundaryBreak, setBoundaryStyle, setEndingRange, setSpanEnd, setSpanTime, sound, SPACING_LIMITS, toggleTemporaryVoiceSplit, deleteTemporaryVoiceInterval, mergeTemporaryVoices, startsRepeat, TONICS, tonicAt, uid, VALUES, writeNote } from './score.js';
-import { beatStarts, BRACKET_TYPES, breathShape, defaultGroups, deleteMeasures, dotted, editTiedPitches, ENGRAVING_STYLE, eraseInterval, faceAfterEdit, insertBlankMeasure, insertCopiedNote, isKeySignature, keyName, laneNameValue, meterLength, pageLayout, PAPER_WIDTH, pitchAtSound, removeLanes, sameKey, scoreBrackets, SCORE_SCALE_RANGE, setKeySignature, setMeasureLength, STYLE_ROLES, swapTemporaryVoices, systemBrackets, temporaryStack, textFontStack, TEXT_STYLES } from './score.js';
+import { MAX_LYRIC_VERSE, measureNoteHasContent, beatStarts, BRACKET_TYPES, breathShape, defaultGroups, deleteMeasures, dotted, editTiedPitches, ENGRAVING_STYLE, eraseInterval, faceAfterEdit, insertBlankMeasure, insertCopiedNotes, isKeySignature, keyName, laneNameValue, meterLength, pageLayout, PAPER_WIDTH, pitchAtSound, removeLanes, sameKey, scoreBrackets, SCORE_SCALE_RANGE, setKeySignature, setMeasureLength, STYLE_ROLES, swapTemporaryVoices, systemBrackets, temporaryStack, textFontStack, TEXT_STYLES } from './score.js';
 import type { BracketType, BreathShape, EngravingStyle, KeySignature, Lane, LaneDisplay, Measure, MeasureHighlight, Meter, NumberDisplay, StaffBracket, StyleRole, Verse, Appearance, BarStyle, BeamMode, Boundary, Cursor, Ending, LyricFlow, Note, PageLayout, Pitch, Placement, Score, Span, Spacing, TextFace, TextFormat } from './score.js';
 
 const get = <ElementType extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as ElementType;
 const field = (id: string) => get<HTMLInputElement>(id);
 const button = (id: string) => get<HTMLButtonElement>(id);
-const store = 'shupu-autorecovery-v1';
-const workspaceStore = 'shupu-documents-v1';
+
 const preferenceStore = 'shupu-preferences-v1';
 const preferenceGroups = [
   ['录入与试听', [
+    ['nearEntry', '输入音符时采用离前一音最近的八度', true],
+    ['nearEdit', '改音时采用离原音最近的八度', true],
+    ['resetDots', '选择时值时清除附点', true],
+    ['singleDots', '录入一次后清除附点', false],
+    ['pauseFollow', '暂停时播放位置跟随选择', true],
     ['click', '点选音符时试听', true], ['navigate', '切换音符时试听', true],
     ['entry', '录入音符时试听', true], ['pitch', '修改音高时试听', true],
     ['clickChord', '点选叠音时试听整组', false], ['navigateChord', '切换到叠音时试听整组', true],
     ['seconds', '试听时长（秒）', .5, [.1, 3, .05]], ['volume', '试听音量（%）', 100, [0, 100, 1]]
+  ]],
+  ['播放表现', [
+    ['contrast', '力度对比（%）', 100, [0, 150, 5]],
+    ['accents', '重音强度（%）', 100, [0, 150, 5]],
+    ['staccatoPercent', '断音时值（占原长的 %）', 53, [1, 100, 1]],
+    ['softPercent', '微断音时值（占原长的 %）', 80, [1, 100, 1]],
+    ['holdPercent', '延长记号时值（%，100 为原长）', 150, [100, 300, 5]],
+    ['breathPercent', '换气留白（占一拍的 %，0 为关闭）', 16, [0, 40, 1]]
   ]],
   ['启动与恢复', [
     ['startup', '启动时', 'restore', [['restore', '恢复上次卡片'], ['sample', '打开样谱'], ['blank', '显示空白工作台']]],
     ['recover', '保存自动恢复数据', true], ['recoveryDelay', '自动恢复保存间隔（秒，0 为随编辑保存）', 0, [0, 300, 1]]
   ]],
   ['视图', [
+    ['density','界面密度','standard',[['standard','标准'],['compact','紧凑']]],
+    ['symbolView','符号面板','labels',[['labels','图标和名称'],['icons','仅图标']]],
+    ['autoProperties','无选区时自动收起独立属性栏',false],
     ['view', '默认页面排列', 'spread', [['single', '单列'], ['spread', '并排'], ['horizontal', '横排']]],
     ['zoom', '默认缩放', 'fit', [['fit', '适应页面'], ...[25, 50, 75, 100, 125, 150, 200].map(n => [String(n), n + '%'] as const)]],
-    ['follow', '播放时跟随光标', true], ['layoutMarks', '显示换行等辅助标记', true]
+    ['follow', '自动跟随播放', true], ['layoutMarks', '显示换行等辅助标记', true]
+  ]],
+  ['变音号', [
+    ['carry','同小节变音跨八度生效',false],['inheritedSign','跨八度继承时重记升降号',true],['tiedSign','跨行同音线重记变音号',true],
+    ['otherOct','本声部 · 同小节异八度提醒还原',true],['prevPitch','本声部 · 上一小节同八度提醒还原',true],['prevOct','本声部 · 上一小节异八度提醒还原',false],
+    ['otherPitch','其他声部 · 同小节同八度提醒还原',false],['otherCross','其他声部 · 同小节异八度提醒还原',false],['prevOther','其他声部 · 上一小节同八度提醒还原',false],['prevOtherCross','其他声部 · 上一小节异八度提醒还原',false]
   ]],
   ['新建与导入', [
-    ['preset', '默认声部预设', 'solo', [['solo','独唱／独奏'], ['duet','二重唱'], ['SA','SA'], ['TB','TB'], ['SATB','SATB'], ['piano','钢琴双声部']]],
-    ['measures', '初始小节数', 32, [1, 600, 1]], ['beams', '保留 MusicXML 原符杠分组', false],
-    ['reviewImport', '导入 MusicXML 前选择声部并查看提示', true]
+    ['pickupCount','弱起计入小节编号',true],['pitchFormat','音组写法','science',[['science','科学音高 C4'],['group','传统音组 c¹']]],
+    ['preset', '默认声部预设', 'solo', [['solo','独唱／独奏'], ['duet','二重唱'], ['SA','SA'], ['TB','TB'], ['SATB','SATB'], ['satbPiano','SATB＋钢琴'], ['piano','钢琴双声部']]],
+    ['measures', '初始小节数', 32, [1, Number.MAX_SAFE_INTEGER, 1]], ['beams', '保留 MusicXML 原符杠分组', false],
+    ['reviewImport', '导入乐谱前选择声部并查看提示', true]
+  ]],
+  ['歌词', [
+    ['slurFlow', '新音节线的歌词导航', 'auto', [['auto','自动'],['first','只停首音'],['each','逐音']]],
+    ['tieFlow', '新同音线的歌词导航', 'auto', [['auto','自动'],['first','只停首音'],['each','逐音']]],
+    ['nearestLyric', '纵向选择时允许就近寻找歌词', true]
   ]],
   ['导出', [
-    ['format', '默认格式', 'pdf', [['pdf','PDF'], ['png','PNG'], ['svg','SVG'], ['musicxml','MusicXML']]],
+    ['format', '默认格式', 'pdf', [['pdf','PDF'], ['png','PNG'], ['svg','SVG'], ['musicxml','MusicXML'], ['jpwabc','JP-Word 简谱']]],
     ['dpi', 'PNG 默认分辨率', '300', [['150','150 DPI'], ['300','300 DPI'], ['600','600 DPI']]],
     ['transparent', '默认透明背景', false], ['rememberFormat', '记住上次的导出格式', true]
   ]]
@@ -82,7 +169,7 @@ type PreferenceField = typeof preferenceGroups[number][1][number];
 type Preferences = { [F in PreferenceField as F[0]]: F[2] extends boolean ? boolean : F[2] extends number ? number : string };
 const preferenceFields = preferenceGroups.flatMap<PreferenceField>(([, entries]) => entries);
 const defaults = Object.fromEntries(preferenceFields.map(([key, , value]) => [key, value])) as Preferences;
-const styleFields = ['spacing', 'justifyBottom', 'scalePercent', 'measureNumbers', 'textStyles', 'engravingStyle', 'paper', 'folio'] as const;
+const styleFields = ['rules','spacing', 'justifyBottom', 'scalePercent', 'measureNumbers', 'textStyles', 'engravingStyle', 'paper', 'folio'] as const;
 type DefaultStyle = Pick<Score, typeof styleFields[number]>;
 type PreferenceData = Preferences & { defaultStyle?: DefaultStyle; markLayers?: MarkLayer[] };
 function preferenceValue(spec: PreferenceField, value: unknown) {
@@ -114,54 +201,24 @@ function parsePreferences(raw: string): PreferenceData {
 const preferenceFile = (values: PreferenceData) => JSON.stringify({ format: 'shupu-preferences', version: 1, values }, null, 2);
 let preferences: PreferenceData = { ...defaults };
 try { preferences = parsePreferences(localStorage.getItem(preferenceStore) ?? ''); } catch {}
+function applyExpression(){
+  const {contrast,accents,holdPercent,breathPercent,staccatoPercent,softPercent}=preferences;
+  Object.assign(expression,{contrast,accents,holdPercent,breathPercent,staccatoPercent,softPercent});
+}
+applyExpression();
 const defaultZoom = () => preferences.zoom === 'fit' ? 'fit' as const : Number(preferences.zoom);
 
-function initialScore() {
-  try {
-    const recovery = localStorage.getItem(store) ?? localStorage.getItem('choral-jianpu-autorecovery-v1');
-    if (recovery) return openScore(recovery);
-  } catch {}
-  return exampleScore();
-}
-type Checkpoint = { score: Score; cursor: Cursor; part?: string; value: number; dots: number; tuplets: Map<string, { value: number; dots: number }> };
-type ScoreView = { cursor: Cursor; pick: ElementSelection | null; picks: ElementSelection[] | null; anchor: Cursor | null;
-  signature: SignatureFocus | null; zoom: number | 'fit'; scrollTop: number; scrollLeft: number; unfocused: boolean; revision: number };
-type ScoreDocument = {
-  id: string; master: Score; baseline?: string; fileLabel?: string; saveKey?: string; partOrder: string[];
-  views: Map<string, ScoreView>; undo: Checkpoint[]; redo: Checkpoint[]; mix: Map<string, MixChannel>; revision: number;
-};
-function makeDocument(master: Score, persisted = false, fileLabel?: string): ScoreDocument {
-  if (master.linkedParts?.length) ensurePartAnchors(master);
-  return { id: uid(), master, baseline: persisted ? JSON.stringify(master) : undefined, fileLabel,
-    partOrder: [], views: new Map(), undo: [], redo: [], mix: new Map(), revision: 0 };
-}
-function restoreDocuments(): { items: ScoreDocument[]; active?: ScoreDocument; part?: string } {
-  if (preferences.startup === 'blank') return { items: [] };
-  if (preferences.startup === 'sample' || !preferences.recover) {
-    const active = makeDocument(exampleScore(), true);
-    return { items: [active], active };
-  }
-  try {
-    const recovered = JSON.parse(localStorage.getItem(workspaceStore) ?? localStorage.getItem('choral-jianpu-documents-v1') ?? 'null');
-    if (Array.isArray(recovered?.items)) {
-      const items: ScoreDocument[] = recovered.items.slice(0, 50).flatMap((item: { id: string; master: Score; dirty: boolean; fileLabel?: string; partOrder?: string[] }) => {
-        try {
-          const doc = makeDocument(openScore(JSON.stringify(item.master)), !item.dirty, item.fileLabel);
-          doc.id = item.id;
-          doc.partOrder = item.partOrder?.filter(id => doc.master.linkedParts?.some(part => part.id === id)) ?? [];
-          return [doc];
-        } catch { return []; }
-      });
-      const active = items.find(item => item.id === recovered.active) ?? items[0];
-      return { items, active, part: active?.partOrder.includes(recovered.part) ? recovered.part : undefined };
-    }
-  } catch {}
-  const active = makeDocument(initialScore(), true);
-  return { items: [active], active };
-}
+type PasteFocus = ReturnType<typeof capturePasteFocus>;
+type Checkpoint = { label?:string; repeat?:RepeatEdit; paste?: { before: PasteFocus; after: PasteFocus }; score: Score | PitchHistory; cursor: Cursor; part?: string; value: number; dots: number; tuplets: Map<string, { value: number; dots: number }>;
+  written?: ReturnType<typeof writingState>; entry?: ReturnType<typeof entryMode>; pages?: CachedScorePages };
+type ScoreDocument = DocumentState<Checkpoint>;
+const projects = documentSession<Checkpoint>();
+const { makeDocument, dirtyDocument, documentScore } = projects;
+const restoreDocuments = () => projects.restoreDocuments(preferences);
 const restoredDocuments = restoreDocuments();
+if(recoveryIssues.length)protectRecovery();
 const documents = restoredDocuments.items;
-let activeDocument = restoredDocuments.active ?? makeDocument(newScore(), true);
+let activeDocument = restoredDocuments.active ?? makeDocument({...newScore(),rules:newRules()}, true);
 let activePart = restoredDocuments.part ?? '';
 let score = activeDocument.master;
 if (activePart) {
@@ -169,9 +226,61 @@ if (activePart) {
   catch { activePart = ''; }
 }
 let prepared = notation(score);
+type SavedSpot=ReturnType<typeof captureEditorFocus>;
+type Trail={spots:SavedSpot[]; index:number};
+const trails=new WeakMap<object,Map<string,Trail>>();
+let reviewMode='',returning=false,statTimer=0,pendingScoreRefresh=false,statsOpen=false;
+let timeCache:{doc:object; part:string;revision:number;value:ReturnType<typeof playTimes>}|undefined;
+type RepeatEdit={label:string;run:()=>void;enabled?:()=>boolean};
+const documentActions=new WeakMap<ScoreDocument,RepeatEdit>();
+let lastAction:RepeatEdit|undefined, proposed:RepeatEdit|undefined, replay:RepeatEdit|undefined;
+function planRepeat(edit:RepeatEdit){
+  proposed=edit;
+  queueMicrotask(()=>{if(proposed===edit)proposed=undefined;});
+}
+function publishRepeat(edit?:RepeatEdit){
+  lastAction=edit;
+  if(edit)documentActions.set(activeDocument,edit);else documentActions.delete(activeDocument);
+  refreshRepeat();
+}
+function actionName(id:string){
+  if(id==='repeat-edit')return lastAction?'重复「'+lastAction.label+'」':'重复上一操作';
+  const action=(id==='undo'?undo:redo).at(-1);
+  const caption=action?.label||action?.repeat?.label;
+  return (id==='undo'?'撤销':'重做')+(caption?'「'+caption+'」':'');
+}
+function refreshRepeat(){
+  for(const id of ['undo','redo']){
+    const name=actionName(id),key=shortcuts.keys(id).map(k=>shortcutKeyName(k,id)).join(' / ');
+    for(const b of document.querySelectorAll<HTMLButtonElement>('#'+id+',.menu-items [data-command="'+id+'"]')){
+      if(b.id!==id&&b.firstChild?.nodeType===3)b.firstChild.nodeValue=name;
+      b.title=name+(key?'（'+key+'）':'');b.setAttribute('aria-label',name);
+      b.disabled=!(id==='undo'?undo:redo).length;
+    }
+  }
+  const control=document.querySelector<HTMLButtonElement>('.menu-items [data-command="repeat-edit"]');
+  if(!control)return;
+  const label=lastAction?'重复「'+lastAction.label+'」':'重复上一操作';
+  if(control.firstChild?.nodeType===3)control.firstChild.nodeValue=label;
+  control.disabled=!lastAction||lastAction.enabled?.()===false;
+  control.title=control.disabled?(lastAction?'当前目标不适用':'暂无可重复的编辑'):label;
+}
+function repeatPrevious(){
+  const action=lastAction;
+  if(!action||action.enabled?.()===false){get('status').textContent=action?'当前目标不能重复此操作。':'暂无可重复的编辑。';return;}
+  const before=undo.at(-1);
+  replay=action;
+  try{action.run();if(before===undo.at(-1)&&!draw&&!inline&&!message)get('status').textContent='当前目标未改变。';}
+  finally{replay=undefined;}
+}
 let cursor: Cursor = { lane: score.lanes.find(lane => !lane.parent)!.id, at: 0 };
 let range: Cursor | null = null;
 let rangeTip: Cursor | null = null;
+const hasBatchSelection = () => !!(range && rangeTip || selectedItems?.length);
+const passagePoints = new WeakMap<Cursor, { start: number; end: number }>();
+const passageRhythmSelections = new WeakSet<ElementSelection[]>();
+let typeScope: { anchor: Cursor | null; items: ElementSelection[] | null; available: ElementSelection[]; passageRows: DisplayedObject[];
+  groups: ReturnType<typeof groupPicks>; types: Set<string> } | undefined;
 let value: number = QUARTER;
 let dots = 0;
 const inputTuplets = new Map<string, { value: number; dots: number }>();
@@ -180,17 +289,28 @@ type GracePick = Extract<ElementSelection, { kind: 'grace' }>;
 type GraceLinePick = Extract<ElementSelection, { kind: 'grace-line' }>;
 let graceEdit: (GraceCaret & { value: number; dots: number; octave: number; accidental: number }) | undefined;
 let octave = 0;
+let writtenFocus:string|undefined;
+let lastEditIndex=0;
+let octaveOverride=false;
+function writingState(){
+  return {writtenFocus,lastEditIndex,octaveOverride,octave};
+}
+function restoreWriting(state?:ReturnType<typeof writingState>){
+  writtenFocus=undefined;
+  if(state&&input)({writtenFocus,lastEditIndex,octaveOverride,octave}=state);
+}
 let accidental = 0;
 let temporaryOctave = 0;
-let inputSlur: { id: string; lane: string; at: number } | undefined;
+type SlurUse = NonNullable<Span['use']>;
+let inputSlur: { use?:SlurUse; id: string; lane: string; at: number } | undefined;
 let chord = false;
 let input = false;
 let repitch = false;
 let repitchIndex = 0;
+let repitchSegment = false;
 const pendingMarks = new Map<string, string>();
 let selection: ElementSelection | null = null;
 let selectedItems: ElementSelection[] | null = null;
-type SignatureFocus = { index: number; kind: 'key' | 'meter' };
 let signSelection: SignatureFocus | null = null;
 let unfocused = false;
 type LyricPosition = Cursor & { verse: number };
@@ -208,6 +328,9 @@ let redo = activeDocument.redo;
 const signs = [0, 1, -1, 2, -2, 3];
 
 let mix = activeDocument.mix;
+let masterVolume=score.output?.volume??1, masterMute=score.output?.muted??false, meterFrame=0;
+const masterLevel=()=>masterMute?0:masterVolume;
+let loopSpan:{start:number;end:number}|undefined;
 let playbackMeasures = measureTable(score);
 let playbackAttempt = 0;
 let soloFocus = false;
@@ -219,10 +342,46 @@ type PlaybackSession = {
 };
 let session: PlaybackSession | undefined;
 let pausedAt: number | undefined;
+let pauseAnchor: number | undefined;
+let pausedEdit = false;
 let pendingStart: { at: number; focus: string } | undefined;
 let playhead: SVGLineElement | undefined;
 let playAnchors: [number, number][] = [];
 let lastPlaybackTick: number | undefined;
+let followInterrupted=false;
+function interruptFollow(){
+  if(player.active&&preferences.follow&&!followInterrupted){followInterrupted=true;}
+}
+function saveInterfaceChoice(){
+  applyInterface(preferences);
+  try {localStorage.setItem(preferenceStore,preferenceFile(preferences));}
+  catch {get('status').textContent='当前浏览器无法保存偏好设置。';}
+}
+function framePlayback(fit=false,force=false):void{
+  const system=playhead?.closest<SVGGElement>('.score-system'), m=system?.getScreenCTM();
+  if(!system||!m||!playhead||playhead.hasAttribute('hidden'))return;
+  const viewport=desk.getBoundingClientRect(), pad=14;
+  const left=viewport.left+pad, top=viewport.top+pad;
+  const width=desk.clientWidth-2*pad, height=desk.clientHeight-2*pad;
+  if(width<1||height<1)return;
+  const x=m.e+m.a*Number(system.dataset.leftMargin), y=m.f;
+  const w=m.e+m.a*Number(system.dataset.rightMargin)-x,h=m.d*Number(system.dataset.systemHeight);
+  if(fit){
+    const ratio=Math.min(width/w,height/h);
+    if(ratio<1){zoom=Math.max(minimumZoom,Math.floor(zoomPercent*ratio));updateZoom();return framePlayback(false,true);}
+  }
+  const nearest=(a:number,b:number,slack:number)=>a<b-1?a-b:Math.max(0,a-b+slack);
+  const head=playhead.getBoundingClientRect().left;
+  const dx=w<=width?nearest(x,left,w-width):head<left||head>left+width||force?head-left-width*.2:0;
+  let dy=0;
+  if(h<=height)dy=nearest(y,top,h-height);
+  else if(force||y>top+height||y+h<top){
+    const lane=system.querySelector<SVGGElement>(`.voice-row[data-lane="${CSS.escape(cursor.lane)}"]`);
+    const center=lane?.getScreenCTM()?.f;
+    dy=Math.min(y+h-height,Math.max(y,(center??y)-height/2))-top;
+  }
+  if(Math.abs(dx)>1||Math.abs(dy)>1)desk.scrollBy(dx,dy);
+}
 const transportArt = {
   rewind: 'M5 5v14m14-14L8 12l11 7Z', play: 'M8 4l12 8-12 8Z', pause: 'M9 5v14m6-14v14',
   stop: 'M6 6h12v12H6Z', seek: 'M5 4h10M10 4v16m-5 0h8m2-10 7 4.5-7 4.5Z',
@@ -244,7 +403,13 @@ function syncTransport() {
   transportIcon('stop', player.active ? 'stop' : 'seek', player.active ? '停止并回到起播位置（Tab）' : '将播放位置拨到焦点（Tab）');
 }
 function playheadAt(at?: number, arranged?: number) {
-  const bar = !player.active || at === undefined ? undefined : playbackMeasures.find(bar => at >= bar.start && at < bar.end);
+  const bar = (!player.active && pausedAt === undefined) || at === undefined ? undefined : playbackMeasures.find(bar => at >= bar.start && at < bar.end);
+  if(navigationDialog.open&&!get('nav-order').hidden){
+    const matches=orderStops.filter(o=>o.index===bar?.index);
+    const active=matches.reverse().find(o=>o.at<=(arranged??0))??matches.at(-1);
+    const prior=get('nav-order').querySelector('.playing');
+    if(prior!==active?.node){prior?.classList.remove('playing');active?.node.classList.add('playing');}
+  }
   const next = bar && get('score').querySelector<SVGLineElement>(`[data-play-measure="${bar.index}"]`)?.closest('.score-system')?.querySelector<SVGLineElement>('.playhead');
   const switched = next !== playhead || !playhead?.isConnected;
   if (switched) {
@@ -265,26 +430,26 @@ function playheadAt(at?: number, arranged?: number) {
   const x = left[1] + (Math.max(left[1], right[1]) - left[1]) * Math.max(0, Math.min(1, progress));
   playhead.setAttribute('x1', String(x));
   playhead.setAttribute('x2', String(x));
+  playhead.classList.toggle('paused', pausedAt !== undefined);
   playhead.removeAttribute('hidden');
-  if (player.active && preferences.follow) {
-    const desk = get('desk').getBoundingClientRect(), ink = playhead.getBoundingClientRect();
-    if (ink.right < desk.left || ink.left > desk.right || switched && (ink.bottom > desk.bottom || ink.top < desk.top))
-      playhead.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
+  if(player.active&&preferences.follow&&!followInterrupted)framePlayback(false,switched);
 }
 function planTick(plan: ReturnType<typeof arrangePlayback>, source: number, near?: number) {
   const choices = plan.segments.flatMap(item => source >= item.start && source < item.end ? [item.at + source - item.start] : []);
   if (near === undefined || !choices.length) return choices[0];
   return choices.reduce((best, at) => Math.abs(at - near) < Math.abs(best - near) ? at : best);
 }
-const player = new Player((at, bpm, arranged) => {
+const player = new Player(displayPlayback);
+function displayPlayback(at: number | null, bpm?: number, arranged?: number) {
+  syncStatusIcon();
   const point = arranged ?? pausedAt;
   const source = at ?? (point !== undefined && (pausedAt !== undefined || !player.active) ? session?.plan.positionAt(point) : undefined);
   lastPlaybackTick = source;
   playheadAt(source, point);
   const bar = source === undefined ? undefined : playbackMeasures.find(item => source >= item.start && source < item.end);
-  get('play-status').hidden = !bar && !player.active;
-  const rate = bpm ?? (point !== undefined ? session?.clock.bpmAt(point) : undefined);
+  get('play-status').hidden = false;
+  const rawRate = bpm ?? (point !== undefined ? session?.clock.bpmAt(point) : undefined);
+  const rate = rawRate === undefined ? undefined : rawRate * Number(selectField('speed').value);
   get('transport-tempo').textContent = rate === undefined ? '' : `♩=${Math.round(rate * 10) / 10}`;
   let label = player.active ? '预备拍' : '';
   if (bar && source !== undefined && point !== undefined && session) {
@@ -293,11 +458,14 @@ const player = new Player((at, bpm, arranged) => {
     const minute = String(Math.floor(tenths / 600)).padStart(2, '0');
     const second = (tenths % 600 / 10).toFixed(1).padStart(4, '0');
     const beat = (source - bar.start) / (QUARTER * 4 / (bar.actualMeter ?? bar.meter).denominator) + 1;
-    label = `${minute}:${second}  ${bar.number}小节${Math.floor(beat * 10) / 10}拍`;
+    label = `${minute}:${second}`;
+    get('playing').title=`第 ${bar.number} 小节 · 第 ${Math.floor(beat*10)/10} 拍`;
   }
-  if (get('playing').textContent !== label) get('playing').textContent = label;
+  if(!label)idleClock();
+  else if (get('playing').textContent !== label) get('playing').textContent = label;
+  if(!player.active&&followInterrupted){followInterrupted=false;}
   syncTransport();
-});
+}
 const mixPanel = get<HTMLDialogElement>('mix-panel');
 const primaryLanes = () => score.lanes.filter(lane => !lane.parent);
 const laneSound = (lane?: Lane, resolve = true): string => {
@@ -353,6 +521,35 @@ async function restoreSoundFonts() {
 void restoreSoundFonts();
 const activeMain = () => score.lanes.find(lane => lane.id === cursor.lane)?.parent ?? cursor.lane;
 
+function loadMixer(){
+  mix.clear();
+  for(const lane of activeDocument.master.lanes)if(lane.mix)mix.set(lane.id,{...lane.mix});
+  masterVolume=activeDocument.master.output?.volume??1;
+  masterMute=activeDocument.master.output?.muted??false;
+  updateClick();updateMix();if(mixPanel.open)drawMixer();
+}
+// Keep live faders independent from the score until the gesture ends.
+function storeMixer(id:string){
+  if(id==='@click'){
+    try{localStorage.setItem('shupu-click-level',field('click-level').value);}catch{}
+    return;
+  }
+  const settings=mix.get(id);
+  const lane=score.lanes.find(l=>l.id===id);
+  if(id!=='@master'&&(!settings||!lane))return;
+  const prev=structuredClone(activeDocument.master);
+  if(id==='@master'){
+    score.output={volume:masterVolume,muted:masterMute};
+    activeDocument.master.output={...score.output};
+  }else{
+    lane!.mix={...settings!};
+    const root=activeDocument.master.lanes.find(l=>l.id===id);
+    if(root)root.mix={...settings!};
+  }
+  pushHistory(undo,{score:prev,part:activePart,cursor:{...cursor},value,dots,tuplets:new Map(inputTuplets),label:'调整混音'},redo);
+  publishRepeat();activeDocument.revision++;renderDocumentTabs();recover();
+  if(sheetDialog.open&&!exportingSheet)sheetFormatChanged();
+}
 function channels() {
   for (const lane of primaryLanes()) if (!mix.has(lane.id)) mix.set(lane.id, { volume: .8, muted: false, solo: false });
   return score.lanes.map(lane => [lane.id, { ...mix.get(lane.parent ?? lane.id)!, sound: laneSound(lane) }] as const);
@@ -371,7 +568,7 @@ function drawMixer() {
     const volume = document.createElement('input');
     volume.type = 'range';
     volume.min = '0';
-    volume.max = '100';
+    volume.max='398.107';volume.step='any';
     volume.value = String(settings.volume * 100);
     volume.setAttribute('aria-label', lane.name + ' 音量');
     volume.oninput = () => { settings.volume = Number(volume.value) / 100; updateMix(); };
@@ -399,26 +596,142 @@ function drawMixer() {
     const audition = document.createElement('button');
     audition.textContent = '试听';
     audition.onclick = () => { void player.preview([60, 64, 67], true, .85, .85, sound.value); };
-    row.append(name, sound, audition, volume);
+    const pan=document.createElement('input');
+    pan.type='number';pan.min='-100';pan.max='100';pan.value=String(Math.round((settings.pan??0)*100));
+    pan.setAttribute('aria-label',lane.name+' 声像');
+    const knob=document.createElement('button');knob.className='pan-knob';knob.setAttribute('role','slider');
+    knob.setAttribute('aria-valuemin','-100');knob.setAttribute('aria-valuemax','100');
+    knob.setAttribute('aria-label',lane.name+' 声像旋钮');
+    const setPan=(v:number)=>{
+      const n=Math.min(100,Math.max(-100,Math.round(v)));
+      knob.style.setProperty('--angle',n*1.4+'deg');knob.setAttribute('aria-valuenow',String(n));
+      knob.title='声像 · '+(n?(n<0?'左 ':'右 ')+Math.abs(n):'中央')+'，拖动调节，双击居中';
+      pan.value=String(n);settings.pan=n/100;
+    };
+    setPan(+pan.value);
+    pan.onchange=()=>{setPan(+pan.value);updateMix();storeMixer(lane.id);};
+    knob.onpointerdown=e=>{
+      if(e.button)return;
+      const start=Number(pan.value);
+      knob.setPointerCapture(e.pointerId);
+      knob.onpointermove=ev=>{setPan(start+(e.clientY-ev.clientY+ev.clientX-e.clientX)*(ev.shiftKey?.25:1.5));updateMix();};
+    };
+    knob.onlostpointercapture=()=>{knob.onpointermove=null;storeMixer(lane.id);};
+    knob.ondblclick=()=>{setPan(0);updateMix();storeMixer(lane.id);};
+    knob.onkeydown=e=>{
+      const d=['ArrowUp','ArrowRight'].includes(e.key)?1:['ArrowDown','ArrowLeft'].includes(e.key)?-1:0;
+      if(!d&&e.key!=='Home')return;
+      e.preventDefault();e.stopPropagation();setPan(d?+pan.value+d:0);updateMix();storeMixer(lane.id);
+    };
+    const balance=document.createElement('div');balance.className='mix-pan';balance.append(knob,pan);
+    const normalize=document.createElement('button');
+    normalize.innerHTML='<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="'+(lane.fullNoteVolume?'M3 7h14M3 13h14':'M3 7h9M3 13h9M16 4v12')+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+    normalize.setAttribute('aria-label','叠加演奏时保持总音量');normalize.setAttribute('aria-pressed',String(!lane.fullNoteVolume));
+    normalize.title='叠加演奏时保持总音量，下次播放生效';
+    normalize.onclick=()=>{commit(()=>{lane.fullNoteVolume=!lane.fullNoteVolume;},'已设置叠加音量',false);drawMixer();};
+    const heading=document.createElement('div');heading.className='mix-tone';heading.append(sound,audition);
+    name.title=lane.name;row.append(name,heading,balance);
+    attachFader(row,volume,lane.id,80);
+    const toggles=document.createElement('div');toggles.className='mix-switches';row.append(toggles);toggles.append(normalize);
     for (const [property, label] of [['muted', '静音'], ['solo', '独听']] as const) {
       const toggle = document.createElement('button');
-      toggle.textContent = label;
+      toggle.textContent = property==='muted'?'M':'S'; toggle.title=label;
       toggle.setAttribute('aria-label', lane.name + ' ' + label);
       toggle.setAttribute('aria-pressed', String(settings[property]));
       toggle.onclick = () => {
         settings[property] = !settings[property];
         toggle.setAttribute('aria-pressed', String(settings[property]));
-        updateMix();
+        updateMix();storeMixer(lane.id);
       };
-      row.append(toggle);
+      toggles.append(toggle);
     }
+    row.append(name);
     return row;
   }));
+  const legend=document.createElement('aside');legend.className='mix-legend';
+  legend.innerHTML='<span>音色</span><span>声像</span><span>音量</span><span>增益 dB</span><span>静音 / 独听</span><span>声部</span>';
+  get('mix-channels').prepend(legend);
+  for(const master of [false,true]){
+    const row=document.createElement('div');row.className='mix-channel output-strip';
+    const name=document.createElement('strong');name.textContent=master?'总输出':'节拍器';
+    const level=document.createElement('input');level.type='range';level.max='398.107';level.step='any';
+    level.value=master?String(masterVolume*100):field('click-level').value;
+    level.setAttribute('aria-label',name.textContent+'音量');
+    level.oninput=()=>{if(master)masterVolume=Number(level.value)/100;else field('click-level').value=level.value;updateClick();updateMix();};
+    const mute=document.createElement('button');mute.title='静音';mute.textContent='M';
+    const sync=()=>mute.setAttribute('aria-pressed',String(master?masterMute:!field('play-click').checked));
+    mute.onclick=()=>{if(master)masterMute=!masterMute;else {field('play-click').checked=!field('play-click').checked;button('metronome-toggle').setAttribute('aria-pressed',String(field('play-click').checked));}sync();updateClick();updateMix();if(master)storeMixer('@master');};
+    sync();row.append(document.createElement('div'),document.createElement('div'));attachFader(row,level,master?'@master':'@click',master?100:55);row.append(mute,name);
+    get('mix-channels').append(row);
+  }
+  cancelAnimationFrame(meterFrame);
+  const meters=Array.from(get('mix-channels').querySelectorAll<HTMLMeterElement>('meter')).map(node=>({node,ids:[node.dataset.id!,...score.lanes.filter(l=>l.parent===node.dataset.id).map(l=>l.id)]}));
+  let prior=0;
+  function monitor(now:number){
+    if(!mixPanel.open)return;
+    if(now-prior>=50){
+      prior=now;
+      for(const {node,ids} of meters){
+        const peak=Math.max(...ids.map(id=>player.peak(id,node.dataset.side==='R')));
+        node.value=Math.max(node.value-5,dbPosition(20*Math.log10(peak),0));
+        if(peak>=1)node.classList.add('overload');
+      }
+    }
+    meterFrame=requestAnimationFrame(monitor);
+  }
+  meterFrame=requestAnimationFrame(monitor);
 }
-
+// Non-uniform dB scale gives finer control near unity gain.
+const dbSteps=[-Infinity,-54,-48,-42,-36,-30,-24,-18,-12,-6,0,6,12];
+function dbPosition(db:number,max=12){
+  if(db<=-66)return 0;
+  const i=dbSteps.findIndex(v=>v>=db),n=dbSteps.indexOf(max);
+  if(i<0||i>n)return 100;
+  const low=i===1?-66:dbSteps[i-1];
+  return 100*(i-1+(db-low)/(dbSteps[i]-low))/n;
+}
+function attachFader(row:HTMLElement,volume:HTMLInputElement,id:string,initial:number){
+  const block=document.createElement('div');block.className='mix-level';
+  const scale=(max:number)=>{
+    const strip=document.createElement('div');strip.className='meter-scale';
+    for(const db of dbSteps.filter(d=>d<=max).reverse()){
+      const tick=document.createElement('span');tick.textContent=db===-Infinity?'−∞':String(db);strip.append(tick);
+    }
+    return strip;
+  };
+  const fader=document.createElement('input'),amount=document.createElement('input');
+  fader.type='range';fader.className='fader';fader.step='.05';fader.min='0';fader.max='100';
+  fader.setAttribute('aria-label',volume.getAttribute('aria-label')!);
+  amount.type='text';amount.setAttribute('aria-label',volume.getAttribute('aria-label')+' dB');
+  amount.className='db-readout';amount.title='增益（dB），输入 −∞ 静音，双击复位';
+  const set=(v:number,apply=true)=>{
+    const db=v>0?20*Math.log10(v/100):-Infinity;
+    amount.value=v>0?db.toFixed(1).replace('-0.0','0.0'):'−∞';
+    fader.value=String(dbPosition(db));fader.setAttribute('aria-valuetext',amount.value+' dB');
+    if(apply){volume.value=String(v);volume.dispatchEvent(new Event('input'));}
+  };
+  fader.oninput=()=>{
+    const pos=+fader.value*(dbSteps.length-1)/100,i=Math.max(1,Math.ceil(pos)),a=i===1?-66:dbSteps[i-1];
+    set(pos?100*10**((a+(dbSteps[i]-a)*(pos-i+1))/20):0);
+  };
+  fader.onchange=()=>storeMixer(id);
+  amount.onchange=()=>{
+    const str=amount.value.trim().replace('−','-'),db=Number(str);
+    set(str==='-∞'||db<=-66?0:str&&Number.isFinite(db)?100*10**(Math.min(12,db)/20):+volume.value);storeMixer(id);
+  };
+  amount.onfocus=()=>amount.select();fader.ondblclick=amount.ondblclick=()=>{set(initial);storeMixer(id);};set(+volume.value,false);
+  block.append(scale(12),fader);
+  for(const side of ['L','R']){
+    const meter=document.createElement('meter');meter.dataset.id=id;meter.dataset.side=side;
+    meter.max=100;meter.high=dbPosition(-6,0);meter.optimum=30;meter.title=(side==='L'?'左':'右')+'声道峰值，单击清除过载提示';
+    meter.onclick=()=>meter.classList.remove('overload');block.append(meter);
+  }
+  block.append(scale(0));row.append(block,amount);
+}
 function stopPlayback() {
   playbackAttempt++;
-  pausedAt = lastPlaybackTick = undefined;
+  pausedAt = pauseAnchor = lastPlaybackTick = undefined;
+  pausedEdit = false;
   pendingStart = undefined;
   session = undefined;
   player.stop();
@@ -433,23 +746,31 @@ function makePlaybackSession(fromBeginning = false, target?: number): PlaybackSe
   const source = target ?? (fromBeginning ? 0 : remembered ?? playbackFocus().at);
   let loop = !fromBeginning && field('loop').checked;
   const index = bars.findIndex(bar => source < bar.end);
-  const first = field('loop-from').valueAsNumber || Math.max(0, index) + 1;
-  const last = field('loop-to').valueAsNumber || first;
+  const mode=selectField('loop-kind').value;
+  const area=loop && mode!=='bars'&&mode!=='all'&&loopSpan&&loopSpan.end<=bars.at(-1)!.end?loopSpan:undefined;
+  const first = area?bars.findIndex(b=>area.start<b.end)+1:mode==='bars'?field('loop-from').valueAsNumber || Math.max(0,index)+1:1;
+  const last = area?bars.findIndex(b=>area.end<=b.end)+1:mode==='bars'?field('loop-to').valueAsNumber || first:bars.length;
   if (loop && (first < 1 || last < first || last > bars.length)) throw Error('循环起止小节超出范围。');
-  if (target !== undefined && (index < first - 1 || index >= last)) loop = false;
+  if (target !== undefined && (index < first - 1 || index >= last || area&&(target<area.start||target>=area.end))) loop = false;
   const plan = loop ? arrangePlayback(score, tones, bars.slice(first - 1, last).map(bar => bar.index)) : songPlan;
   const fallback = bars.find(bar => source < bar.end);
   // A printed ending may be unreachable in the full performance. A direct audition must still be possible.
   const audible = !loop && planTick(plan, source) === undefined && fallback ?
     arrangePlayback(score, tones, repeatIntervals(score, fallback.index, bars.length - 1)) : plan;
   const clock = tempoClock(score, audible.segments, Number(selectField('speed').value));
-  return { plan: audible, clock, songClock, songPlan, origin: planTick(audible, source) ?? 0,
-    returnSource: audible.positionAt(planTick(audible, source) ?? 0), end: audible.length, loop, scopeStart: 0 };
+  const scopeStart=loop&&area?area.start-bars[first-1].start:0;
+  const end=loop&&area?area.end-bars[first-1].start:audible.length;
+  const origin=loop&&target===undefined?scopeStart:planTick(audible,source)??0;
+  return {plan:audible,clock,songClock,songPlan,origin,returnSource:audible.positionAt(origin),end,loop,scopeStart};
 }
 function playbackFocus(clicked?: ElementSelection) {
   if (!clicked && unfocused) return { at: 0, lanes: [] as string[] };
   const picks = clicked ? [clicked] : selectedPicks();
-  if (!picks.length) return { at: cursor.at, lanes: [cursor.lane] };
+  if (!picks.length) return { at: atScoreEnd() ? 0 : cursor.at, lanes: [cursor.lane] };
+  const {at,lanes} = timedPlaybackPicks(picks);
+  return {at: picks.some(pick => pick.kind === 'header') ? 0 : at ?? 0, lanes};
+}
+function timedPlaybackPicks(picks: ElementSelection[]) {
   const keys = new Set(picks.map(appearanceKey));
   const positions = displayedObjects().filter(row => keys.has(appearanceKey(row.pick)));
   const lanes = [...new Set(positions.flatMap(row => row.lane ? [row.lane] : []))];
@@ -459,8 +780,43 @@ function playbackFocus(clicked?: ElementSelection) {
     const note = score.notes.find(item => item.id === (pickedEndpoint === 'to' ? span?.to : span?.from));
     if (span && note) return { at: (pickedEndpoint === 'to' ? span.toAt : span.fromAt) ?? note.at, lanes: [note.lane] };
   }
-  if (picks.some(pick => pick.kind === 'header')) at.push(0);
-  return { at: Math.min(...at, playbackMeasures.at(-1)!.end - 1e-6, ...(at.length ? [] : [0])), lanes };
+  return { at: at.length ? at.reduce((a,b)=>Math.min(a,b), playbackMeasures.at(-1)!.end - 1e-6) : undefined, lanes };
+}
+// Only a change of musical position should move a paused transport. A property
+// filter, a different voice at the same beat or an untimed page item cannot seek.
+function selectionPlaybackTime() {
+  if (unfocused) return;
+  const bounds = passageBounds();
+  if (bounds) return bounds.start;
+  const picks = rawSelectedPicks();
+  if (!picks.length) return atScoreEnd() ? undefined : cursor.at;
+  if (picks.length === 1) {
+    const pick = picks[0];
+    if (pick.kind === 'header' || pick.kind === 'folio' || pick.kind === 'lane-name') return;
+    if (pick.kind === 'pitch' || pick.kind === 'extension') return pick.at;
+  }
+  return timedPlaybackPicks(picks).at;
+}
+function updatePause(rebuildLoop = false) {
+  if (pausedAt === undefined || !session) return;
+  const target = selectionPlaybackTime(), previous = pauseAnchor;
+  pauseAnchor = target;
+  if (rebuildLoop) {
+    session = makePlaybackSession();
+    pausedAt = session.origin;
+    pausedEdit = false;
+  } else {
+    if (!preferences.pauseFollow || target === undefined || target === previous) return;
+    const point = planTick(session.plan, target, pausedAt);
+    if (session.loop && (point === undefined || point < session.scopeStart || point >= session.end)) return;
+    if (point !== undefined) pausedAt = point;
+    else {
+      session = makePlaybackSession(false, target);
+      pausedAt = session.origin;
+      pausedEdit = false;
+    }
+  }
+  displayPlayback(null);
 }
 function playbackFocusKey() {
   if (unfocused) return '';
@@ -470,16 +826,24 @@ async function startPlayback(fromBeginning = false, jumpTo?: number) {
   const attempt = ++playbackAttempt;
   try {
     const resume = jumpTo === undefined && !fromBeginning && pausedAt !== undefined && !!session;
-    const jumpAt = jumpTo !== undefined && session ? planTick(session.plan, jumpTo, player.currentTick) : undefined;
+    let jumpAt = jumpTo !== undefined && session ? planTick(session.plan, jumpTo, player.currentTick) : undefined;
+    if(session?.loop&&jumpAt!==undefined&&(jumpAt<session.scopeStart||jumpAt>=session.end))jumpAt=undefined;
     if (!resume && jumpAt === undefined) {
       const origin = jumpTo === undefined ? undefined : session?.returnSource;
       session = makePlaybackSession(fromBeginning, jumpTo);
       if (origin !== undefined) session.returnSource = origin;
     }
+    if (resume && pausedEdit) {
+      // Rebuild after edits only when sound is requested, never on every keystroke.
+      const source = session!.plan.positionAt(pausedAt!);
+      session = makePlaybackSession(false, source);
+      pausedAt = planTick(session.plan, source, pausedAt) ?? session.origin;
+    }
     const active = session!;
     const at = resume ? pausedAt! : jumpAt ?? active.origin;
     pendingStart = undefined;
-    pausedAt = undefined;
+    pausedAt = pauseAnchor = undefined;
+    pausedEdit = false;
     const selection = playbackFocus().lanes;
     soloLanes = soloFocus && selection.length ? new Set(selection) : undefined;
     if (soloFocus && !soloLanes) get('status').textContent = '请选择要独听的声部。';
@@ -487,9 +851,10 @@ async function startPlayback(fromBeginning = false, jumpTo?: number) {
     const bar = playbackMeasures.find(item => source < item.end) ?? playbackMeasures[0];
     const subdivisions = field('click-subdivide').checked;
     const count = resume || jumpTo !== undefined ? undefined : preCount(bar.pickup ? bar.meter : bar.actualMeter ?? bar.meter,
-      Number(field('count-in').value), active.clock.bpmAt(at), subdivisions);
+      Number(field('count-in').value), active.clock.bpmAt(at) * Number(selectField('speed').value), subdivisions);
+    followInterrupted=false;
     await player.start(active.plan.tones, { start: at, end: active.end, loop: active.loop, loopStart: active.scopeStart },
-      score.tempo, playbackMix(), active.plan.positionAt, active.clock, metronome(score, active.plan.segments, subdivisions), count);
+      score.tempo, playbackMix(), active.plan.positionAt, active.clock, metronome(score, active.plan.segments, subdivisions), count, primaryLanes().length);
     if (attempt === playbackAttempt) updateMix();
   } catch (error) {
     if (attempt !== playbackAttempt) return;
@@ -499,6 +864,7 @@ async function startPlayback(fromBeginning = false, jumpTo?: number) {
 }
 function togglePlayback() {
   if (player.active) {
+    pauseAnchor = selectionPlaybackTime();
     pausedAt = player.currentTick;
     player.stop();
   } else void startPlayback();
@@ -518,12 +884,27 @@ button('stop').onclick = () => { stopOrSeek(); focus(); };
 function playbackMix() {
   const current = channels();
   const anySolo = current.some(([, channel]) => channel.solo);
-  return new Map(current.map(([lane, channel]) => [lane, { volume: channel.volume, solo: false, sound: channel.sound,
+  return new Map(current.map(([lane, channel]) => [lane, { volume: channel.volume*masterLevel(), pan:channel.pan, solo: false, sound: channel.sound,
     muted: channel.muted || anySolo && !channel.solo || !!soloLanes && !soloLanes.has(lane) }]));
 }
-const updateClick = () => player.setClick(Number(field('click-level').value) / 100, field('play-click').checked);
-field('play-click').onchange = updateClick;
-field('click-level').oninput = updateClick;
+function showClickLevel(){
+  const level=field('click-level').valueAsNumber/100;
+  get('click-db').textContent=(level?(level>1?'+':'')+(20*Math.log10(level)).toFixed(1):'−∞')+' dB';
+}
+const updateClick = () => {
+  showClickLevel();
+  player.setClick(masterLevel()*Number(field('click-level').value) / 100,field('play-click').checked);
+};
+get('toolbar-playback-settings').addEventListener('toggle',()=>{
+  if(get<HTMLDetailsElement>('toolbar-playback-settings').open){showClickLevel();refreshLoop();}
+});
+field('play-follow').onchange=()=>{
+  preferences.follow=field('play-follow').checked;followInterrupted=false;saveInterfaceChoice();
+  if(player.active&&preferences.follow)framePlayback(false,true);
+};
+field('play-click').onchange = ()=>{updateClick();if(mixPanel.open)drawMixer();};
+try{field('click-level').value=localStorage.getItem('shupu-click-level')??'55';}catch{}
+field('click-level').oninput = ()=>{storeMixer('@click');updateClick();if(mixPanel.open)drawMixer();};
 updateClick();
 button('hear-one').onclick = () => {
   soloFocus = !soloFocus;
@@ -545,51 +926,135 @@ for (const [id, control, art, label] of [['metronome-toggle', 'play-click', 'met
 }
 transportIcon('rewind', 'rewind', '返回起点');
 transportIcon('mixer', 'mixer', '混音台');
+
 transportIcon('play-settings-icon', 'settings', '播放设置');
 syncTransport();
 
+mixPanel.classList.add('docked');
+button('dock-mix').onclick=()=>{button('dock-mix').textContent=mixPanel.classList.toggle('docked')?'浮动':'停靠';};
 button('mixer').onclick = () => {
   if (mixPanel.open) { mixPanel.close(); return; }
   drawMixer();
   mixPanel.show();
   button('mixer').setAttribute('aria-expanded', 'true');
 };
-mixPanel.onclose = () => button('mixer').setAttribute('aria-expanded', 'false');
+mixPanel.onclose = () => {button('mixer').setAttribute('aria-expanded', 'false');};
 field('loop').onchange = () => {
-  if (field('loop').checked && range?.lane === cursor.lane) {
-    const measures = measureTable(score);
-    field('loop-from').value = String(measures.find(measure => Math.min(range!.at, cursor.at) < measure.end)!.index + 1);
-    field('loop-to').value = String(measures.find(measure => Math.max(range!.at, cursor.at) < measure.end)!.index + 1);
-  }
+  loopSpan=musicExtent();
+  refreshLoop();
+  if(!player.active && pausedAt !== undefined) stopPlayback();
   if (player.active) { stopPlayback(); void startPlayback(); }
 };
+get('loop-kind').onchange=()=>field('loop').dispatchEvent(new Event('change'));
 for (const id of ['speed', 'loop-from', 'loop-to']) get(id).onchange = () => {
+  if(id==='speed')idleClock();
+  if(id!=='speed'){selectField('loop-kind').value='bars';refreshLoop();}
   if (player.active) { stopPlayback(); void startPlayback(); }
+  else if (pausedAt !== undefined) {
+    if (id === 'speed') pausedEdit = true;
+    else stopPlayback();
+  }
 };
 
 let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+const recoveryButton=button('recovery-status');
+function recoveryBadge(note=''){
+  const label=!preferences.recover?'自动恢复已关闭':note|| (recoveryIssues.length?'恢复不完整':'');
+  recoveryButton.hidden=!label;recoveryButton.textContent=label;
+  recoveryButton.title='查看恢复记录、重试或保存工程';
+}
+recoveryButton.onclick=()=>void recoveryPanel().catch(reportToolError);
+async function recoveryPanel(){
+  const d=toolWindow('恢复记录','<div class="recovery-items"></div><output></output>');
+  const list=d.querySelector('div')!,out=d.querySelector('output')!;
+  const showFailures=()=>{
+    list.querySelectorAll('.failed-score').forEach(n=>n.remove());
+    for(const item of recoveryIssues){
+      const p=document.createElement('p');p.className='failed-score';
+      p.textContent=item.name+' · '+item.reason;
+      if(item.raw)p.append(settingsButton('下载原始数据',()=>downloadSheet(new Blob([item.raw!]),'恢复原始数据.shupu')));
+      list.append(p);
+    }
+  };
+  const refresh=async()=>{
+    list.replaceChildren();showFailures();
+    const entries=await recoveryList();
+    if(!entries.length)list.append('暂无其他恢复记录');
+    for(const entry of entries){
+      const row=document.createElement('div'),info=document.createElement('div');
+      const title=entry.items.map(i=>i.fileLabel||i.title||'未命名乐谱').join('、');
+      info.textContent=(entry.previous?'历史版本 · ':entry.live?'使用中 · ':'')+new Date(entry.savedAt).toLocaleString()+' · '+entry.items.length+' 份 · '+
+        (entry.items.reduce((a,i)=>a+i.size,0)/1048576).toFixed(1)+' MB'+(entry.items.some(i=>i.dirty)?' · 未保存':'');
+      const names=document.createElement('strong');names.textContent=title||'空工作区';row.append(names,info);
+      row.append(settingsButton('恢复为副本',async()=>{
+        try{
+          const before=recoveryIssues.length,loaded=await readRecovery(entry);
+          let first:ScoreDocument|undefined,opened=0;
+          for(const item of loaded.items){
+            try{
+              const doc=makeDocument(openScore(JSON.stringify(item.master)),false,item.fileLabel);
+              doc.partOrder=(item.partOrder??[]).filter(id=>doc.master.linkedParts?.some(p=>p.id===id));
+              documents.push(doc);opened++;
+              if(!first||item.id===entry.active)first=doc;
+            }catch(e){recoveryIssues.push({name:item.title,reason:String(e),raw:JSON.stringify(item.master)});}
+          }
+          if(first)activateDocument(first,first.partOrder.includes(entry.part)?entry.part:'');
+          out.textContent='恢复 '+opened+' 份，失败 '+(recoveryIssues.length-before)+' 份。';
+          showFailures();recoveryBadge();
+        }catch(e){out.textContent=String(e);}
+      },!entry.items.length));
+      if(!entry.live&&!entry.previous)row.append(settingsButton('删除记录',async()=>{
+        if(!confirm('删除这一工作区及其历史版本？不会删除已下载的工程。'))return;
+        try{await discardRecovery(entry.session);await refresh();}catch(e){out.textContent=String(e);}
+      }));
+      list.append(row);
+    }
+  };
+  d.append(settingsButton('重试写入',()=>{saveRecovery();},!preferences.recover),settingsButton('保存当前工程',save));
+  await refresh();
+  if(chooseRecovery&&!recoveryIssues.length)out.textContent='有多个未保存的工作区，可分别恢复为副本。';
+  if(recoveryIssues.length)out.textContent='已打开 '+documents.length+' 份，恢复失败 '+recoveryIssues.length+' 份。';
+}
+let factoryReload=false;
 function recover() {
-  if (!preferences.recover) return;
+  if (factoryReload || !preferences.recover) return;
   if (!preferences.recoveryDelay) { saveRecovery(); return; }
+  if(recoveryTimer===undefined&&!recoveryIssues.length)recoveryBadge('等待自动恢复写入');
   recoveryTimer ??= setTimeout(saveRecovery, preferences.recoveryDelay * 1000);
 }
 function saveRecovery() {
   clearTimeout(recoveryTimer);
   recoveryTimer = undefined;
   if (!preferences.recover) return;
-  try {
-    localStorage.setItem(workspaceStore, JSON.stringify({ active: activeDocument.id, part: activePart, items: documents.map(doc => ({
-      id: doc.id, master: doc.master, dirty: dirtyDocument(doc), fileLabel: doc.fileLabel, partOrder: doc.partOrder
-    })) }));
-    localStorage.setItem(store, JSON.stringify(activeDocument.master));
-  }
-  catch { message = '无法写入自动恢复，请手动保存工程。'; }
+  const warn = () => {
+    recoveryBadge('自动恢复写入失败');
+    message = '无法写入自动恢复，请手动保存工程。';
+    get('status').textContent = message;
+  };
+  try { saveSession(documents, activeDocument.id, activePart, warn,ok=>recoveryBadge(ok?'':'备用恢复存储，容量有限')); }
+  catch { warn(); }
 }
 
-window.addEventListener('pagehide', () => { if (recoveryTimer !== undefined) saveRecovery(); });
+function flushScheduledRecovery() {
+  if (recoveryTimer !== undefined) saveRecovery();
+}
+window.addEventListener('beforeunload',e=>{
+  if(factoryReload)return;
+  flushScheduledRecovery();
+  if(!documents.some(dirtyDocument)&&!inline&&!pageTextSession)return;
+  e.preventDefault();e.returnValue=true;
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushScheduledRecovery();
+});
+window.addEventListener('pagehide', () => {
+  if(factoryReload)return;
+  flushScheduledRecovery();
+  if (preferences.recover) backupPending(documents, activeDocument.id, activePart);
+});
 
 function tokenAt(position = cursor) {
-  return prepared.byLane.get(position.lane)?.find(token => token.at === position.at);
+  return tokenAtTime(position.lane, position.at);
 }
 
 function pitchIndex(token = tokenAt()) {
@@ -597,10 +1062,15 @@ function pitchIndex(token = tokenAt()) {
     token ? pitchOrder(token.note, tonicAt(score, token.note.at))[0]?.index ?? 0 : 0;
 }
 
+function atScoreEnd(position = cursor) {
+  return input && position.at === prepared.measures.at(-1)?.end &&
+    score.lanes.some(lane => lane.id === position.lane && !lane.parent);
+}
 function snap(position: Cursor): Cursor {
+  if (atScoreEnd(position)) return { ...position };
   const tokens = prepared.byLane.get(position.lane) ?? [];
   return { lane: position.lane, at: (tokens.find(token => token.at <= position.at && position.at < token.at + token.length)
-    ?? tokens[0])?.at ?? 0 };
+    ?? (position.at >= (tokens.at(-1)?.at ?? 0) ? tokens.at(-1) : tokens[0]))?.at ?? 0 };
 }
 
 function fragment(token: Token) {
@@ -613,10 +1083,36 @@ function scrollInput() {
 }
 
 let engravingWarnings: string[] = [];
+const systemCache = new SystemCache();
 let scorePageMarkup: EngravedPage[] = [];
 let plainScoreView = false;
+type CachedScorePages = { markup: EngravedPage[]; warnings: string[]; layers?: MarkLayer[] };
+function rememberScorePages(): CachedScorePages | undefined {
+  if (plainScoreView && !activePart && scorePageMarkup.length)
+    return { markup: scorePageMarkup, warnings: engravingWarnings, layers: preferences.markLayers };
+}
 let liveInputCaret: SVGLineElement | undefined;
+let liveEntryPitch: SVGRectElement | undefined;
 const restoredPickClasses = new Map<SVGElement, boolean>();
+// One identity may have several fragments (e.g. a barline or cross-system line).
+let scoreElementIndex: Map<string, SVGGElement[]> | undefined;
+let scoreElementNodes: SVGGElement[] | undefined;
+function indexedElements() {
+  if (!scoreElementIndex) {
+    scoreElementIndex = new Map();
+    scoreElementNodes = [...get('score').querySelectorAll<SVGGElement>('[data-element], [data-signature]')];
+    for (const node of scoreElementNodes) {
+      const pick = elementFrom(node);
+      if (!pick) continue;
+      const key = appearanceKey(pick);
+      const fragments = scoreElementIndex.get(key) ?? [];
+      fragments.push(node);
+      scoreElementIndex.set(key, fragments);
+    }
+  }
+  return scoreElementIndex;
+}
+function elementNodes() { indexedElements(); return scoreElementNodes!; }
 
 function setPicked(element: SVGElement, picked: boolean) {
   const original = element.classList.contains('picked');
@@ -629,44 +1125,50 @@ function clearFocusPaint() {
   for (const [element, picked] of restoredPickClasses) element.classList.toggle('picked', picked);
   restoredPickClasses.clear();
   liveInputCaret?.remove();
+  liveEntryPitch?.remove();
   for (const frame of get('score').querySelectorAll('.passage-frame')) frame.remove();
+  clearGuides();
+  for (const mark of get('score').querySelectorAll('.passage-related')) mark.classList.remove('passage-related');
   for (const mark of get('score').querySelectorAll('.inline-editing')) mark.classList.remove('inline-editing');
 }
 
-function replaceMarkup(host: Element, index: number, markup: string) {
-  const previous = host.children[index];
-  if (previous) previous.insertAdjacentHTML('afterend', markup);
-  else host.insertAdjacentHTML('beforeend', markup);
-  previous?.remove();
-}
-
 function updateScorePages(next: EngravedPage[]) {
+  displayedRowsCache = undefined;
+  directionCache = undefined;
   const host = get('score');
-  while (host.children.length > next.length) host.lastElementChild!.remove();
-  next.forEach((page, index) => {
-    const oldPage = scorePageMarkup[index];
-    const rowHost = host.children[index]?.querySelector('.score-systems');
-    if (!rowHost || page.before !== oldPage?.before || page.after !== oldPage.after) {
-      replaceMarkup(host, index, page.before + page.systems.join('') + page.after);
-      return;
-    }
-    while (rowHost.children.length > page.systems.length) rowHost.lastElementChild!.remove();
-    page.systems.forEach((row, i) => {
-      if (row !== oldPage.systems[i]) replaceMarkup(rowHost, i, row);
-    });
-  });
+  if (patchPages(host, scorePageMarkup, next)) {
+    scoreElementIndex = undefined;
+    scoreElementNodes = undefined;
+  }
   scorePageMarkup = next;
+  drawHighlights(host);
+  followGraphics(host, score, elementFrom, prepared);
 }
 
+function paintAttached(pick: ElementSelection) {
+  const derived: ElementSelection[] = [];
+  if (pick.kind==='pitch' || pick.kind==='grace') {
+    const token=pick.kind==='pitch'?pickToken(pick):noteTokens(pick.id)?.values().next().value;
+    if(token) for (const field of ['dot','beam'] as const) derived.push(rhythmDetailPick(token,field,pick.kind==='grace'?pick.side:undefined,pick.kind==='grace'?pick.note:undefined));
+  } else if(pick.kind==='mark'&&pick.field==='lyric') derived.push({kind:'lyric-hyphen',id:pick.id,verse:pick.verse??1});
+  for(const detail of derived) for(const node of indexedElements().get(appearanceKey(detail))??[]) setPicked(node,true);
+}
 function paintNoteFocus(index: number) {
   if (unfocused) return;
-  if (!input && selectedItems) { paintSelections(); return; }
+  if (selection?.kind === 'time-mark' || !input && selectedItems) return;
   const root = systemAtIndex(index)?.root;
   const row = root?.querySelector<SVGGElement>(`.voice-row[data-lane="${CSS.escape(cursor.lane)}"]`);
   const anchor = row?.querySelector<SVGGElement>(`[data-caret-at="${cursor.at}"]`);
   if (input) {
-    if (!anchor) return;
-    const [x, y1, y2] = anchor.dataset.caretPosition!.split(',');
+    const alternate = repitchSegment ? row?.querySelector<SVGGElement>(`[data-extension-caret="${cursor.at}"]`) : undefined;
+    let pos = alternate?.dataset.caretPosition ?? anchor?.dataset.caretPosition;
+    if (atScoreEnd() && row && root) {
+      const bands = JSON.parse(row.dataset.guideBands ?? '[]') as number[][];
+      const y = bands.at(-1)?.[2] ?? 0;
+      pos = [Number(root.getAttribute('data-right-margin')) - 7, y - 14, y + 12].join(',');
+    }
+    if (!pos) return;
+    const [x, y1, y2] = pos.split(',');
     liveInputCaret ??= document.createElementNS('http://www.w3.org/2000/svg', 'line');
     liveInputCaret.setAttribute('class', 'input-cursor');
     liveInputCaret.setAttribute('x1', x);
@@ -678,7 +1180,32 @@ function paintNoteFocus(index: number) {
   }
   const target = selection ? row?.querySelector<SVGGElement>(
     `[data-element="${CSS.escape(JSON.stringify(selection))}"]`) : anchor;
-  if (target) setPicked(target, true);
+  if (target) { setPicked(target, true); const pick=elementFrom(target); if(pick)paintAttached(pick); }
+}
+function blueTarget(){
+  const target=entryPitchTarget();
+  if(target)return target;
+  const token=lastEnteredToken()??tokenAt();
+  return token?{token,index:0}:undefined;
+}
+function paintEntryPitchFocus() {
+  const target = blueTarget();
+  if (!target) return;
+  const { token, index } = target;
+  const pick = JSON.stringify({ kind: 'pitch', id: token.note.id, at: token.at, index });
+  const element = get('score').querySelector<SVGGElement>(`[data-element="${CSS.escape(pick)}"]`);
+  const digit = element?.querySelector<SVGTextElement>('text.digit');
+  if (!element) return;
+  setPicked(element, true);
+  if(!digit)return;
+  const { x, y, width, height } = digit.getBBox();
+  const focus = liveEntryPitch ??= document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  const baseline = Number(digit.getAttribute('y'));
+  const boxHeight = Math.min(height, baseline + .5 - y);
+  for (const [key, value] of Object.entries({ x: x - 2, y, width: width + 4, height: boxHeight, rx: 2 }))
+    focus.setAttribute(key, String(value));
+  focus.setAttribute('class', 'entry-pitch-focus');
+  digit.before(focus);
 }
 function applyScoreStyles(target: CSSStyleDeclaration, view: Score) {
   for (const role of STYLE_ROLES) {
@@ -693,14 +1220,16 @@ function applyScoreStyles(target: CSSStyleDeclaration, view: Score) {
   for (const role of ['arc', 'wedge', 'divisi'] as const)
     target.setProperty('--' + role + '-stroke', String(view.engravingStyle?.[role] ?? ENGRAVING_STYLE[role]));
 }
-function render(reflow = true) {
+// A single selected line or bracket still needs endpoint handles.
+const paintableWithoutEngraving = (pick: ElementSelection) =>
+  !['span', 'generated-tie', 'tempo-line', 'ending', 'staff-bracket'].includes(pick.kind);
+function render(reflow = true, cached?: CachedScorePages, reuseNotation = false) {
   if (!input) pendingMarks.clear();
   get('score').classList.toggle('hide-layout-marks', !preferences.layoutMarks);
-  const plain = !inline && !graceEdit && !inputSlur && !signSelection && !pickedEndpoint &&
-    (!selection || selection.kind === 'pitch' || selection.kind === 'extension') &&
-    (!selectedItems || selectedItems.every(pick => pick.kind === 'pitch' || pick.kind === 'extension'));
+  const plain = !inline && !graceEdit && !inputSlur && !pickedEndpoint &&
+    (hasBatchSelection() && (selectedItems?.length ?? 0) > 1 || !selection || paintableWithoutEngraving(selection));
   reflow ||= !plain || !plainScoreView;
-  if (reflow) prepared = notation(score);
+  if (reflow && !reuseNotation) prepared = notation(score);
   clearFocusPaint();
   if (graceEdit) {
     const host = graceHost();
@@ -708,25 +1237,36 @@ function render(reflow = true) {
     else graceEdit.gap = Math.min(graceEdit.gap, host.grace?.[graceEdit.side]?.notes.length ?? 0);
   }
   if (!range) rangeTip = null;
-  cursor = snap(cursor);
+  if ((!range || !rangeTip) && (!input || !repitchSegment || !noteAt(score, cursor))) cursor = snap(cursor);
   const drawScore = () => {
     const chordDraft = inline?.kind === 'text' && inline.element.kind === 'chord-symbol' && inline.chordAnchor ?
       { ...inline.chordAnchor, id: inline.element.id, text: '♪' } : undefined;
     const view = chordDraft ? { ...score, chordSymbols: [...(score.chordSymbols ?? []), chordDraft] } : score;
     const partDisplay = activeDocument.master.linkedParts?.find(part => part.id === activePart);
-    const layout = engrave(view, plain ? { lane: '', at: -1 } : cursor, plain ? null : range, plain ? null : selection, plain || input, prepared,
+    const visible=field('comment-hide').checked?{...view,timeMarks:view.timeMarks?.filter(m=>m.kind!=='comment'||!m.resolved||m.explanation)}:view;
+    const layout = engrave(visible, plain ? { lane: '', at: -1 } : cursor, plain ? null : range, plain ? null : selection, plain || input, prepared,
       inline?.kind === 'lyric' ? { lane: inline.lane, at: inline.caret.at, verse: inline.verse, rows: inline.rows } : undefined,
-      pickedEndpoint, graceEdit, inputSlur, partDisplay, preferences.markLayers, true);
+      pickedEndpoint, graceEdit, inputSlur, partDisplay, preferences.markLayers, true, plain ? systemCache : undefined);
     engravingWarnings = layout.warnings;
     applyScoreStyles(get('score').style, view);
     updateScorePages(layout.pageMarkup);
   };
   if (reflow) {
-    drawScore();
+    if (cached && plain && !activePart && preferences.markLayers === cached.layers) {
+      applyScoreStyles(get('score').style, score);
+      engravingWarnings = cached.warnings;
+      updateScorePages(cached.markup);
+    } else drawScore();
     plainScoreView = plain;
     playbackMeasures = prepared.measures;
   }
-  if (!plain) paintSelections();
+  if(selection?.kind==='rhythm-detail' && !elementFor(selection) && !selectedItems) {
+    const pick=selection, token=detailToken(pick);
+    selection=pick.side&&detailGrace(pick)?{kind:'grace',id:pick.id,side:pick.side,note:pick.note!,index:0}:token?rhythmPick(token,token.at):null;
+  }
+  if (range && rangeTip && !selectedItems && !lyricFocus) selectedItems = rangeElements(range, rangeTip);
+  refreshTypeScope();
+  if (!plain || hasBatchSelection() || selection) paintSelections();
   const measures = playbackMeasures;
   for (const id of ['loop-from', 'loop-to']) field(id).max = String(measures.length);
   const measure = measures.find(item => cursor.at >= item.start && cursor.at < item.end) ?? measures.at(-1)!;
@@ -739,7 +1279,34 @@ function render(reflow = true) {
     drawScore();
     paintSelections();
   }
-  if (plain) paintNoteFocus(measure.index);
+  if (plain || atScoreEnd() || input && selection?.kind === 'custom-symbol') paintNoteFocus(measure.index);
+  if (input && !unfocused && !graceEdit && !hasBatchSelection() && !customSymbolSelected()) paintEntryPitchFocus();
+  readSelection(() => renderSelectionUI(reflow));
+  nodeEditor.render(selection?.kind==='page-object'&&!selectedItems?selection.id:undefined);
+}
+
+function renderSelectionUI(reflow: boolean) {
+  if(!unfocused&&!returning&&!input)saveSpot('selection',captureEditorFocus());
+  let changedLoop = false;
+  if(field('loop').checked&&selectField('loop-kind').value==='follow'){
+    const next=musicExtent();
+    if(next&&(next.start!==loopSpan?.start||next.end!==loopSpan?.end)){
+      loopSpan=next; refreshLoop(); changedLoop=true;
+      if(player.active){stopPlayback(); void startPlayback();}
+    }
+  }
+  updatePause(changedLoop);
+  pendingScoreRefresh ||= reflow;
+  window.clearTimeout(statTimer);
+  statTimer=window.setTimeout(()=>{drawStats();
+    if(navigationDialog.open)drawNavigation();
+    document.getElementById('tool-选择历史')?.dispatchEvent(new Event('refresh'));
+    if(pendingScoreRefresh){pendingScoreRefresh=false;document.dispatchEvent(new Event('score-refreshed'));}
+  },160);
+  refreshRepeat();
+  if(sheetDialog.open&&!exportingSheet&&selectField('audio-range').value==='selection'&&!reflow)sheetFormatChanged();
+  if(reflow){paintReview();paintLoopRange();}
+  if (showAnchorGuides) paintAnchorGuides();
   if (soloFocus && player.active) {
     const lanes = playbackFocus().lanes;
     soloLanes = lanes.length ? new Set(lanes) : undefined;
@@ -753,22 +1320,38 @@ function render(reflow = true) {
   const lane = score.lanes.find(item => item.id === cursor.lane);
   get('desk').classList.toggle('writing', input);
   get('desk').classList.toggle('repitch', input && repitch);
-  button('input-mode').textContent = input && repitch ? '仅改音高(Shift+N)' : '音符输入(N)';
-  if (input && repitch) button('toolbar-tuplet').disabled = true;
+  updateInputModeLabel();
+  
   button('input-mode').setAttribute('aria-pressed', String(input));
   const spanPicks = picks.filter(pick => pick.kind === 'span' || pick.kind === 'generated-tie');
   const arcs = picks.length > 0 && picks.every(hasArcShape);
+  const lines=picks.length>0&&picks.every(p=>hasArcShape(p)||p.kind==='grace-attach');
+  get('arc-line-label').hidden=!lines;
+  if(lines){
+    displaySelect(selectField('arc-line'),picks.map(p=>appearanceOf(score,p)?.arcLine??'solid'));
+    get('arc-swatch').setAttribute('stroke-dasharray',({dashed:'5 4',dotted:'0.2 4',first:'5 4 5 4 5 4 5 4 60 0',last:'42 4 5 4 5 4 5 4 5 4 5 4'} as Record<string,string>)[selectField('arc-line').value]??'none');
+  }
   get('arc-shape-label').hidden = !arcs;
   if (arcs) displaySelect(selectField('arc-shape'), picks.map(pick => appearanceOf(score, pick)?.arcShape ?? 'auto'));
   const allSpans = spanPicks.length > 0 && spanPicks.length === picks.length;
   const flows = allSpans ? spanPicks.map(pick => selectedLyricGroup(pick)) : [];
   get('span-edit').hidden = !allSpans;
+  syncNotationControls();
   get('lyric-flow-label').hidden = !flows.length || flows.some(group => !group);
   for (const id of ['span-left', 'span-right', 'element-delete']) button(id).disabled = !allSpans || spanPicks.some(pick => pick.kind !== 'span');
   displaySelect(selectField('lyric-flow'), flows.map(group => group?.flow ?? 'auto'));
-  const summary = selectionSummary(picks, token, lane?.name);
-  get('status').textContent = [graceEdit ? (graceEdit.side === 'before' ? '前倚音输入' : '后倚音输入') : input ? repitch ? '仅改音高' : '音符输入' : inline ? '文字编辑' : '常规编辑',
-    summary.title, summary.location, pickedEndpoint === 'from' ? '起点方柄' : pickedEndpoint === 'to' ? '终点方柄' : pickedEndpoint === 'height' ? '弧高方柄' : '',
+  const overall = rawSelectedPicks();
+  const summary = selectionSummary(overall.length ? overall : picks, token, lane?.name);
+  const partial = passageBounds();
+  const clipped = partial && picks.some(pick => {
+    const interval = rhythmPickInterval(pick);
+    return !!interval && (interval.start < partial.start || interval.end > partial.end);
+  });
+  const focusLabel = typeScope?.types.size ? `当前操作：${picks.length} 个对象` : undefined;
+  syncStatusIcon();
+  get('status').textContent = [editModeLabel(),
+    summary.title, summary.location, focusLabel, clipped ? '边缘音符只选中部分时值' : '',
+    pickedEndpoint === 'from' ? '起点方柄' : pickedEndpoint === 'to' ? '终点方柄' : pickedEndpoint === 'height' ? '弧高方柄' : '',
     pendingMarks.size ? '下一个音符：' + [...pendingMarks.values()].map(id => inputMarkLabels.get(id) ?? id).join('、') : '',
     message || engravingWarnings[0]].filter(Boolean).join('  ·  ');
   get('status').title = get('status').textContent ?? '';
@@ -776,6 +1359,15 @@ function render(reflow = true) {
   get('part-property-scope').hidden = !activePart;
   get('object-name').textContent = summary.title || '属性';
   get('object-location').textContent = summary.location;
+  renderSelectionTypes();
+  const detailPicks=rhythmDetails();
+  get('rhythm-detail-properties').hidden=!detailPicks.length;
+  get('rhythm-detail-dot').hidden=!detailPicks.length||!detailPicks.every(p=>p.field==='dot');
+  get('rhythm-detail-beam').hidden=!detailPicks.length||!detailPicks.every(p=>p.field==='beam');
+  if(detailPicks.length && detailPicks.every(p=>p.field==='dot')) displaySelect(selectField('rhythm-detail-dot-count'),detailPicks.map(dotCount));
+  const folioPick=picks.length===1&&picks[0].kind==='folio'?picks[0]:undefined;
+  get('folio-properties').hidden=!folioPick;
+  if(folioPick) field('folio-label').value=score.pageLayouts?.[folioPick.index]?.folioLabel??'';
   const noteProperties = get('note-properties');
   const showAll = input || allDigits;
   const firstPick = picks[0];
@@ -795,8 +1387,18 @@ function render(reflow = true) {
   renderTitleProperties();
   renderTempoProperties();
   renderAdditionalProperties();
+  objectControls();
   renderCustomSymbolProperties();
   renderDynamicProperties();
+  const timed = picks.length === 1 ? picks[0] : undefined;
+  const timedMark = timed?.kind === 'time-mark' ? timeMark(timed.id) : undefined;
+  get('time-mark-properties').hidden = !timedMark;
+  renderCommentOptions(timedMark);
+  button('edit-time-mark').hidden = timedMark?.kind === 'symbol';
+  button('retarget-time-mark-end').hidden = timeMarkEnd(timedMark) === undefined;
+  const description = timedMark?.kind === 'symbol' ? timedMark.symbol.description : undefined;
+  get('time-mark-description').textContent = description ?? '';
+  get('time-mark-description').hidden = !description;
   const splitToken = noteTargets().at(-1);
   const splitAt = splitToken && (splitToken.tail[0] ?? tickEnd(splitToken));
   const splitLane = splitToken && score.lanes.find(lane => lane.id === splitToken.note.lane);
@@ -805,17 +1407,18 @@ function render(reflow = true) {
   button('side-split-property').hidden = !(commands['side-split'].enabled?.() ?? false);
   renderPlaybackProperty();
   const directEdit = textSelection || selection?.kind === 'route' || selection?.kind === 'chord-symbol';
-  get('text-properties').hidden = !directEdit && !property && !multiple;
+  get('text-properties').hidden = !directEdit && !property && !multiple && !formatTargets().length;
   get('text-properties').querySelector<HTMLButtonElement>('[data-command="edit-element"]')!.hidden = !directEdit;
   if (multiple) get('span-positions').replaceChildren();
   else renderSpanPositions();
   renderOrnaments();
-  get('page-count').textContent = `${scorePageMarkup.length} 页`;
+  schedulePageNumber();
   const paper = paperSize(score);
   if (previousPaperWidth !== paper.pixelWidth || previousPaperHeight !== paper.pixelHeight) updateZoom();
   if (lastPlaybackTick !== undefined) playheadAt(lastPlaybackTick, player.currentTick ?? pausedAt);
   renderPageSettings(scorePageMarkup.length);
   renderSystemPanel();
+  syncRules();
   selectField('measure-number-mode').value = score.measureNumbers ?? 'auto';
   field('title').value = score.title;
   field('credit').value = score.credit;
@@ -862,6 +1465,8 @@ function render(reflow = true) {
   beamControl.value = modes.size > 1 ? 'mixed' : [...modes][0] ?? 'auto';
   beamControl.disabled = !beamTargets('auto').length && !graceBeamTargets('auto').length;
   showToolChoice('values', graceEdit ? [graceEdit.value] : grace ? [grace.value] : input ? [value] : noteChoices.map(({ token }) => dotDuration(token).value));
+  inspectSelection(picks);
+  workbench.docks.mode(!get('panel-properties').classList.contains('empty-inspector'),preferences.autoProperties);
   workbench.sync();
 }
 
@@ -871,86 +1476,156 @@ function auditionNote(note: Note, indexes?: number[], reason: 'click' | 'navigat
   const pitches = indexes ? indexes.flatMap(index => note.pitches[index] ? [note.pitches[index]] : []) : note.pitches;
   const lane = score.lanes.find(item => item.id === note.lane);
   const main = lane?.parent ? score.lanes.find(item => item.id === lane.parent) : lane;
-  void player.preview(pitches.map(pitch => sound(pitch, tonicAt(score, note.at))), !indexes && !main?.fullNoteVolume, preferences.seconds, preferences.volume / 100, laneSound(lane));
+  const shifts=octaveOffsets(score,note.lane,note.at);
+  void player.preview(pitches.flatMap(pitch => shifts.map(offset=>offset+sound(pitch, tonicAt(score, note.at))+instrumentShift(score,note.lane))), !indexes && !main?.fullNoteVolume, preferences.seconds, preferences.volume / 100, laneSound(lane));
 }
-function commit(edit: () => void, feedback = '', refocus = true, checkpoint?: Score, previousCursor = cursor) {
+function entryMode(): EntryMode { return { input, repitch, repitchIndex, repitchSegment, repitchFinished, chord }; }
+function restoreEntryMode(mode?: Checkpoint['entry']) {
+  if (mode) ({ input, repitch, repitchIndex, repitchSegment, repitchFinished, chord } = mode);
+}
+function commitPitch(edit: (capture: (note: Note) => void) => void) {
+  const patch = activePart || score.linkedParts?.length ? undefined : new PitchHistory();
+  return commit(() => edit(note => patch?.capture(note)), '', true, patch);
+}
+function commit(edit: () => void, feedback = '', refocus = true, checkpoint?: Score | PitchHistory, previousCursor = cursor, reuseNotation = false) {
+  let applied = false;
   const digits = input || graceEdit || chord ? [] : digitTargets();
   const digit = digits.length === 1 ? digits[0] : undefined;
   const oldPitch = digit?.token.note.pitches[digit.index];
   const oldSound = oldPitch && sound(oldPitch, tonicAt(score, digit!.token.at));
-  stopPlayback();
+  if (pausedAt === undefined) stopPlayback();
+  else pausedEdit = true;
   const rollback = checkpoint ?? structuredClone(score);
-  const previous = { score: activePart ? activeDocument.master : rollback, part: activePart, cursor: { ...previousCursor },
-    value, dots, tuplets: new Map(inputTuplets) };
-  const previousSelection = selection;
-  const previousSignature = signSelection;
+  const previous = { written: writingState(), score: activePart ? activeDocument.master : rollback, part: activePart, cursor: { ...previousCursor },
+    value, dots, tuplets: new Map(inputTuplets), pages: checkpoint && !(checkpoint instanceof PitchHistory) ? undefined : rememberScorePages() };
+  const before = captureEditorFocus(previousCursor);
   const previousRange = range;
-  const previousEnd = pickedEndpoint;
-  const previousItems = selectedItems;
-  const previousAnchor = lyricAnchor;
-  const previousLyricFocus = lyricFocus;
-  const previousUnfocused = unfocused;
+  const beforeScope = scopedTypes();
   const previousMarks = [...pendingMarks];
   try {
     edit();
     lastClick = lastTextClick = null;
-    if (selectedItems === previousItems && (selection !== previousSelection || range !== previousRange)) {
+    if (selectedItems === before.selectedItems && (selection !== before.selection || range !== previousRange)) {
       selectedItems = lyricAnchor = lyricFocus = null;
     }
-    persistEdit();
-    undo.push(previous);
-    if (undo.length > 100) undo.shift();
-    redo.length = 0;
-    message = feedback;
-    recover();
-    if (digit) {
-      const note = score.notes.find(item => item.id === digit.token.note.id) ??
-        noteAt(score, { lane: digit.token.note.lane, at: digit.token.at });
-      const pitch = note?.pitches[digit.index];
-      if (note && pitch && sound(pitch, tonicAt(score, note.at)) !== oldSound) auditionNote(note, [digit.index]);
-    }
+    projects.persistEdit(activeDocument, activePart, score, documents, rollback instanceof PitchHistory);
+    if (pausedAt !== undefined && (score.measures.length !== playbackMeasures.length ||
+        score.measures.some((bar, i) => bar.length !== playbackMeasures[i].length))) stopPlayback();
+    applied = true;
+    if(!(rollback instanceof PitchHistory)&&rollback.lanes.map(l=>l.id).join()!==score.lanes.map(l=>l.id).join())loadMixer();
   } catch (error) {
-    score = rollback;
-    if (!activePart) activeDocument.master = rollback;
-    cursor = previous.cursor;
+    if (rollback instanceof PitchHistory) rollback.restore(score);
+    else {
+      score = rollback;
+      if (!activePart) activeDocument.master = rollback;
+    }
+    restoreEditorFocus(before);
+    restoreWriting(previous.written);
+    typeScope = beforeScope && { ...beforeScope, anchor: range };
     restoreTupletInput(previous);
-    selection = previousSelection;
-    signSelection = previousSignature;
-    range = previousRange;
-    pickedEndpoint = previousEnd;
-    selectedItems = previousItems;
-    lyricAnchor = previousAnchor;
-    lyricFocus = previousLyricFocus;
-    unfocused = previousUnfocused;
     pendingMarks.clear();
     for (const [family, id] of previousMarks) pendingMarks.set(family, id);
     message = error instanceof Error ? error.message : String(error);
   }
-  render();
+  // Once the score is committed, storage and preview failures must not
+  // roll the score back underneath a published history entry.
+  if (applied) {
+    publishRepeat(replay??proposed);
+    saveSpot('edit',before);
+    const brief=feedback.replace(/^已/,'').split(/[。·，：]/)[0];
+    const label=lastAction?.label||(brief&&brief.length<=16?brief:undefined)||
+      (rollback instanceof PitchHistory?'修改音高':rollback.notes.length<score.notes.length?'插入音符':
+      rollback.notes.length>score.notes.length?'删除音符':rollback.spans.length!==score.spans.length?'修改连线':
+      rollback.title!==score.title?'编辑标题':'编辑谱面');
+    pushHistory(undo, { ...previous, label,repeat:lastAction, entry: changedEntry(before.entry, entryMode()) }, redo);
+    message = feedback;
+    recover();
+    if (digit) {
+      try {
+        const note = score.notes.find(item => item.id === digit.token.note.id) ??
+          noteAt(score, { lane: digit.token.note.lane, at: digit.token.at });
+        const pitch = note?.pitches[digit.index];
+        if (note && pitch && sound(pitch, tonicAt(score, note.at)) !== oldSound) auditionNote(note, [digit.index]);
+      } catch { message = '已修改，暂时无法试听。'; }
+    }
+  }
+  proposed=undefined;
+  render(true, undefined, reuseNotation && applied && !activePart);
   if (input) scrollInput();
   if (refocus) focus();
+  return applied;
+}
+// A keyboard selection can share its last point with the mutable input cursor.
+// Keep both the position and its exact interval, including barline endpoints.
+function copyRangePoint(point: Cursor | null) {
+  if (!point) return null;
+  const copy = { ...point };
+  const interval = passagePoints.get(point);
+  if (interval) passagePoints.set(copy, { ...interval });
+  return copy;
+}
+function captureEditorFocus(position = cursor) {
+  return { cursor: { ...position }, selection, selectedItems, range: copyRangePoint(range), rangeTip: copyRangePoint(rangeTip),
+    lyricAnchor: lyricAnchor && { ...lyricAnchor }, lyricFocus: lyricFocus && { ...lyricFocus },
+    unfocused, signSelection, pickedEndpoint, entry: entryMode() };
+}
+function restoreEditorFocus(saved: ReturnType<typeof captureEditorFocus>) {
+  cursor = { ...saved.cursor };
+  ({ selection, selectedItems, range, rangeTip, lyricAnchor, lyricFocus, unfocused, signSelection, pickedEndpoint } = saved);
+  restoreEntryMode(saved.entry);
+}
+function capturePasteFocus() {
+  return { ...captureEditorFocus(), types: [...(scopedTypes()?.types ?? [])] };
+}
+function commitPaste(...args: Parameters<typeof commit>) {
+  const before = capturePasteFocus();
+  if (!commit(...args)) return false;
+  const change = undo.at(-1);
+  if (change) change.paste = { before, after: capturePasteFocus() };
+  return true;
 }
 function history(from: typeof undo, to: typeof undo) {
-  const previous = from.pop();
+  const previous = from.at(-1);
   if (!previous) return;
   signSelection = null;
   stopPlayback();
-  to.push({ score: activeDocument.master, part: activePart, cursor, value, dots, tuplets: new Map(inputTuplets) });
-  activeDocument.master = previous.score;
+  const inverse = previous.score instanceof PitchHistory ? previous.score.restore(activeDocument.master) : activeDocument.master;
+  from.pop();
+  publishRepeat(previous.repeat);
+  pushHistory(to, { written:writingState(),label:previous.label,repeat:previous.repeat,paste: previous.paste, score: inverse, part: activePart, cursor: { ...cursor }, value, dots, tuplets: new Map(inputTuplets),
+    entry: previous.entry ? entryMode() : undefined, pages: rememberScorePages() });
+  if (!(previous.score instanceof PitchHistory)) activeDocument.master = previous.score;
   activeDocument.revision++;
-  if (activePart && !previous.score.linkedParts?.some(part => part.id === activePart)) activePart = '';
+  if (activePart && !activeDocument.master.linkedParts?.some(part => part.id === activePart)) activePart = '';
   score = documentScore(activeDocument, activePart);
+  loadMixer();
   if (previous.part === activePart) cursor = previous.cursor;
   if (!score.lanes.some(lane => lane.id === cursor.lane)) cursor = { lane: score.lanes[0].id, at: cursor.at };
+  restoreEntryMode(previous.entry);
+  restoreWriting(previous.written);
   restoreTupletInput(previous);
   range = null;
   selection = null;
   selectedItems = lyricAnchor = lyricFocus = null;
   unfocused = false;
   pickedEndpoint = undefined;
+  const restored = previous.part === activePart && previous.paste ?
+    (from === undo ? previous.paste.before : previous.paste.after) : undefined;
+  if (restored) {
+    restoreEditorFocus(restored);
+    systemFocus = systemLane = undefined;
+    typeScope = undefined;
+  }
   message = '';
   recover();
-  render();
+  render(true, previous.pages);
+  if (restored?.types.length) {
+    const scope = scopedTypes();
+    if (scope) {
+      for (const type of restored.types) scope.types.add(type);
+      render(false);
+    }
+  }
   if (input) scrollInput();
   focus();
 }
@@ -960,6 +1635,7 @@ function restoreTupletInput(snapshot: typeof undo[number]) {
   for (const [id, settings] of snapshot.tuplets) inputTuplets.set(id, settings);
 }
 function select(next: Cursor, extend = false, element: ElementSelection | null = null, clickedDigit = false) {
+  writtenFocus=undefined;
   const previous = cursor;
   const wasUnfocused = unfocused;
   const leavingVoice = next.lane !== cursor.lane;
@@ -968,16 +1644,20 @@ function select(next: Cursor, extend = false, element: ElementSelection | null =
   signSelection = null;
   if (extend && next.lane === cursor.lane) range ??= { ...cursor };
   else range = null;
-  selection = extend ? null : element;
+  selection = extend || input && element?.kind === 'pitch' ? null : element;
   selectedItems = lyricAnchor = lyricFocus = null;
   unfocused = false;
   pickedEndpoint = undefined;
   cursor = snap(next);
-  if (input && repitch) {
+  if (input) {
     repitchFinished = false;
-    if (element?.kind === 'pitch') repitchIndex = element.index;
-    const note = pitchInputTarget();
-    if (note) cursor.at = note.at;
+    repitchSegment = repitch && element?.kind === 'extension';
+    if (repitchSegment && element?.kind === 'extension') cursor.at = element.at;
+    repitchIndex = element?.kind === 'pitch' ? element.index : topEntryIndex(noteAt(score, cursor));
+    if (repitch && !element) {
+      const note = pitchInputTarget();
+      if (note) cursor.at = note.at;
+    }
   }
   systemFocus = prepared.measures.find(bar => cursor.at >= bar.start && cursor.at < bar.end)?.index;
   systemLane = cursor.lane;
@@ -992,31 +1672,81 @@ function select(next: Cursor, extend = false, element: ElementSelection | null =
   if (token) auditionNote(token.note, single ? [element?.kind === 'pitch' ? element.index : pitchIndex(token)] : undefined,
     clickedDigit ? 'click' : 'navigate');
 }
-function inheritedAlter(position: Cursor, degree: number) {
+function inheritedAlter(position: Cursor, degree: number, register=score.lanes.find(l=>l.id===position.lane)?.octave??4) {
   const token = tokenAt(position);
-  return token ? prepared.accidentals.before.get(token)?.get(degree) ?? 0 : 0;
+  return token ? prepared.accidentals.before.get(token)?.get(signKey(score,degree,register)) ?? 0 : 0;
 }
-function enter(degree: number, unpitched = false) {
+function previousPitch() {
+  const token=prepared.byLane.get(cursor.lane)?.find(t=>tickEnd(t)===cursor.at);
+  if(!token?.note.pitches.length)return;
+  if(token.measure!==tokenAt()?.measure && !visibleTokens(cursor.lane).includes(token))return;
+  const prev=token.note;
+  const pitch=prev.pitches[topEntryIndex(prev)];
+  const old=tonicAt(score,prev.at), key=tonicAt(score,cursor.at);
+  return old===key ? pitch : pitchAtSound(sound(pitch,old),key,pitch.alter<0);
+}
+function entryOctave(degree:number){
+  const state=inputOctaveState();
+  if(!state)return boundedOctave(score.lanes.find(l=>l.id===cursor.lane)!.octave+octave);
+  if(!degree || chord || octaveOverride || temporaryOctave)return state.result;
+  const target=repitch?pitchInputTarget():undefined;
+  const prior=target ? preferences.nearEdit && (target.pitches[repitchIndex]??target.pitches[0]??previousPitch()) : preferences.nearEntry && previousPitch();
+  return prior?entry.nearestOctave(prior,degree):state.result;
+}
+function replaceDegree(pitch:Pitch,degree:number){
+  if(preferences.nearEdit)pitch.octave=entry.nearestOctave(pitch,degree);
+  pitch.degree=degree;
+}
+function enter(degree: number, unpitched = false, splitBeats = false, repeated?:Pitch[], fillBeat=false) {
   commit(() => {
-    const position = { ...cursor };
+    const previous = chord && atScoreEnd() ? prepared.byLane.get(cursor.lane)?.at(-1) : undefined;
+    const position = previous ? { lane: cursor.lane, at: previous.note.at } : { ...cursor };
     const lane = score.lanes.find(item => item.id === cursor.lane)!;
     const sign = signs[accidental];
-    const pitch: Pitch = { degree, octave: inputOctaveState()?.result ?? boundedOctave(lane.octave + octave),
-      alter: sign === 3 ? 0 : accidental ? sign : inheritedAlter(cursor, degree), natural: sign === 3 || undefined,
+    const writtenOctave=entryOctave(degree);
+    const pitch: Pitch = { degree, octave: writtenOctave,
+      alter: sign === 3 ? 0 : accidental ? sign : inheritedAlter(position, degree,writtenOctave), natural: sign === 3 || undefined,
       signStyle: accidental ? 'show' : undefined };
-    if (chord && !unpitched) {
-      const token = tokenAt();
+    if (chord && !unpitched && !repeated) {
+      const token = previous ?? tokenAt();
       if (!token?.note.pitches.length || !degree) throw new Error('请先选中一个发声音符，再用 1–7 叠加音高。');
-      const note = fragment(token);
+      const note = previous?.note ?? fragment(token);
       if (note.pitches.length === 8) throw new Error('一个叠音组最多八个音。');
       note.pitches.push(pitch);
+      if (splitBeats) note.splitBeats = true;
+      repitchIndex = note.pitches.length - 1;
       if (input) consumeInputMarks(note);
     } else {
       const group = tupletAt(score, cursor.lane, cursor.at);
-      const end = writeNote(score, cursor, degree ? [pitch] : [], value, dots, unpitched);
+      if(fillBeat && atScoreEnd())ensureDuration(score,cursor.at+1);
+      const plan = fillBeat ? entry.beatFill(score,cursor) : [{value,dots}];
+      let end=cursor.at, prior:Note|undefined;
+      for(const item of plan){
+        const pos={lane:cursor.lane,at:end};
+        end=writeNote(score,pos,repeated??(degree?[pitch]:[]),item.value,item.dots,unpitched);
+        const part=noteAt(score,pos)!;
+        if(prior && degree) score.spans.push({kind:'tie',from:prior.id,to:part.id,pitch:0,targetPitch:0});
+        if(prior && unpitched)part.unpitchedContinuation=true;
+        prior=part;
+      }
+      writtenFocus=prior?.id;
+      if(degree && preferences.nearEntry)octave=(prior?.pitches[0]?.octave??writtenOctave)-lane.octave-shiftAt(position.at);
+      octaveOverride=false;
+      if (splitBeats) noteAt(score,cursor)!.splitBeats = true;
       if (input) consumeInputMarks(degree || unpitched ? noteAt(score, cursor) : undefined);
       advanceInput(lane, end, group);
+      repitchIndex = topEntryIndex(prior);
     }
+    const written=noteAt(score,position);
+    if(written){
+      const pitches=structuredClone(written.pitches),len=chord&&!repeated?displayedDuration(previous??tokenAt()!).value:written.value??value;
+      const count=chord&&!repeated?displayedDuration(previous??tokenAt()!).dots:written.dots??0;
+      const label=unpitched?'节奏音符 X':!degree?'休止符':pitches.length>1?'叠音':'音符 '+degree;
+      planRepeat({label:'输入'+label,enabled:()=>input&&!repitch&&!graceEdit&&!hasBatchSelection(),run:()=>{
+        value=len;dots=count;chord=false;enter(degree,unpitched,splitBeats,pitches,fillBeat);
+      }});
+    }
+    if(preferences.singleDots&&!chord)dots=0;
     if (degree) {
       const entered = noteAt(score, position);
       if (entered) auditionNote(entered, undefined, 'entry');
@@ -1025,7 +1755,7 @@ function enter(degree: number, unpitched = false) {
     range = null;
   });
 }
-function resetOneNoteSettings() { temporaryOctave = accidental = 0; }
+function resetOneNoteSettings() { octaveOverride=false; temporaryOctave = accidental = 0; }
 function advanceInput(lane: Lane, end: number, initial?: Tuplet) {
   let group = initial;
   while (group && end >= tickEnd(group)) {
@@ -1034,21 +1764,33 @@ function advanceInput(lane: Lane, end: number, initial?: Tuplet) {
     const parent = group.parent;
     group = score.tuplets?.find(item => item.id === parent);
   }
-  if (!lane.parent || end < lane.end!) cursor.at = end;
-  else {
+  if (!lane.parent || end < lane.end!) {
+    const bar=measureAt(prepared.measures,end);
+    const system=bar && bar.start===end ? systemAtIndex(bar.index):undefined;
+    if(system&&!system.visible.includes(lane.id)){
+      const next=visibleTokens(lane.id).find(t=>t.at>=end);
+      if(next)cursor.at=next.at;
+      else{
+        closeInputSlur({lane:lane.id,at:end});
+        input=repitch=chord=false;
+        writtenFocus=undefined;
+        message='后面的谱行隐藏了本声部，已结束录入。';
+      }
+    }else cursor.at=end;
+  } else {
     closeInputSlur({ lane: lane.id, at: end });
     resetOneNoteSettings();
-    cursor = { lane: lane.parent, at: Math.min(end, measureTable(score).at(-1)!.end - 1) };
+    cursor = { lane: lane.parent, at: end };
   }
 }
-const isPitched = (note: Note) => note.pitches.length > 0 && !note.unpitched;
+
 function priorInputNote(position = cursor) {
-  return score.notes.filter(note => note.lane === position.lane && note.at < position.at && isPitched(note))
+  return score.notes.filter(note => note.lane === position.lane && note.at < position.at && (isPitched(note)||note.unpitched||note.placeholder))
     .reduce<Note | undefined>((last, note) => !last || note.at > last.at ? note : last, undefined);
 }
-function addSlurBetween(start: Note, end: Note) {
+function addSlurBetween(start: Note, end: Note, use:SlurUse='syllable') {
   if (!score.spans.some(line => line.kind === 'slur' && line.from === start.id && line.to === end.id))
-    score.spans.push({ kind: 'slur', from: start.id, to: end.id });
+    score.spans.push({ kind: 'slur', from: start.id, to: end.id, use, lyricFlow: use==='syllable'?newLyricFlow('slur'):'each' });
 }
 function closeInputSlur(position = cursor) {
   const pending = inputSlur;
@@ -1056,13 +1798,13 @@ function closeInputSlur(position = cursor) {
   if (!pending) return '';
   const start = score.notes.find(note => note.id === pending.id && note.lane === pending.lane);
   const end = position.lane === pending.lane ? priorInputNote(position) : undefined;
-  if (!start || !isPitched(start) || !end || end.at <= start.at) return '连音线未创建，终点须在起点之后。';
-  addSlurBetween(start, end);
+  if (!start || !(isPitched(start)||start.placeholder||start.unpitched) || !end || end.at <= start.at) return '连音线未创建，终点须在起点之后。';
+  addSlurBetween(start, end, pending.use);
   return '';
 }
 function finishInputSlur() {
   if (!inputSlur) return '';
-  const start = score.notes.find(note => note.id === inputSlur!.id && note.lane === cursor.lane && isPitched(note));
+  const start = score.notes.find(note => note.id === inputSlur!.id && note.lane === cursor.lane && (isPitched(note)||note.unpitched||note.placeholder));
   const end = priorInputNote();
   if (!start || !end || end.at <= start.at) {
     inputSlur = undefined;
@@ -1071,20 +1813,20 @@ function finishInputSlur() {
   commit(() => { closeInputSlur(); }, '', false);
   return '';
 }
-function pickedByVoice() {
+function pickedByVoice(slur = false) {
   const groups = new Map<string, Token[]>();
   const tokens = new Set(digitTargets().map(({ token }) => token));
-  for (const token of [...tokens].filter(token => isPitched(token.note)).sort((a, b) => a.at - b.at))
+  for (const token of [...tokens].filter(token => slur ? canSing(token) : isPitched(token.note)).sort((a, b) => a.at - b.at))
     groups.set(token.note.lane, [...(groups.get(token.note.lane) ?? []), token]);
   return groups;
 }
-function shortcutSlur(finishOnly: boolean) {
-  if (input) {
+function shortcutSlur(finishOnly: boolean, use:SlurUse='syllable') {
+  if (input && !hasBatchSelection()) {
     if (inputSlur) message = finishInputSlur();
     else if (!finishOnly) {
       const origin = priorInputNote();
       if (origin) {
-        inputSlur = { id: origin.id, at: origin.at, lane: origin.lane };
+        inputSlur = { use, id: origin.id, at: origin.at, lane: origin.lane };
         message = '连音线待续。';
       }
       else message = '光标前没有可作连音线起点的音。';
@@ -1093,12 +1835,12 @@ function shortcutSlur(finishOnly: boolean) {
     return;
   }
   if (finishOnly) return;
-  const pairs = [...pickedByVoice().values()].flatMap(tokens => {
+  const pairs = [...pickedByVoice(true).values()].flatMap(tokens => {
     const first = tokens[0];
-    const last = tokens.length > 1 ? tokens.at(-1) : prepared.byLane.get(first.note.lane)?.find(token => token.at > first.at && isPitched(token.note) && token.note !== first.note);
+    const last = tokens.length > 1 ? tokens.at(-1) : prepared.byLane.get(first.note.lane)?.find(token => token.at > first.at && canSing(token) && token.note !== first.note);
     return last && last.note !== first.note ? [[first.note, last.note] as const] : [];
   });
-  if (pairs.length) commit(() => pairs.forEach(([first, last]) => addSlurBetween(first, last)));
+  if (pairs.length) commit(() => pairs.forEach(([first, last]) => addSlurBetween(first, last,use)));
 }
 function matchingPitches(from: Note, to: Note) {
   const used = new Set<number>();
@@ -1110,21 +1852,24 @@ function matchingPitches(from: Note, to: Note) {
   });
 }
 function shortcutTie() {
+  if (input && hasBatchSelection()) { addSpan('tie'); return; }
   if (input) {
-    const previous = prepared.byLane.get(cursor.lane)?.find(token => tickEnd(token) === cursor.at && isPitched(token.note));
-    if (!previous) { message = '光标前没有紧接的定音音符。'; render(); return; }
+    const previous = prepared.byLane.get(cursor.lane)?.find(token => tickEnd(token) === cursor.at && canSing(token));
+    if (!previous) { message = '光标前没有紧接的可延续音符。'; render(); return; }
     commit(() => {
       const start = tickEnd(previous.note) === cursor.at ? previous.note : fragment(previous);
       const lane = score.lanes.find(item => item.id === cursor.lane)!;
       const group = tupletAt(score, cursor.lane, cursor.at);
       const tonic = tonicAt(score, cursor.at), original = tonicAt(score, start.at);
-      const pitches = start.pitches.map(pitch => original === tonic ?
+      const pitches = !isPitched(start) ? [] : start.pitches.map(pitch => original === tonic ?
         { ...pitch, natural: undefined, courtesy: undefined, signStyle: undefined } : pitchAtSound(sound(pitch, original), tonic));
       const at = cursor.at;
-      const end = writeNote(score, cursor, pitches, value, dots);
+      const end = writeNote(score, cursor, pitches, value, dots, !!start.unpitched);
       const last = noteAt(score, { lane: cursor.lane, at })!;
+      if (start.unpitched) last.unpitchedContinuation = true;
+      if (start.placeholder) last.placeholder = last.placeholderContinuation = true;
       consumeInputMarks(last);
-      for (const [index] of pitches.entries()) score.spans.push({ kind: 'tie', from: start.id, to: last.id, pitch: index, targetPitch: index });
+      for (const [index] of pitches.entries()) score.spans.push({ kind: 'tie', lyricFlow: newLyricFlow('tie'), from: start.id, to: last.id, pitch: index, targetPitch: index });
       advanceInput(lane, end, group);
     });
     return;
@@ -1137,7 +1882,7 @@ function shortcutTie() {
     for (const pair of matchingPitches(first, last)) {
       if (score.spans.some(line => line.kind === 'tie' && (line.from === first.id && line.pitch === pair.pitch ||
         line.to === last.id && line.targetPitch === pair.targetPitch))) continue;
-      additions.push({ kind: 'tie', from: first.id, to: last.id, ...pair });
+      additions.push({ kind: 'tie', lyricFlow: newLyricFlow('tie'), from: first.id, to: last.id, ...pair });
     }
   }
   if (additions.length) commit(() => { score.spans.push(...additions); });
@@ -1154,8 +1899,8 @@ function chosenTokens() {
   return (prepared.byLane.get(cursor.lane) ?? []).filter(token => token.at >= first && token.at <= last);
 }
 
-function digitTargets() {
-  if (input || graceEdit || unfocused) return [];
+const digitTargets = oncePerRead(() => {
+  if (input && !hasBatchSelection() || graceEdit || unfocused) return [];
   const picks = selectedPicks();
   if (!picks.length && !range && !selection) {
     const token = tokenAt();
@@ -1167,14 +1912,14 @@ function digitTargets() {
     return token && pick.kind === 'pitch' ? [{ token, index: pick.index }] : [];
   });
   return range ? digits.sort((a, b) => Number(a.token.at === cursor.at && a.token.note.lane === cursor.lane) - Number(b.token.at === cursor.at && b.token.note.lane === cursor.lane)) : digits;
-}
+});
 
-function noteTargets() {
+const noteTargets = oncePerRead(() => {
   const targets = [...new Set(digitTargets().map(({ token }) => token))];
   if (targets.length || selectedPicks().length > 1 || input || unfocused || selection?.kind !== 'mark') return targets;
   const token = markedToken(selection.id);
   return token ? [token] : [];
-}
+});
 
 function writeNoteMarks(tokens: Token[], edit: (note: Note) => void) {
   for (const token of [...tokens].sort((a, b) => b.at - a.at)) {
@@ -1184,14 +1929,44 @@ function writeNoteMarks(tokens: Token[], edit: (note: Note) => void) {
   refreshDigits();
 }
 
-function clearFragment(token: Token, pitch?: number) {
-  if (!token.note.pitches.length && !token.note.unpitched) return;
+function regroupDeletedRest(note: Note) {
+  const at = note.at;
+  const end = tickEnd(note);
+  const first = prepared.measures.find(bar => at < bar.end);
+  const last = prepared.measures.find(bar => end <= bar.end);
+  if (!first || !last) return;
+  const protectedIds = new Set(score.spans.flatMap(span => [span.from, span.to]));
+  for (const [key, look] of Object.entries(score.appearance ?? {})) {
+    if (!Object.keys(look).length) continue;
+    const [kind, id] = keyFields(key) ?? [];
+    if (typeof id === 'string' && (isNoteFragment(kind) || kind === 'mark')) protectedIds.add(id);
+  }
+  let start = first.start, stop = last.end;
+  const plain = (item: Note) => !measureNoteHasContent(item) && !protectedIds.has(item.id);
+  for (const item of score.notes) {
+    if (item.lane !== note.lane || plain(item)) continue;
+    if (tickEnd(item) <= at) start = Math.max(start, tickEnd(item));
+    if (item.at >= end) stop = Math.min(stop, item.at);
+  }
+  score.notes = score.notes.filter(item => item.lane !== note.lane || item !== note &&
+    (item.at < start || tickEnd(item) > stop || !plain(item)));
+}
+function clearFragment(token: Token, pitch?: number, regroup = true) {
+  if (!token.note.pitches.length && !token.note.unpitched && !token.note.placeholder) return;
   const note = fragment(token);
   if (pitch !== undefined && note.pitches.length > 1 && !note.unpitched) removePitch(note, pitch);
   else {
     note.pitches = [];
     delete note.unpitched;
     delete note.unpitchedContinuation;
+    delete note.placeholder;
+    delete note.placeholderContinuation;
+    if (regroup) {
+      delete note.value;
+      delete note.dots;
+      delete note.beams;
+      delete note.xmlBeams;
+    }
     delete note.grace;
     delete note.ornaments;
     delete note.lyric;
@@ -1201,7 +1976,10 @@ function clearFragment(token: Token, pitch?: number) {
     delete note.fermata;
     delete note.tenuto;
     delete note.breath;
+    delete note.lyricFlow;
     pruneTies(score);
+    if (regroup && !measureNoteHasContent(note) && !score.spans.some(span => span.from === note.id || span.to === note.id))
+      regroupDeletedRest(note);
   }
 }
 
@@ -1223,9 +2001,8 @@ function clearExtensions(picks: ExtensionPick[]) {
     if (!source || !score.appearance) continue;
     const continuation = noteAt(score, { lane: token.note.lane, at: end });
     for (const key of Object.keys(score.appearance)) {
-      let parts: unknown[];
-      try { parts = JSON.parse(key); } catch { continue; }
-      if (!['extension', 'pitch', 'generated-tie'].includes(String(parts[0])) || parts[1] !== source.id || typeof parts[2] !== 'number') continue;
+      const parts = keyFields(key);
+      if (!parts || !isNoteFragment(parts[0]) || parts[1] !== source.id || typeof parts[2] !== 'number') continue;
       if (parts[2] < at || parts[2] >= originalEnd) continue;
       if (parts[2] >= end && continuation && continuation.id !== source.id) {
         score.appearance[JSON.stringify([parts[0], continuation.id, ...parts.slice(2)])] = score.appearance[key];
@@ -1236,11 +2013,24 @@ function clearExtensions(picks: ExtensionPick[]) {
 }
 
 function inputDelete(backward: boolean) {
-  const tokens = prepared.byLane.get(cursor.lane) ?? [];
-  const index = tokens.findIndex(token => token.at === cursor.at);
+  writtenFocus=undefined;
+  if(repitch){
+    const candidates=visibleTokens(cursor.lane).filter(t=>isPitched(t.note)||t.note.placeholder);
+    if(repitchFinished&&!backward)return;
+    const target=backward?candidates.filter(t=>t.at<cursor.at || repitchFinished&&t.at===cursor.at).at(-1):candidates.find(t=>t.at===cursor.at);
+    if(!target)return;
+    if(target.note.placeholder){if(backward)select({lane:cursor.lane,at:target.at});return;}
+    if(target.note.pitches.length>1){
+      commit(()=>{removePitch(target.note,target.note.pitches[repitchIndex]?repitchIndex:topEntryIndex(target.note));
+        cursor.at=target.at;repitchFinished=false;repitchIndex=topEntryIndex(target.note);});
+    }else convertToPlaceholder(target);
+    return;
+  }
+  const tokens = visibleTokens(cursor.lane);
+  const index = atScoreEnd() ? tokens.length : tokens.findIndex(token => token.at === cursor.at);
   const token = tokens[backward ? index - 1 : index];
   if (!token) return;
-  if (token.note.pitches.length || token.note.unpitched) commit(() => {
+  if (token.note.pitches.length || token.note.unpitched || token.note.placeholder) commit(() => {
     clearFragment(token);
     if (backward) cursor.at = token.at;
   });
@@ -1268,11 +2058,16 @@ function singleLineEnd(token: Token, minimum: number) {
   return { at: Math.min(measure.end, score.lanes.find(lane => lane.id === token.note.lane)?.end ?? measure.end) };
 }
 
-function addSpan(kind: Span['kind'], dynamicText?: string) {
+function newLyricFlow(kind: Span['kind']): LyricFlow | undefined {
+  const flow = kind === 'tie' ? preferences.tieFlow : kind === 'slur' ? preferences.slurFlow : undefined;
+  return flow === 'auto' ? undefined : flow as LyricFlow | undefined;
+}
+function addSpan(kind: Span['kind'], dynamicText?: string, use:SlurUse='legato') {
   if ((kind === 'tie' || kind === 'slur') && gracePicks().length) { addGraceLine(kind); return; }
   lastClick = null;
   const wedge = kind === 'crescendo' || kind === 'diminuendo';
   const rows = lineTargetRows(wedge);
+  if(rows.length)planRepeat({label:'添加线性记号',enabled:hasSpanTarget,run:()=>{if(hasSpanTarget())addSpan(kind,dynamicText,use);}});
   commit(() => {
     const added: ElementSelection[] = [];
     const errors: string[] = [];
@@ -1281,9 +2076,10 @@ function addSpan(kind: Span['kind'], dynamicText?: string) {
       if (!start) throw Error('请先选中音符数字。');
       const singleEnd = wedge && picked.length === 1 ? singleLineEnd(start, 15) : undefined;
       const next = picked.length > 1 ? picked.at(-1) : wedge ? singleEnd?.token :
-        kind === 'tie' ? prepared.byLane.get(start.note.lane)?.find(token => token.at === start.at + start.length) : nextSounding(start);
-      if (!wedge && (!start.note.pitches.length || !next?.note.pitches.length))
-        throw Error(kind === 'tie' ? '同音连线需要两个相接且同音高的音。' : '连音线需要两个发声音符。');
+        kind === 'tie' ? prepared.byLane.get(start.note.lane)?.find(token => token.at === start.at + start.length) : kind === 'slur' ?
+          prepared.byLane.get(start.note.lane)?.find(t => t.at > start.at && canSing(t)) : nextSounding(start);
+      if (!wedge && (kind === 'slur' ? !canSing(start) || !canSing(next) : !start.note.pitches.length || !next?.note.pitches.length))
+        throw Error(kind === 'tie' ? '同音连线需要两个相接且同音高的音。' : '需要两个可连接的音符。');
       const at = next?.at ?? singleEnd?.at;
       if (at === undefined || at <= start.at) throw Error('没有可连接的终点。');
       let pairs: Span[] = [];
@@ -1322,7 +2118,7 @@ function addSpan(kind: Span['kind'], dynamicText?: string) {
       if (duplicate >= 0) selection = { kind: 'span', index: duplicate };
       else {
         selection = { kind: 'span', index: score.spans.length };
-        for (const pair of pairs) score.spans.push({ ...pair, from: first.id, to: last.id, dynamicText });
+        for (const pair of pairs) score.spans.push({ ...pair, from: first.id, to: last.id, dynamicText, use:kind==='slur'?use:undefined, lyricFlow: kind==='slur' && use!=='syllable'?'each':newLyricFlow(kind) });
       }
       added.push(selection);
     } catch (error) { errors.push((error as Error).message); }
@@ -1348,46 +2144,93 @@ function addOrnament(kind: OrnamentKind, withWave = false) {
       { ...marks[kind], wave: undefined };
   }));
 }
-function selectedOrnament() {
-  if (selection?.kind !== 'mark' || selection.field !== 'ornament' || !selection.ornament) return;
-  const kind = selection.ornament;
-  const item = score.notes.find(note => note.id === (selection as { id: string }).id)?.ornaments?.[kind];
-  return item ? { kind, item } : undefined;
+const ornamentKeys = ['upper', 'lower', 'strokes', 'fromUpper', 'wave', 'delayed'] as const;
+type OrnamentKey = typeof ornamentKeys[number];
+function ornamentControls() {
+  const picks = effectivePicks();
+  return picks.flatMap(pick => {
+    if (pick.kind === 'span') {
+      const span = score.spans[pick.index];
+      return span?.kind === 'tremolo' ? [{ keys: ['strokes'] as OrnamentKey[],
+        get: () => span.strokes ?? 3, set: (_: OrnamentKey, value: number | boolean | undefined) => { span.strokes = Number(value); } }] : [];
+    }
+    if (pick.kind !== 'mark' || pick.field !== 'ornament' || !pick.ornament) return [];
+    const kind = pick.ornament;
+    const mark = score.notes.find(note => note.id === pick.id)?.ornaments?.[kind];
+    if (!mark) return [];
+    const keys = ornamentKeys.filter(key => key === 'upper' ? !['lower-mordent', 'tremolo'].includes(kind) :
+      key === 'lower' ? !['trill', 'upper-mordent', 'tremolo'].includes(kind) : key === 'strokes' ? kind === 'tremolo' :
+      key === 'delayed' ? kind === 'turn' || kind === 'inverted-turn' : kind === 'trill');
+    return [{ keys, get: (key: OrnamentKey) => mark[key],
+      set: (key: OrnamentKey, value: number | boolean | undefined) => {
+        if (key === 'upper' || key === 'lower' || key === 'strokes') mark[key] = value as number | undefined;
+        else mark[key] = value as boolean | undefined;
+      } }];
+  });
 }
 function renderOrnaments() {
-  const mark = selectedOrnament();
-  const span = selection?.kind === 'span' ? score.spans[selection.index] : undefined;
-  const pair = span?.kind === 'tremolo' ? span : undefined;
-  get('ornament-properties').hidden = !mark && !pair;
-  const show = { upper: !!mark && !['lower-mordent', 'tremolo'].includes(mark.kind),
-    lower: !!mark && !['trill', 'upper-mordent', 'tremolo'].includes(mark.kind),
-    strokes: !!pair || mark?.kind === 'tremolo', fromUpper: mark?.kind === 'trill',
-    wave: mark?.kind === 'trill', delayed: mark?.kind === 'turn' || mark?.kind === 'inverted-turn' };
-  for (const key of ['upper', 'lower', 'strokes', 'fromUpper', 'wave', 'delayed'] as const) {
-    get('ornament-' + key + '-row').hidden = !show[key];
-    if (key === 'upper' || key === 'lower' || key === 'strokes')
-      selectField('ornament-' + key).value = String(key === 'strokes' ? pair?.strokes ?? mark?.item.strokes ?? 3 : mark?.item[key] ?? '');
-    else field('ornament-' + key).checked = mark?.item[key] ?? false;
+  const targets = ornamentControls();
+  const keys = ornamentKeys.filter(key => targets.length && targets.length === effectivePicks().length && targets.every(target => target.keys.includes(key)));
+  get('ornament-properties').hidden = !keys.length;
+  for (const key of ornamentKeys) {
+    get('ornament-' + key + '-row').hidden = !keys.includes(key);
+    if (!keys.includes(key)) continue;
+    if (key === 'upper' || key === 'lower' || key === 'strokes') displaySelect(selectField('ornament-' + key),
+      targets.map(target => String(target.get(key) ?? (key === 'strokes' ? 3 : ''))));
+    else displayCheck(field('ornament-' + key), targets.map(target => !!target.get(key)));
   }
 }
-for (const key of ['upper', 'lower', 'strokes', 'fromUpper', 'wave', 'delayed'] as const) field('ornament-' + key).onchange = () => {
-  const item = selectedOrnament()?.item;
-  const span = selection?.kind === 'span' ? score.spans[selection.index] : undefined;
+for (const key of ornamentKeys) field('ornament-' + key).onchange = () => {
+  const targets = ornamentControls();
   const control = field('ornament-' + key);
-  commit(() => {
-    if (key === 'strokes' && span?.kind === 'tremolo') span.strokes = Number(control.value);
-    else if (item) {
-      if (key === 'upper' || key === 'lower' || key === 'strokes') item[key] = control.value === '' ? undefined : Number(control.value);
-      else item[key] = control.checked || undefined;
-    }
-  }, '', false);
+  if (!targets.length || targets.length !== effectivePicks().length || !targets.every(target => target.keys.includes(key)) || control.value === 'mixed') return;
+  const value = key === 'upper' || key === 'lower' || key === 'strokes' ? (control.value === '' ? undefined : Number(control.value)) :
+    control.checked || undefined;
+  commit(() => targets.forEach(target => target.set(key, value)), '', false);
 };
-const customSymbolSelected = () => selectedPicks().some(pick => pick.kind === 'custom-symbol');
+const customSymbolSelected = () => selectedPicks().some(pick => pick.kind === 'custom-symbol' || pick.kind === 'time-mark');
+function blockedByInputMode(id: string) {
+  return input && repitch && !hasBatchSelection() && blockedInPitchEntry(id);
+}
+function rememberDeleted(){
+  if(unfocused||graceEdit||signSelection)return;
+  const picks=effectivePicks();
+  if(!picks.length)return;
+  if(picks.every(p=>p.kind==='mark'&&p.field==='lyric')){
+    const rows=structuredClone(collectLyricRows(picks));
+    if(rows.length)planRepeat({label:'放置已删除的歌词',run:()=>{
+      const keep=lyricClipboard;try{lyricClipboard=rows;pasteLyricSelection();}finally{lyricClipboard=keep;}
+    }});
+    return;
+  }
+  if(picks.length===1&&copyPolicy(picks[0])==='appearance')return;
+  const clip=picks.length===1&&copyPolicy(picks[0])!=='content'?copyDirect(picks[0],true):copySelection(false,false,true);
+  if(clip){
+    const data=structuredClone(clip);
+    planRepeat({label:'放置已删除的内容',run:()=>pasteSelection(structuredClone(data))});
+  }
+}
 function clear() {
+  rememberDeleted();
   if (graceEdit) { deleteGraceGap(false); return; }
-  if (signSelection) { deleteSignature(); return; }
+  if (signSelection && !scopedTypes()?.types.size) { deleteSignature(); return; }
   if (unfocused) return;
   const picked = selectedPicks();
+  const details = rhythmDetails();
+  if (details.length) {
+    if (details.every(p => p.field === 'dot')) editDetailDots(details, 0);
+    else clipboardFeedback('减时线由时值生成。请调整时值，或在属性中设置分断与合并。');
+    return;
+  }
+  if (picked.length === 1 && ['staff-guide','folio','lyric-hyphen','grace-attach','page-object','layout-gap'].includes(picked[0].kind)) { commit(()=> { removeElements(picked); selection=null; selectedItems=null; }); return; }
+  const passage = passageBounds();
+  if (passage && picked.some(pick => rhythmPickInterval(pick))) {
+    commit(() => {
+      removePassageElements(picked, passage);
+      selection = range = rangeTip = selectedItems = lyricAnchor = lyricFocus = null;
+    });
+    return;
+  }
   if (picked.length && picked.every((element): element is ExtensionPick => element.kind === 'extension')) {
     const earliest = [...picked].sort((a, b) => a.at - b.at)[0];
     const token = extensionToken(earliest);
@@ -1402,7 +2245,7 @@ function clear() {
     commit(() => { removeElements(picked); selection = range = selectedItems = lyricAnchor = lyricFocus = null; });
     return;
   }
-  const element = selection ?? picked[0];
+  const element = picked[0] ?? selection;
   if (element?.kind === 'bar-fermata') {
     commit(() => { removeElements([element]); selection = null; });
     return;
@@ -1416,7 +2259,7 @@ function clear() {
     if (!button('reset-placement').hidden) button('reset-placement').click();
     return;
   }
-  if (element?.kind === 'tempo-mark' || element?.kind === 'tempo-line' || element?.kind === 'chord-symbol' || element?.kind === 'route') {
+  if (element?.kind === 'tempo-mark' || element?.kind === 'tempo-line' || element?.kind === 'chord-symbol' || element?.kind === 'time-mark' || element?.kind === 'route') {
     commit(() => { removeElements([element]); selection = null; });
     return;
   }
@@ -1438,7 +2281,7 @@ function clear() {
     commit(() => { score.endings?.splice(element.index, 1); selection = null; });
     return;
   }
-  if (element?.kind === 'generated-tie') return;
+  if (element?.kind === 'generated-tie') { commit(()=>{removeElements([element]);selection=null;}); return; }
   if (element?.kind === 'lane-name' || element?.kind === 'divisi-brace') {
     commit(() => updateAppearance(element, { ...appearanceOf(score, element), visible: false }));
     return;
@@ -1449,7 +2292,7 @@ function clear() {
     return;
   }
   if (element?.kind === 'span') {
-    commit(() => { score.spans.splice(element.index, 1); selection = null; });
+    commit(() => { deleteSpans(new Set([element.index])); selection = null; });
     return;
   }
   if (element?.kind === 'mark' || element?.kind === 'custom-symbol') {
@@ -1457,7 +2300,7 @@ function clear() {
     return;
   }
   if (element && element.kind !== 'pitch') return;
-  const tokens = chosenTokens().filter(token => token.note.pitches.length);
+  const tokens = chosenTokens().filter(token => token.note.pitches.length || token.note.unpitched || token.note.placeholder);
   if (tokens.length) commit(() => {
     for (const token of tokens) clearFragment(token, element?.kind === 'pitch' ? element.index : undefined);
     selection = null;
@@ -1465,48 +2308,42 @@ function clear() {
 }
 
 const documentLabel = (doc: ScoreDocument) => doc.fileLabel || doc.master.title || '未命名乐谱';
-function dirtyDocument(doc: ScoreDocument) { return doc.baseline !== JSON.stringify(doc.master); }
-function documentScore(doc: ScoreDocument, part = '') {
-  const linked = doc.master.linkedParts?.find(item => item.id === part);
-  return linked ? editablePart(doc.master, linked) : doc.master;
-}
-function persistEdit() {
-  if (activePart) activeDocument.master = mergePartEdit(activeDocument.master, activePart, score);
-  else {
-    if (score.linkedParts?.length) ensurePartAnchors(score);
-    activeDocument.master = score;
-  }
-  if (!documents.includes(activeDocument)) documents.push(activeDocument);
-  activeDocument.revision++;
-}
 function resetDocumentInput() {
+  pendingTimeMark = undefined;
   finishInputSlur();
   resetOneNoteSettings();
   graceEdit = undefined;
   inputTuplets.clear();
   pendingMarks.clear();
   lastClick = lastTextClick = null;
-  chord = input = false;
+  chord = input = repitch = repitchFinished = repitchSegment = false;
+  repitchIndex = 0;
   value = QUARTER;
+  writtenFocus=undefined;octaveOverride=false;
   dots = octave = 0;
 }
 function activateDocument(next: ScoreDocument, part = '') {
+  pageTextSession?.finish();
+  cancelObjectPlacement();
   if (inline) finishInline(true);
   resetDocumentInput();
+  if(next!==activeDocument||activePart!==part&&!sheetDialog.classList.contains('reviewing'))sheetDialog.close();
+  if(next!==activeDocument)get<HTMLDialogElement>('export-review').close();
   const desk = get('desk');
-  activeDocument.views.set(activePart, { cursor, pick: selection, picks: selectedItems, anchor: range, signature: signSelection,
-    zoom, scrollTop: desk.scrollTop, scrollLeft: desk.scrollLeft, unfocused, revision: activeDocument.revision });
+  activeDocument.views.set(activePart, { cursor, pick: selection, picks: selectedItems, anchor: range, tip: rangeTip, signature: signSelection,
+    view: viewChoice, zoom, scrollTop: desk.scrollTop, scrollLeft: desk.scrollLeft, unfocused, revision: activeDocument.revision });
   stopPlayback();
   if (mixPanel.open) mixPanel.close();
   field('loop').checked = false;
   button('loop-toggle').setAttribute('aria-pressed', 'false');
-  field('loop-from').value = field('loop-to').value = '';
+  loopSpan=undefined; field('loop-from').value = field('loop-to').value = '';
   verseNumber = 1;
   layoutPage = 0;
   const projected = documentScore(next, part);
   const view = next.views.get(part);
   const previousSelection = view?.revision === next.revision ? view : undefined;
   activeDocument = next;
+  lastAction=documentActions.get(next);
   activePart = part;
   if (part && !next.partOrder.includes(part)) next.partOrder.push(part);
   undo = next.undo;
@@ -1514,9 +2351,11 @@ function activateDocument(next: ScoreDocument, part = '') {
   mix = next.mix;
   soloLanes = undefined;
   score = projected;
+  loadMixer();
   cursor = view && score.lanes.some(lane => lane.id === view.cursor.lane)
     ? view.cursor : { lane: score.lanes.find(lane => !lane.parent)!.id, at: 0 };
   range = previousSelection?.anchor ?? null;
+  rangeTip = previousSelection?.tip ?? null;
   selection = previousSelection?.pick ?? null;
   selectedItems = previousSelection?.picks ?? null;
   signSelection = previousSelection?.signature ?? null;
@@ -1524,7 +2363,8 @@ function activateDocument(next: ScoreDocument, part = '') {
   unfocused = view?.unfocused ?? false;
   pickedEndpoint = undefined;
   systemFocus = systemLane = undefined;
-  zoom = view?.zoom ?? defaultZoom();
+  viewChoice=view?.view??'';
+  zoom = view?.zoom ?? initialZoom();
   message = '';
   recover();
   render();
@@ -1543,22 +2383,27 @@ function replace(next: Score, persisted = false, fileLabel?: string, rightOf?: S
 }
 
 type FileSaveHost = {
-  saveProject?: (params: { key: string; name: string; content: string }) => Promise<{ name: string } | null>;
+  saveProject?: (params: { key: string; name: string; content: string | ArrayBuffer }) => Promise<{ name: string } | null>;
   registerOpenedProject?: (key: string, file: File) => Promise<boolean>;
 };
 function projectFilename(name: string) { return (name.trim().replace(/[\\/:*?"<>|]/g, '_') || '未命名乐谱') + '.shupu'; }
 const scoreFileTitle = (name: string) => name.replace(/(?:\.shupu|(?:\.jianpu)?\.json)$/iu, '');
+function validateSaveKeys(doc: ScoreDocument) {
+  if (doc.master.key !== undefined && !isKeySignature(doc.master.key))
+    throw Error('工程尚未保存：请修正标题区调号。');
+  const invalidBar = doc.master.measures.findIndex(bar => bar.key !== undefined && !isKeySignature(bar.key));
+  if (invalidBar >= 0) throw Error(`工程尚未保存：请修正第 ${invalidBar + 1} 个小节的调号。`);
+}
 async function saveDocument(doc: ScoreDocument, saveAs = false) {
   const desktop = (window as Window & { desktopScore?: FileSaveHost }).desktopScore;
   let name = projectFilename(documentLabel(doc));
   try {
-    if (doc.master.key !== undefined && !isKeySignature(doc.master.key))
-      throw Error('工程尚未保存：请修正标题区调号。');
-    const invalidBar = doc.master.measures.findIndex(bar => bar.key !== undefined && !isKeySignature(bar.key));
-    if (invalidBar >= 0) throw Error(`工程尚未保存：请修正第 ${invalidBar + 1} 个小节的调号。`);
-    const content = JSON.stringify(doc.master);
+    validateSaveKeys(doc);
+    const baseline = scoreJSON(doc);
+    const saved = await writeProjectFile(doc.master);
     if (desktop?.saveProject) {
       const key = saveAs ? uid() : doc.saveKey ?? uid();
+      const content = typeof saved === 'string' ? saved : await saved.arrayBuffer();
       const result = await desktop.saveProject({ key, name, content });
       if (!result) return false;
       doc.saveKey = key;
@@ -1569,13 +2414,20 @@ async function saveDocument(doc: ScoreDocument, saveAs = false) {
         if (requested === null) return false;
         name = projectFilename(scoreFileTitle(requested));
       }
-      downloadSheet(new Blob([content], { type: 'application/json' }), name);
+      downloadSheet(typeof saved === 'string' ? new Blob([saved], { type: 'application/json' }) : saved, name);
     }
     if (saveAs || desktop?.saveProject) doc.fileLabel = scoreFileTitle(name);
-    if (desktop?.saveProject) doc.baseline = content;
+    if (desktop?.saveProject) doc.baseline = baseline;
     recover();
     renderDocumentTabs();
     get('status').textContent = desktop?.saveProject ? '工程已保存。' : '已请求下载工程。';
+    if(!desktop?.saveProject&&closingDocument!==doc&&dirtyDocument(doc)){
+      const saved=settingsButton('确认已下载',()=>{
+        doc.baseline=baseline;renderDocumentTabs();recover();saved.remove();
+        get('status').textContent=dirtyDocument(doc)?'上次下载后还有新修改。':'已确认保存。';
+      });
+      get('status').append(saved);
+    }
     return true;
   } catch (error) {
     get('status').textContent = (error as Error).message;
@@ -1612,7 +2464,7 @@ function removeDocument(doc: ScoreDocument) {
   const index = documents.indexOf(doc);
   if (index < 0) return;
   documents.splice(index, 1);
-  if (activeDocument === doc) activateDocument(documents[Math.min(index, documents.length - 1)] ?? makeDocument(newScore(), true));
+  if (activeDocument === doc) activateDocument(documents[Math.min(index, documents.length - 1)] ?? makeDocument({...newScore(),rules:newRules()}, true));
   else { recover(); renderDocumentTabs(); }
 }
 function closeDocument(doc: ScoreDocument) {
@@ -1716,13 +2568,19 @@ function renderDocumentTabs() {
   }));
 }
 
+function acceptScoreSize(count: number, voices: number, notes = 0) {
+  return !checkScoreSize(count, voices, notes) ||
+    window.confirm('这份乐谱有 ' + count + ' 小节、' + voices + ' 个常设声部，排版和编辑可能较慢。继续吗？');
+}
+
 button('open').onclick = () => field('file').click();
 field('file').onchange = async () => {
   const file = field('file').files?.[0];
   try {
     if (file) {
-      if (file.size > 10_000_000) throw new Error('工程文件太大。');
-      const doc = replace(openScore(await file.text()), true, scoreFileTitle(file.name));
+      const loaded = await openProjectFile(file);
+      if (!acceptScoreSize(loaded.measures.length, loaded.lanes.filter(l => !l.parent).length, loaded.notes.length)) return;
+      const doc = replace(loaded, true, scoreFileTitle(file.name));
       const desktop = (window as Window & { desktopScore?: FileSaveHost }).desktopScore;
       if (desktop?.registerOpenedProject) {
         const key = uid();
@@ -1743,11 +2601,17 @@ field('music-file').onchange = async () => {
   if (!file) return;
   button('import').disabled = true;
   try {
-    importSource = { source: await readMusicFile(file), name: file.name };
+    const jp = /\.jpwabc$/i.test(file.name);
+    field('import-beams').closest('label')!.hidden = jp;
     field('import-beams').checked = preferences.beams;
-    imported = importMusicXML(importSource.source, file.name, preferences.beams);
+    importSource = undefined;
+    if (jp) imported = importJPWABC(await readJPWABC(file), file.name);
+    else {
+      importSource = { source: await readMusicFile(file), name: file.name };
+      imported = importMusicXML(importSource.source, file.name, preferences.beams);
+    }
     const { score, warnings } = imported;
-    get('import-info').textContent = `${score.title} · ${score.measures.length} 小节。转调和变拍随小节保留。`;
+    get('import-info').textContent = `${score.title} · ${exchangeSummary(score)}。${jp ? "JP-Word 简谱转换后请核对节奏、歌词和声部分组。" : "转调和变拍随小节保留。"}`;
     get('import-parts').replaceChildren(...score.lanes.filter(lane => !lane.parent).map(lane => {
       const label = document.createElement('label');
       const input = document.createElement('input');
@@ -1766,7 +2630,7 @@ field('music-file').onchange = async () => {
     }));
     get<HTMLDetailsElement>('import-warnings').open = warnings.length > 0 && warnings.length <= 6;
     importReview.returnValue = '';
-    if (preferences.reviewImport) importReview.showModal();
+    if (preferences.reviewImport || (jp && warnings.length)) importReview.showModal();
     else { importReview.returnValue = 'import'; finishMusicImport(); }
   } catch (error) {
     message = error instanceof Error ? error.message : String(error);
@@ -1786,6 +2650,7 @@ function finishMusicImport() {
     imported = importMusicXML(importSource.source, importSource.name, field('import-beams').checked);
   importSource = undefined;
   const next = imported.score;
+  next.rules??=newRules();
   next.spacing = score.spacing;
   next.textStyles = score.textStyles;
   next.engravingStyle = score.engravingStyle;
@@ -1800,37 +2665,123 @@ function finishMusicImport() {
   pruneTies(next);
   const count = imported.warnings.length;
   imported = undefined;
+  if (!acceptScoreSize(next.measures.length, next.lanes.filter(l => !l.parent).length, next.notes.length)) return;
   replace(next);
   message = `已导入 ${chosen.size} 个声部，共 ${next.measures.length} 小节${count ? `；有 ${count} 项导入提示` : ''}。`;
   render();
 };
 button('save').onclick = save;
-function launchExport(part: LinkedPart | null | undefined = activeDocument.master.linkedParts?.find(item => item.id === activePart)) {
-  let result: ReturnType<typeof exportMusicXML>;
+let reviewWatch:(()=>void)|undefined;
+function launchExport(part: LinkedPart | null | undefined = activeDocument.master.linkedParts?.find(item => item.id === activePart), jp = false, fromSheet=false) {
+  const dialog=fromSheet?sheetDialog:get<HTMLDialogElement>('export-review');
+  const container=fromSheet?get('sheet-check'):dialog;
+  const owner=activeDocument;
+  let revision=owner.revision;
+  let blob: Blob;
+  let warnings: string[], details: ReturnType<typeof exportJPWABC>['details'];
+  const suffix = jp ? '.jpwabc' : '.musicxml';
   const master = activeDocument.master;
-  try { result = exportMusicXML(part ? partScore(master, part) : master); }
+  try {
+    const view = part ? partScore(master, part) : master;
+    const placeholders = view.notes.some(note => note.placeholder);
+    const source = placeholders ? withoutPlaceholderSigns(view) : view;
+    if (jp) {
+      const result = exportJPWABC(source);
+      warnings = result.warnings;
+      details = result.details;
+      blob = new Blob([encodeJPWABC(result.text)], { type: 'application/octet-stream' });
+    } else {
+      const result = exportMusicXML(source);
+      warnings = result.warnings;
+      details = result.details;
+      blob = new Blob([result.xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' });
+    }
+    if(placeholders){
+      const items=view.notes.filter(n=>n.placeholder),title=items.length+' 个待填音按休止写入。';
+      details.set(title,items.map(n=>({kind:'pitch',id:n.id,at:n.at,index:0})));warnings.push(title);
+    }
+    (fromSheet?container.querySelector('strong')!:get('exchange-summary')).textContent='源谱 · '+exchangeSummary(view)+' · '+warnings.length+' 项提示';
+  }
   catch (error) {
-    alert(error instanceof Error ? error.message : String(error));
+    const reason=error instanceof Error?error.message:String(error);
+    if(fromSheet){showExchangeStep(false);get('sheet-export-status').textContent=reason;}else alert(reason);
     return;
   }
-  const dialog = get<HTMLDialogElement>('export-review');
-  get('export-notices').replaceChildren(...result.warnings.map(text => {
-    const item = document.createElement('li');
-    item.textContent = text;
-    return item;
+  if(!fromSheet)dialog.querySelector('h2')!.textContent = jp ? '导出 JP-Word 简谱' : '导出 MusicXML';
+  container.querySelector('p')!.textContent = jp ? '实验性转换。JP-Word 会重新排版，请保留 .shupu 工程并核对声部、歌词及连线。' : '交换音高、时值、声部与记号。MuseScore 会按五线谱显示；简谱工程和 PDF 不受影响。';
+  const download=fromSheet?button('sheet-download'):dialog.querySelector<HTMLButtonElement>('button[value="download"]')!;
+  download.textContent = '下载 ' + suffix;
+  const refresh=()=>launchExport(part?owner.master.linkedParts?.find(p=>p.id===part.id)??null:null,jp,fromSheet);
+  const jump=(p:ElementSelection)=>{
+    if(owner!==activeDocument||revision!==owner.revision){refresh();return;}
+    if((part?.id??'')!==activePart)activateDocument(owner,part?.id??'');
+    const row=displayedObjects().find(r=>appearanceKey(r.pick)===appearanceKey(p));
+    if(!row){get('status').textContent='此项没有独立的可见位置，请在对应页面或声部中检查。';return;}
+    const at=row.at??cursor.at;
+    navigateTo(Math.max(0,prepared.measures.findIndex(b=>b.end>at)),row.lane,at,p);
+  };
+  const matched=(text:string)=>{
+    const rows=displayedObjects();
+    return rows.filter(({pick:p})=>{
+      const look=appearanceOf(score,p);
+      if(text.includes('手调'))return !!look?.placement;
+      if(text.includes('不参与排版'))return look?.layout===false;
+      if(text.includes('隐藏'))return look?.visible===false;
+      if(text.includes('待填音'))return p.kind==='pitch'&&pickToken(p)?.note.placeholder;
+      if(text.includes('房子'))return p.kind==='ending';
+      if(text.includes('分字节奏'))return p.kind==='mark'&&p.field==='lyric'&&score.notes.find(n=>n.id===p.id)?.verses?.some(v=>v.align||v.rhythm);
+      if(text.includes('增时线文字'))return p.kind==='mark'&&p.extension!==undefined;
+      if(text.includes('歌词导航'))return p.kind==='span'&&score.spans[p.index]?.lyricFlow||p.kind==='pitch'&&pickToken(p)?.note.lyricFlow;
+      return false;
+    }).map(row=>row.pick);
+  };
+  (fromSheet?container.querySelector('ul')!:get('export-notices')).replaceChildren(...warnings.map(text=>{
+    const li=document.createElement('li'),list=document.createElement('details'),summary=document.createElement('summary');
+    const risk=/不写入|未写入|不保留|无法保留|略过/.test(text)?'未保留':/时值|发音|反复|音高|配位|播放|歌词导航/.test(text)?'核对音乐':'转换提示';
+    summary.textContent=risk+' · '+text;list.append(summary);li.append(list);
+    list.ontoggle=()=>{
+      if(!list.open||list.children.length>1||!dialog.open)return;
+      if(owner!==activeDocument||revision!==owner.revision){refresh();return;}
+      if((part?.id??'')!==activePart)activateDocument(owner,part?.id??'');
+      const rows=new Map(displayedObjects().map(r=>[appearanceKey(r.pick),r]));
+      const picks=details.get(text)??matched(text);
+      const unique=new Map(picks.map(p=>[appearanceKey(p),p]));
+      for(const [key,p] of unique){
+        const row=rows.get(key),o=p.kind==='page-object'?pageObject(p.id):undefined;
+        const label=[o?'第 '+(o.page)+' 页':undefined,row?.at!==undefined?beatLabel(row.at):undefined,score.lanes.find(l=>l.id===row?.lane)?.name,
+          o?.decoration==='watermark'?'水印':o?.decoration==='background'?'背景图':selectionTypeLabel(selectionType(p))].filter(Boolean).join(' · ');
+        const b=settingsButton(label,()=>jump(p),!row);b.title=row?'在谱面定位':'当前谱面不可选';list.append(b);
+      }
+      if(!unique.size)list.append('此提示适用于格式转换，原工程中的内容仍保留。');
+    };
+    return li;
   }));
+  const sendFile=()=>{
+    if(owner!==activeDocument)return;
+    if(revision!==owner.revision){refresh();return;}
+    const link=document.createElement('a');
+    const url=URL.createObjectURL(blob);
+    link.href=url;
+    link.download=([master.title,part?.name].filter(Boolean).join('-').trim().replace(/[\\/:*?"<>|]/g,'_')||'合唱谱')+suffix;
+    link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    if(fromSheet)dialog.close();
+  };
+  const stale=()=>{if(dialog.open&&revision!==owner.revision)download.textContent='更新检查结果';};
+  if(fromSheet&&!warnings.length){sendFile();return}
+  if(fromSheet){
+    showExchangeStep(true);
+    download.onclick=sendFile;
+  }else dialog.querySelector<HTMLButtonElement>('button[value="cancel"]')!.textContent='关闭';
+  reviewWatch?.();reviewWatch=()=>document.removeEventListener('score-refreshed',stale);
+  document.addEventListener('score-refreshed',stale);
+  if(fromSheet)return;
   dialog.returnValue = '';
   dialog.onclose = () => {
-    if (dialog.returnValue !== 'download') return;
-    const blob = new Blob([result.xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = ([master.title, part?.name].filter(Boolean).join('-').trim().replace(/[\\/:*?"<>|]/g, '_') || '合唱谱') + '.musicxml';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    document.removeEventListener('score-refreshed',stale);
+    if(owner!==activeDocument||dialog.open)return;
+    if(dialog.returnValue==='download')sendFile();
   };
-  dialog.showModal();
+  if(!dialog.open)dialog.show();
 }
 const spacingNames = {
   note: '最小音符间距', bar: '最小小节留白', voice: '最小声部间距', system: '最小谱组间距',
@@ -1921,7 +2872,7 @@ function renderSystemPanel() {
       const key = JSON.stringify(item);
       if (options.has(key)) return;
       const name = (lane: string) => score.lanes.find(row => row.id === lane)?.name ?? lane;
-      const label = item ? `${{ bracket: '粗括号', brace: '花括号', square: '细方括号' }[item.type]} · ${name(item.top)} – ${name(item.bottom)}` : '本行隐藏此括号';
+      const label = item ? `${{ bracket: '直连谱号', brace: '花连谱号', square: '辅助连谱号' }[item.type]} · ${name(item.top)} – ${name(item.bottom)}` : '本行隐藏此括号';
       options.set(key, { item, label: `${label}（第 ${prepared.measures[first + index].number} 小节的设定）` });
     });
     const choices = [...options.values()];
@@ -2083,6 +3034,7 @@ function renderPageSettings(count: number) {
   }
   if (layoutPage && !pages.includes(layoutPage)) layoutPage = 0;
   pageScope.value = String(layoutPage);
+  get('format-chord-gap').hidden = !!layoutPage;
   const override = overrides[layoutPage];
   const global = pageLayout(score, 0).spacing;
   field('score-scale').value = String(score.scalePercent ?? 100);
@@ -2104,7 +3056,7 @@ function renderPageSettings(count: number) {
   bottomAlignment.value = alignment === undefined ? 'inherit' : alignment ? 'on' : 'off';
   bottomAlignment.options[0].text = `沿用全谱（${score.justifyBottom === false ? '关闭' : '开启'}）`;
   button('reset-spacing').textContent = layoutPage ? '清除本页设置' : '恢复全谱默认间距';
-  button('reset-spacing').disabled = layoutPage ? !override : !score.spacing;
+  button('reset-spacing').disabled = layoutPage ? !override : !score.spacing && score.engravingStyle?.chordGap === undefined;
 }
 function changePageSettings(edit: (settings: PageLayout) => void) {
   const pages = (score.pageLayouts ??= {});
@@ -2166,39 +3118,21 @@ for (const key of Object.keys(spacingNames) as SpacingField[]) {
   const group = key in legacyMargins ? 'margins' : key === 'note' || key === 'bar' ? 'horizontal' : 'vertical';
   get('spacing-' + group).append(styleValue(spacingNames[key], control, reset));
 }
-button('reset-spacing').onclick = () => commit(() => {
-  if (layoutPage) changePageSettings(settings => { delete settings.spacing; delete settings.justifyBottom; });
-  else delete score.spacing;
-}, '', false);
+button('reset-spacing').onclick = () => {
+  commit(() => {
+    if (layoutPage) changePageSettings(settings => { delete settings.spacing; delete settings.justifyBottom; });
+    else {
+      delete score.spacing;
+      delete score.engravingStyle?.chordGap;
+    }
+  }, '', false);
+  if (!layoutPage && formatDialog.open) renderFormatting();
+};
 const meterDialog = get<HTMLDialogElement>('meter-dialog');
 const keyDialog = get<HTMLDialogElement>('key-dialog');
 let measureTarget = 0;
 let forceVisibleMeter = false;
 const selectField = (id: string) => get<HTMLSelectElement>(id);
-function commonValue<T>(values: T[]) {
-  return values.every(value => value === values[0]) ? values[0] : undefined;
-}
-function displaySelect(control: HTMLSelectElement, values: (string | number)[], fallback = '') {
-  const mixed = values.length > 1 && commonValue(values) === undefined;
-  let marker = [...control.options].find(option => option.value === 'mixed');
-  if (mixed && !marker) {
-    marker = new Option('混合', 'mixed');
-    marker.disabled = true;
-    control.add(marker, 0);
-  }
-  if (marker) marker.hidden = !mixed;
-  control.value = mixed ? 'mixed' : String(values[0] ?? fallback);
-}
-function displayField(control: HTMLInputElement, values: (string | number)[], placeholder = '') {
-  const value = commonValue(values);
-  control.value = String(value ?? '');
-  control.placeholder = value === undefined && values.length > 1 ? '混合' : placeholder;
-}
-function displayCheck(control: HTMLInputElement, values: boolean[]) {
-  const value = commonValue(values);
-  control.checked = value ?? false;
-  control.indeterminate = values.length > 1 && value === undefined;
-}
 function targetMeasure() {
   if (selection?.kind === 'barline' || selection?.kind === 'bar-fermata' || selection?.kind === 'break') return Math.max(0, selection.index - 1);
   if (selection?.kind === 'signature' || selection?.kind === 'measure-number') return selection.index;
@@ -2325,6 +3259,8 @@ function readBarFields() {
     step, numberDisplay: selectField('bar-number-display').value as NumberDisplay,
     highlights: new Map(draft.highlights).set(lane, enabled ? { color: field('bar-highlight-color').value, opacity } : null)
   };
+  next.key.centerShift=draft.key.centerShift;
+  if(next.key.degree===draft.key.degree&&next.key.fifths===draft.key.fifths)next.key.spelling=draft.key.spelling;
   if (next.pickup && barLength(next, index) >= meterLength(next.printed)) throw Error('弱起须短于谱面拍号。');
   return next;
 }
@@ -2408,13 +3344,22 @@ function pendingBars(except?: number) {
       });
   }).sort(([a], [b]) => b - a);
 }
+function resizeMeasure(index: number, length: number, keepMusic: boolean, before: ReturnType<typeof measureTable>[number]) {
+  if (!keepMusic && length < before.length) {
+    const cut = before.start + length;
+    const affected = score.notes.filter(note => note.at < before.end && tickEnd(note) > cut && measureNoteHasContent(note));
+    if (affected.length && !confirm('第 ' + before.number + ' 小节有 ' + affected.length + ' 个音符或带记号的休止会被截短或删除。确定移除缩短的拍位？'))
+      throw Error('已取消小节缩短。');
+  }
+  setMeasureLength(score, index, length, keepMusic);
+}
 function applyPendingBars(changes: [number, MeasureDraft][]) {
   const previousSteps = new Map(changes.map(([index]) => [index, displayedStep(index)]));
   for (const [index, draft] of changes) {
     const measure = score.measures[index];
     const before = measureTable(score)[index];
     const length = barLength(draft, index);
-    if (length !== before.length) setMeasureLength(score, index, length, draft.keepMusic);
+    if (length !== before.length) resizeMeasure(index, length, draft.keepMusic, before);
     if (draft.mode !== 'keep' || !meterIs(draft.printed, before.meter)) {
       const oldActual = actualMeterOf(before);
       const actual = draft.mode === 'custom' ? draft.actual : draft.mode === 'printed' ? undefined : before.actualMeter ??
@@ -2544,7 +3489,7 @@ function applyMeter(index: number, printed: Meter, actual: Meter | undefined, pi
     const keepOldPickup = !editActual && before[at].pickup || at > first && before[at].pickup;
     const inheritedLength = (!editActual || at !== first) && before[at].length !== meterLength(before[at].meter)
       ? before[at].length : meterLength(printed);
-    if (!keepOldPickup) setMeasureLength(score, at, item.actualMeter ? meterLength(item.actualMeter) : inheritedLength, keep);
+    if (!keepOldPickup) resizeMeasure(at, item.actualMeter ? meterLength(item.actualMeter) : inheritedLength, keep, measureTable(score)[at]);
   }
   cursor.at = measureTable(score)[first].start;
   selection = range = null;
@@ -2566,7 +3511,115 @@ meterDialog.onclose = () => {
     if (header) selection = { kind: 'signature', index: 0, field: 'meter', header: true };
   });
 };
-function fillKeys(fifths = 0) {
+// Change the absolute reference only at the start. Keep all part-to-part octave differences.
+function applyReference(doc:Pick<Score,'lanes'> & Partial<Pick<Score,'notes'>>, delta:number, transpose:boolean){
+  if(!delta)return;
+  const shift=(n:number)=>{
+    if(n+delta<0||n+delta>8)throw Error('移位会超出 0 至 8 八度的范围，请分别调整声部。');
+    return n+delta;
+  };
+  for(const lane of doc.lanes){
+    if(lane.displayOctave!==undefined)lane.displayOctave=shift(lane.displayOctave);
+    lane.octave=shift(lane.octave);
+  }
+  if(transpose)for(const note of doc.notes ?? []){
+    for(const part of [note,...note.grace?.before?.notes??[],...note.grace?.after?.notes??[]])
+      for(const pitch of part.pitches)pitch.octave=shift(pitch.octave);
+  }
+}
+function pitchList(degree:HTMLSelectElement,keys:HTMLSelectElement,lanes:Lane[],format:string,current?:KeySignature,bar?:number){
+  const list=document.createElement('select');
+  const initial=notationOctaveCenter(lanes.find(l=>!l.parent)??{id:'',name:'',octave:4});
+  const label=document.createElement('div');
+  label.append(choice('首声部无点音位',list));
+  const sync=()=>{
+    const center=list.value?Number(list.value.split(':')[0]):initial+(current?.centerShift??0);
+    const base=Number(degree.value) as 1|6;
+    if(base!==1&&base!==6)return;
+    const signatures:KeySignature[]=Array.from({length:15},(_,i)=>({degree:base,fifths:i-7}));
+    for(const letter of 'CDEFGAB')for(const suffix of ['♭','♯']){
+      const spelling=letter+suffix;
+      if(signatures.some(k=>keyName(k).endsWith('='+spelling)))continue;
+      const match=signatures.find(k=>isKeySignature({...k,spelling}));
+      if(match)signatures.push({...match,spelling});
+    }
+    const rows=signatures.flatMap(key=>Array.from({length:9},(_,octave)=>{
+      const sound=octave*12+keyTonic(key)+(base===6?9:0);
+      return {sound,option:new Option(base+'='+writtenKey(key,octave,format),octave+':'+key.fifths+':'+(key.spelling??''))};
+    }));
+    list.replaceChildren(...rows.sort((a,b)=>a.sound-b.sound).map(r=>r.option));
+    list.value=center+':'+keys.value+':';
+  };
+  sync();
+  if(current?.spelling && current.degree===Number(degree.value)&&current.fifths===Number(keys.value)){
+    const option=Array.from(list.options).find(o=>o.value===(initial+(current.centerShift??0))+':'+keys.value+':'+current.spelling);
+    if(option)option.selected=true;
+  }
+  list.onchange=()=>keys.value=list.value.split(':')[1];
+  keys.addEventListener('change',sync);
+  degree.addEventListener('change',sync);
+  let cleanup=()=>{};
+  const previous=bar?prepared.measures[bar-1].key:undefined;
+  const problem=document.createElement('output');
+  const setShift=(key:KeySignature)=>{
+    const shift=Number(list.value.split(':')[0])-initial;
+    if(shift)key.centerShift=shift;
+    if(list.value.split(':')[2])key.spelling=list.value.split(':')[2];
+  };
+  if(previous){
+    const base=initial+(previous.centerShift??0);
+    const row=document.createElement('div');row.className='interval-row';
+    const select=(title:string,options:string[])=>{
+      const el=document.createElement('select');el.setAttribute('aria-label',title);
+      el.replaceChildren(...options.map(o=>new Option(o,o)));row.append(el);return el;
+    };
+    const direction=select('方向',['上方','下方']),quality=select('性质',[]),distance=select('度数',Array.from({length:8},(_,i)=>(i+1)+'度'));
+    const update=(n:number,q=quality.value)=>{
+      const choices=qualities(n);quality.replaceChildren(...choices.map(t=>new Option(t,t)));
+      if(choices.includes(q))quality.value=q;
+    };
+    const reflect=()=>{
+      problem.textContent='';
+      const next=readKeyFields(degree.value,keys.value);setShift(next);
+      const match=describeInterval(previous,base,next,initial+(next.centerShift??0));
+      direction.value=match?.dir===-1?'下方':'上方';
+      update(match?.n??1,match?.q);
+      distance.value=match?match.n+'度':'';
+      if(!match)problem.textContent='此音位可直接应用，超出常用一至八度音程选项。';
+    };
+    const adjust=()=>{
+      const n=parseInt(distance.value)||1;
+      update(n);
+      const v=byInterval(previous,base,direction.value==='上方'?1:-1,n,quality.value,Number(degree.value) as 1|6);
+      if(!v){problem.textContent='所选音程超出音域或需要重升重降，请重新选择。';list.setCustomValidity(problem.textContent);return;}
+      list.setCustomValidity('');problem.textContent='';
+      keys.value=String(v.key.fifths);
+      list.value=v.center+':'+v.key.fifths+':'+(v.key.spelling??'');
+      distance.value=n+'度';
+    };
+    label.append(choice('相对前调（无点 1 = '+writtenKey({...previous,degree:1,spelling:previous.degree===1?previous.spelling:undefined},base,format)+'）',row),problem);
+    direction.onchange=quality.onchange=distance.onchange=adjust;
+    for(const el of [keys,list,degree])el.addEventListener('change',reflectValid);
+    function reflectValid(){list.setCustomValidity('');reflect();}
+    cleanup=()=>{for(const el of [keys,list,degree])el.removeEventListener('change',reflectValid);};
+    reflect();
+  }
+  return {label,list,spell:(key:KeySignature)=>{
+      if(bar!==undefined){
+        if(!list.value||!list.validity.valid)throw Error('请选择有效的首声部无点音位。');
+        setShift(key);
+        for(const l of score.lanes.filter(l=>!l.parent))for(const x of [l.octave,l.displayOctave??l.octave]){
+          const value=x+(key.centerShift??0);
+          if(value<0||value>8)throw Error('部分声部的无点音位超过可用范围。');
+        }
+      }
+      const spelling=list.value.split(':')[2];
+      if(spelling&&isKeySignature({...key,spelling}))key.spelling=spelling;
+    },delta:()=>list.value?Number(list.value.split(':')[0])-initial:0,
+    remove:()=>{cleanup();label.remove();keys.removeEventListener('change',sync);degree.removeEventListener('change',sync)}};
+}
+let setupReference:ReturnType<typeof pitchList>|undefined,keyReference:ReturnType<typeof pitchList>|undefined;
+function fillKeys(fifths = 0, current=prepared.measures[measureTarget].key) {
   const degree = Number(selectField('key-degree').value) as KeySignature['degree'];
   selectField('key-fifths').replaceChildren(...Array.from({ length: 15 }, (_, index) => {
     const fifths = index - 7;
@@ -2574,8 +3627,16 @@ function fillKeys(fifths = 0) {
     return new Option(`${keyName({ degree, fifths })}（${suffix}）`, String(fifths));
   }));
   selectField('key-fifths').value = String(fifths);
+  keyReference?.remove();keyReference=undefined;
+  {
+    keyReference=pitchList(selectField('key-degree'),selectField('key-fifths'),score.lanes,score.rules?.pitchFormat??'science',current,measureTarget);
+    selectField('key-fifths').closest('label')!.after(keyReference.label);
+  }
 }
-selectField('key-degree').onchange = () => fillKeys(Number(selectField('key-fifths').value));
+selectField('key-degree').onchange = () => {
+  const current=prepared.measures[measureTarget].key;
+  fillKeys(Number(selectField('key-fifths').value),{...current,centerShift:keyReference?.delta()??current.centerShift});
+};
 function openKey(degree: KeySignature['degree'], index = targetMeasure()) {
   lastClick = lastTextClick = null;
   measureTarget = index;
@@ -2591,7 +3652,10 @@ keyDialog.onclose = () => {
     if (selection?.kind === 'signature' && selection.header && selection.field === 'key' && measureTarget === 0)
       (score.titleSignatures ??= {}).key = true;
     const key = readKeyFields(selectField('key-degree').value, selectField('key-fifths').value);
-    setKeySignature(score, measureTarget, key, field('key-only').checked, selectField('key-sound').value === 'transpose');
+    keyReference?.spell(key);
+    const transpose=selectField('key-sound').value==='transpose';
+    setKeySignature(score, measureTarget, key, field('key-only').checked, transpose);
+
   });
 };
 
@@ -2662,12 +3726,16 @@ function renderSignaturePanel(hostId = 'signature-properties', fieldName?: 'key'
     const mode = document.createElement('select');
     mode.append(new Option('保留简谱数字，改绝对音高', 'transpose'), new Option('保留绝对音高，改简谱数字', 'keep'));
     fifths.dataset.titleKeyControl = '';
-    host.replaceChildren(title, choice('唱名基准', degree), choice('调号', fifths), choice('音高处理', mode), settingsButton('应用调号', () => commit(() => {
+    const reference=measures.length===1?pitchList(degree,fifths,score.lanes,score.rules?.pitchFormat??'science',measures[0].key,measures[0].index):undefined;
+    host.replaceChildren(title, choice('唱名基准', degree), choice('调号', fifths), ...reference?[reference.label]:[], choice('音高处理', mode), settingsButton('应用调号', () => commit(() => {
       if (header) (score.titleSignatures ??= {}).key = true;
       for (const item of measures) {
         const key = readKeyFields(degree.value === 'mixed' ? String(item.key.degree) : degree.value,
           fifths.value === 'mixed' ? String(item.key.fifths) : fifths.value);
+        if(!reference)key.centerShift=item.key.centerShift;
+        reference?.spell(key);
         setKeySignature(score, item.index, key, measures.length > 1, mode.value === 'transpose');
+
       }
     }, '', false)));
   } else {
@@ -2705,9 +3773,8 @@ function renderSignaturePanel(hostId = 'signature-properties', fieldName?: 'key'
   if (signs.some(canDeleteSignature)) host.append(settingsButton('删除重复记号', clear));
 }
 function inTitleProperties() {
-  const pick = selection;
-  return pick?.kind === 'header' || pick?.kind === 'signature' && pick.header === true ||
-    pick?.kind === 'tempo-mark' && tempoMark(pick.id)?.at === 0;
+  const pick = propertyPick();
+  return pick?.kind === 'header' && pick.field!=='tempo';
 }
 function renderTitleProperties() {
   const heading = inTitleProperties();
@@ -2716,21 +3783,15 @@ function renderTitleProperties() {
   const tempo = get('tempo-mark-properties');
   if (heading) {
     const initial = prepared.measures[0];
-    get('title-key-summary').textContent = '调号 · ' + keyName(initial.key);
+    get('title-key-summary').textContent = '调号 · ' + keyCaption(score,initial.key);
     get('title-meter-summary').textContent = `拍号 · ${initial.meter.numerator}/${initial.meter.denominator}`;
     const mark = score.tempoMarks?.find(mark => !mark.at && !isSwing(mark));
     get('title-tempo-summary').textContent = '速度 · ' + (mark ? tempoLabel(mark) : `♩ = ${score.tempo}`);
-    if (tempo.parentElement !== get('title-tempo-fields')) get('title-tempo-fields').append(tempo);
-    renderSignaturePanel('title-key-fields', 'key');
-    renderSignaturePanel('title-meter-fields', 'meter');
-    if (selection?.kind === 'signature') {
-      const detail = get(selection.field === 'key' ? 'title-key-fields' : 'title-meter-fields').closest('details')!;
-      detail.open = true;
-      const glyph = get('score').querySelector<SVGGElement>(`[data-title-signature][data-signature-kind="${selection.field}"]`);
-      if (glyph) setPicked(glyph, true);
-    }
-    if (selection?.kind === 'tempo-mark' || selection?.kind === 'header' && selection.field === 'tempo')
-      get('title-tempo-fields').closest('details')!.open = true;
+    for(const k of ['key','meter','tempo'] as const) get('title-'+k+'-summary').onclick=e=>{
+      e.preventDefault();
+      const pick:ElementSelection=k==='tempo'?(mark?{kind:'tempo-mark',id:mark.id}:{kind:'header',field:'tempo'}):{kind:'signature',index:0,field:k,header:true};
+      select({lane:score.lanes[0].id,at:0},false,pick);controls(false);
+    };
   } else {
     // Remove live controls so hidden elements do not duplicate the in-score signature IDs.
     for (const id of ['title-key-fields', 'title-meter-fields']) get(id).replaceChildren();
@@ -2816,6 +3877,7 @@ function renderFormatting() {
     fields.className = 'style-fields';
     fields.append(choice(bilingual ? '西文字体' : '字体', fontPicker(family)),
       ...(bilingual ? [choice('中文字体', fontPicker(chinese))] : []), choice('字号', points));
+    if (role === 'digit') fields.append(engravingField('chordVerticalPercent'));
     if (role === 'measureNumber') {
       const italic = document.createElement('label');
       italic.className = 'check-option';
@@ -2828,15 +3890,13 @@ function renderFormatting() {
     group.append(legend, fields, actions);
     return group;
   };
-  get('format-fonts').replaceChildren(...STYLE_ROLES.filter(role => role !== 'measureNumber' && role !== 'lyric').map(fontGroup));
-  get('format-measure-number').replaceChildren(fontGroup('measureNumber'));
-  get('format-lyrics').replaceChildren(fontGroup('lyric'));
   const labels: Record<keyof EngravingStyle, string> = { arc: '连线线宽', wedge: '渐强渐弱线宽', divisi: '临时分部花括号线宽', continuation: '跨行渐强渐弱最小开口',
+    chordGap: '叠音纵向间距', chordVerticalPercent: '叠音纵向压缩比例（%）',
     graceBefore: '前倚音与主音间距', graceAfter: '后倚音与主音间距', graceBetween: '倚音数字间距',
     graceBeamGap: '倚音减时线到数字间距', graceDotLift: '倚音附点上移', gracePercent: '倚音字号（主音字号的 %）' };
   const engravingField = (key: keyof EngravingStyle) => {
     const number = numberInput(score.engravingStyle?.[key] ?? ENGRAVING_STYLE[key], ...ENGRAVING_LIMITS[key]);
-    number.step = '.05';
+    number.step = key === 'chordVerticalPercent' ? '1' : '.05';
     const reset = settingsButton('↶', () => {
       commit(() => {
         delete score.engravingStyle?.[key];
@@ -2855,6 +3915,11 @@ function renderFormatting() {
     };
     return styleValue(labels[key], number, reset);
   };
+  get('format-fonts').replaceChildren(...STYLE_ROLES.filter(role => role !== 'measureNumber' && role !== 'lyric').map(fontGroup));
+  get('format-chord-gap').replaceChildren(engravingField('chordGap'));
+  renderDecorations();
+  get('format-measure-number').replaceChildren(fontGroup('measureNumber'));
+  get('format-lyrics').replaceChildren(fontGroup('lyric'));
   get('format-engraving').replaceChildren(engravingField('arc'), engravingField('divisi'));
   get('format-wedges').replaceChildren(engravingField('wedge'), engravingField('continuation'));
   get('format-grace-spacing').replaceChildren(engravingField('graceBefore'), engravingField('graceAfter'), engravingField('graceBetween'));
@@ -2868,6 +3933,49 @@ function openFormatting(section?: 'measureNumber') {
   selectStyleTab(section === 'measureNumber' ? button('style-tab-measure') :
     styleTabs.find(tab => tab.getAttribute('aria-selected') === 'true')!);
 }
+function resetScoreStyle(section?:string) {
+  const personal = section==='personal';
+  if (personal && !preferences.defaultStyle) return;
+  commit(()=>{
+    if(!section||personal){
+      const base=personal?structuredClone(preferences.defaultStyle!):newScore();
+      for(const key of styleFields){
+        if(base[key]===undefined)delete score[key];else Object.assign(score,{[key]:base[key]});
+      }
+      score.rules={...notationDefaults,...base.rules};
+      return;
+    }
+    const ink=score.engravingStyle;
+    switch(section){
+      case 'paper': delete score.paper;delete score.scalePercent;break;
+      case 'spacing':
+        if(layoutPage)changePageSettings(p=>{delete p.spacing;delete p.justifyBottom;});
+        else {delete score.spacing;delete score.justifyBottom;delete ink?.chordGap;}
+        break;
+      case 'folio': delete score.folio;break;
+      case 'rules': score.rules={...notationDefaults};break;
+      case 'measure': delete score.measureNumbers;delete score.textStyles?.measureNumber;break;
+      case 'fonts':
+        for(const role of STYLE_ROLES)if(role!=='measureNumber'&&role!=='lyric')delete score.textStyles?.[role];
+        delete ink?.chordVerticalPercent;break;
+      case 'lyrics': delete score.textStyles?.lyric;break;
+      case 'lines': delete ink?.arc;delete ink?.divisi;delete ink?.continuation;delete ink?.wedge;break;
+      case 'grace':
+        delete ink?.graceBefore;delete ink?.graceBetween;delete ink?.graceAfter;
+        delete ink?.gracePercent;delete ink?.graceBeamGap;delete ink?.graceDotLift;break;
+    }
+    if(ink&&!Object.keys(ink).length)delete score.engravingStyle;
+    if(score.textStyles&&!Object.keys(score.textStyles).length)delete score.textStyles;
+  },personal?'已应用个人默认样式。':'已恢复默认样式。',false);
+  paperControls();renderFormatting();syncRules();
+}
+const styleSection=()=>styleTabs.find(tab=>tab.getAttribute('aria-selected')==='true')!.id.slice('style-tab-'.length);
+button('style-reset').onclick=()=>resetScoreStyle();
+splitReset(button('style-reset'),[
+  ['恢复全部默认样式',()=>resetScoreStyle()],
+  ['恢复当前分类默认样式',()=>resetScoreStyle(styleSection()),()=>styleSection()==='decorations'],
+  ['恢复为个人默认样式',()=>resetScoreStyle('personal'),()=>!preferences.defaultStyle]
+]);
 button('style-save').onclick = () => {
   const values = Object.fromEntries(styleFields.map(key => [key, score[key]]));
   downloadSheet(new Blob([JSON.stringify({ format: 'shupu-style', version: 1, values }, null, 2)], { type: 'application/json' }),
@@ -2893,6 +4001,56 @@ field('style-file').onchange = async () => {
   } catch (error) { alert((error as Error).message); }
 };
 button('show-number-settings').onclick = () => openFormatting('measureNumber');
+function newRules(){
+  const rules={...notationDefaults};
+  for(const k of Object.keys(rules)) if(Object.hasOwn(preferences,k)) Object.assign(rules,{[k]:preferences[k as keyof Preferences]});
+  return rules;
+}
+function syncRules(){
+  const host=get('style-rules');
+  if (!host.children.length){
+    const add=(key:keyof typeof notationDefaults,title:string,labels?:Record<string,string>)=>{
+      const field=document.createElement(labels?'select':'input') as HTMLInputElement|HTMLSelectElement;
+      field.dataset.rule=key;
+      if(labels) for(const [val,label] of Object.entries(labels)) field.append(new Option(label,val));
+      else (field as HTMLInputElement).type=typeof notationDefaults[key]==='boolean'?'checkbox':'number';
+      if(field.type==='number')Object.assign(field,{required:true,min:key==='numberEvery'?0:key==='minRests'?1:50,max:key.endsWith('Size')?160:key==='minRests'?Number.MAX_SAFE_INTEGER:999});
+      field.onchange=()=>{
+        if(!field.reportValidity())return;
+        const val=field.type==='checkbox'?(field as HTMLInputElement).checked:field.type==='number'?Number(field.value):field.value;
+        commit(()=>{score.rules={...notationDefaults,carry:true,inheritedSign:false,...score.rules,[key]:val};},'',false);
+      };
+      const wrapper=choice(title,field); if(field.type==='checkbox')wrapper.className='check-option';
+      host.append(wrapper);
+    };
+    for(const [k,label] of preferenceGroups.find(([name])=>name==='变音号')![1]) add(k as keyof typeof notationDefaults,label);
+    const brackets={none:'无',round:'圆括号',square:'方括号'};
+    add('autoPrefix','数字歌词前缀自动斜体');add('cueSize','辅助变音号比例（%）');add('cueBracket','辅助变音号外括号',brackets);
+    add('signSize','必要变音号比例（%）');add('signBracket','必要变音号外括号',brackets);
+    add('keyFormat','调号音位',{name:'仅音名',first:'第一声部完整音高',all:'各声部完整音高'});
+    add('pitchFormat','音组写法',{science:'科学音高 C4',group:'传统音组 c¹'});
+    add('keyPosition','调号位置',{auto:'默认位置',inline:'各声部行内',above:'谱组上方'});
+    add('numberEvery','小节号间隔（0 为行首）');add('numberFrame','小节号外框',{none:'无',square:'方框',hex:'六角框'});
+    add('houseRoman','房子段次用罗马数字');add('routeBelow','返回和结束指令置于谱下');
+    add('cautionMeter','行末预示下一行拍号');add('collapsible','合并全部可见声部的整小节休止');add('minRests','最少连续休止小节数');
+    add('dynamicsSide','力度位置',{auto:'自动',above:'上方',below:'下方'});
+  }
+  const rules={...notationDefaults,carry:true,inheritedSign:false,...score.rules};
+  for(const el of host.querySelectorAll<HTMLInputElement>('[data-rule]')){
+    const val=rules[el.dataset.rule as keyof typeof rules];
+    if (el.dataset.rule === 'keyFormat') {
+      const inline = rules.keyPosition === 'inline';
+      el.querySelector<HTMLOptionElement>('option[value="first"]')!.hidden = inline;
+      const all = el.querySelector<HTMLOptionElement>('option[value="all"]')!;
+      const label = inline ? '各自完整音高' : '各声部完整音高';
+      if (all.text !== label) all.text = label;
+      el.value = inline && val === 'first' ? 'all' : String(val);
+      continue;
+    }
+    if(el.type==='checkbox')el.checked=!!val;else el.value=String(val);
+    el.disabled=el.dataset.rule==='inheritedSign'&&!rules.carry;
+  }
+}
 selectField('measure-number-mode').onchange = () => commit(() => {
   score.measureNumbers = selectField('measure-number-mode').value === 'hide' ? 'hide' : undefined;
 }, '', false);
@@ -2919,13 +4077,12 @@ function navigateTo(index: number, preferredLane?: string, at?: number, pick?: E
   const active = score.lanes.filter(lane => (!lane.parent || lane.start! <= time && time < lane.end!) &&
     (!system || system.visible.includes(lane.id) || !!lane.parent && system.visible.includes(lane.parent)));
   const lane = active.find(lane => lane.id === preferredLane) ?? active.find(lane => lane.id === cursor.lane) ?? active[0] ?? score.lanes[0];
-  if (navigationDialog.open) navigationDialog.close();
+  if(pick&&input)mode(false);
   select({ lane: lane.id, at: time }, false, pick);
-  const target = pick && [...get('score').querySelectorAll<SVGElement>('[data-element]')]
-    .find(node => appearanceKey(JSON.parse(node.dataset.element!)) === appearanceKey(pick));
-  (target || document.querySelector(`[data-play-measure="${index}"]`))?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  locateSelected(false);
 }
-type NavigationEntry = { text: string; index?: number; lane?: string; at?: number; pick?: ElementSelection };
+type NavigationEntry = { text: string; index?: number; lane?: string; at?: number; pick?: ElementSelection;
+  action?:()=>void;group?: 'resources'|'import' | 'playback' | 'notation' | 'layout' | 'comment' };
 function collectNavigation() {
   const bars = prepared.measures;
   const outline: NavigationEntry[] = [];
@@ -2937,13 +4094,17 @@ function collectNavigation() {
     if (bar.actualMeter || bars[index].pickup) outline.push({ index, text: `实际长度 ${bar.length / QUARTER} 拍${bars[index].pickup ? ' · 弱起' : ''}` });
     for (const mark of bar.route ?? []) outline.push({ index, text: routeCaption(mark), pick: { kind: 'route', id: mark.id, index } });
   }
-  for (const note of score.notes) if (note.rehearsal) {
-    const index = bars.findIndex(bar => note.at < bar.end);
-    if (index >= 0) outline.push({ index, lane: note.lane, at: note.at, text: '排练标记 ' + note.rehearsal,
-      pick: { kind: 'mark', id: note.id, field: 'rehearsal' } });
+  for(const note of score.notes){
+    const add=(value?:string,extension?:number)=>{
+      if(!value)return;
+      const at=note.at+(extension??0),index=bars.findIndex(bar=>at<bar.end);
+      if(index>=0)outline.push({index,lane:note.lane,at,text:'排练标记 '+value,pick:{kind:'mark',id:note.id,field:'rehearsal',extension}});
+    };
+    add(note.rehearsal);
+    for(const [offset,words] of Object.entries(note.extensionText??{}))add(words.rehearsal,Number(offset));
   }
   const issues: NavigationEntry[] = (score.importNotices ?? []).map(notice => ({
-    text: notice.text, index: notice.measure, lane: notice.lane,
+    text: notice.text, index: notice.measure, lane: notice.lane, group: 'import',
     at: notice.measure !== undefined && notice.offset !== undefined && bars[notice.measure] ?
       bars[notice.measure].start + Math.min(notice.offset, Math.max(0, bars[notice.measure].length - .01)) : undefined
   }));
@@ -2962,61 +4123,153 @@ function collectNavigation() {
         row.push(token);
         gaps.set(token.measure, row);
       }
-      for (const [index, row] of gaps) review.push({ index, lane, at: row[0].at, pick: rhythmPick(row[0], row[0].at),
+      for (const [index, row] of gaps) review.push({ index, lane, at: row[0].at, group: 'notation', pick: rhythmPick(row[0], row[0].at),
         text: `待复核 · 第 ${verse} 行歌词中有 ${row.length} 个空唱位` });
     }
   }
-  for (const issue of routeIssues(score.measures)) issues.push({ index: issue.index, text: issue.text,
+  for (const issue of routeIssues(score.measures)) issues.push({ index: issue.index, text: issue.text, group: 'playback',
     pick: { kind: 'route', id: issue.mark.id, index: issue.index } });
-  const notes = new Set(score.notes.map(note => note.id));
-  for (const span of score.spans) if (!notes.has(span.from) || !notes.has(span.to))
-    issues.push({ text: '有线性记号的端点已失去锚定。' });
+  const byBar = (at: number) => { const i = bars.findIndex(bar => at < bar.end); return i < 0 ? undefined : i; };
+  const notes = new Map(score.notes.map(note => [note.id, note]));
+  for (const span of score.spans) if (!notes.has(span.from) || !notes.has(span.to)) {
+    const host = notes.get(span.from) ?? notes.get(span.to);
+    const at = host?.at ?? span.fromAt;
+    issues.push({ text: '线性记号缺少起点或终点。', group: 'notation',
+      index: at === undefined ? undefined : byBar(at), at, lane: host?.lane });
+  }
+  for (const note of score.notes) if (note.placeholder && !note.placeholderContinuation) {
+    const token = markedToken(note.id);
+    review.push({ text: '待填音尚未填写音高', group: 'notation', index: byBar(note.at), at: note.at, lane: note.lane,
+      pick: token && rhythmPick(token, token.at) });
+  }
+  for (const symbol of score.chordSymbols ?? []) if (!parseChord(symbol.text))
+    review.push({ text: '无法识别的谱面和弦「' + symbol.text + '」', group: 'notation', index: byBar(symbol.at), at: symbol.at,
+      lane: symbol.lane, pick: { kind: 'chord-symbol', id: symbol.id } });
+  for (const mark of score.timeMarks ?? []) if (mark.kind === 'comment' && !mark.explanation && !mark.resolved)
+    review.push({ text: '批注 · ' + mark.text, group: 'comment', index: byBar(mark.at), at: mark.at, lane: mark.lane,
+      pick: { kind: 'time-mark', id: mark.id } });
   for (const warning of engravingWarnings) {
     const position = /^锁定谱行超出可用页宽（小节 (\d+)/.exec(warning);
-    issues.push({ text: warning, index: position ? Number(position[1]) - 1 : undefined });
+    issues.push({ text: warning, group: 'layout', index: position ? Number(position[1]) - 1 : undefined });
+  }
+  collectReview(issues,review);
+  collectResources(review);
+  for(const m of score.tempoMarks??[])outline.push({index:byBar(m.at),text:'速度 · '+('bpm' in m?m.bpm:m.kind),at:m.at,pick:{kind:'tempo-mark',id:m.id}});
+  for(let i=0;i<=score.measures.length;i++){
+    const style=boundaryAt(score,i).style;
+    if(!style.includes('repeat'))continue;
+    const end=endsRepeat(style);
+    outline.push({index:Math.min(bars.length-1,Math.max(0,i-Number(end))),text:end?'反复末':'反复始',pick:{kind:'barline',index:i}});
   }
   return { outline, issues, review };
 }
-let navigationEntries: ReturnType<typeof collectNavigation>;
-function drawNavigation(jump = false) {
-  const query = field('nav-search').value.trim().toLowerCase();
-  const mode = selectField('nav-kind').value;
-  const bars = prepared.measures;
-  const matching = query ? bars.filter(bar => String(bar.number).toLowerCase() === query) : [];
-  if (jump && matching.length === 1) { navigateTo(matching[0].index); return; }
-  const { outline, issues, review } = navigationEntries ?? collectNavigation();
-  const entries = query ? [
-    ...matching.map(bar => ({ index: bar.index, text: '跳至小节' })),
-    ...(mode === 'issue' ? [] : outline).filter(entry => matching.some(bar => bar.index === entry.index)),
-    ...(mode === 'outline' ? [] : [...issues, ...review]).filter(entry => matching.some(bar => bar.index === entry.index))
-  ] : [...(mode === 'issue' ? [] : outline), ...(mode === 'outline' ? [] : [...issues, ...review])];
-  get('nav-summary').textContent = query ? (matching.length ? `找到 ${matching.length} 个同号小节。` : '没有找到这个谱面小节号。')
-    : `${outline.length} 处谱面标记 · ${issues.length} 条校对提示 · ${review.length} 处待复核`;
-  get('nav-results').replaceChildren(...entries.map((entry: NavigationEntry) => {
-    if (entry.index === undefined || !bars[entry.index]) {
-      const item = document.createElement('div');
-      item.className = 'layout-help';
-      item.textContent = entry.text;
-      return item;
-    }
-    const index = entry.index;
-    const lane = score.lanes.find(lane => lane.id === entry.lane);
-    const name = lane?.parent ? `${score.lanes.find(row => row.id === lane.parent)?.name} / ${lane.name}` : lane?.name;
-    return settingsButton(`小节 ${bars[index].number}（第 ${index + 1} 个）${name ? ' · ' + name : ''} · ${entry.text}`,
-      () => navigateTo(index, entry.lane, entry.at, entry.pick));
-  }));
+const navPanes=Array.from(get('nav-results').querySelectorAll('section'));
+const navWidths:number[]=[30,40,30];
+try{
+  const sizes=JSON.parse(localStorage.getItem('shupu-nav-columns')??'null');
+  if(Array.isArray(sizes)&&sizes.length===3&&sizes.every(x=>Number.isFinite(x)&&x>0))navWidths.splice(0,3,...sizes);
+}catch{}
+function sizeNavigation(){
+  navPanes.forEach((pane,i)=>{
+    pane.style.flex=navWidths[i]+' 1 0';
+    get('nav-tabs').children[i]?.setAttribute('aria-pressed',String(!pane.hidden));
+    const handle=pane.nextElementSibling as HTMLElement|null;
+    if(handle)handle.hidden=pane.hidden||!navPanes.slice(i+1).some(p=>!p.hidden);
+  });
 }
-get<HTMLFormElement>('nav-search-form').onsubmit = event => { event.preventDefault(); drawNavigation(true); };
-field('nav-search').oninput = () => drawNavigation();
-selectField('nav-kind').onchange = () => drawNavigation();
-button('nav-play-order').onclick = () => {
-  const order = repeatIntervals(score, 0, score.measures.length - 1);
-  const list = order.map(item => String(prepared.measures[item.index].number));
-  const text = document.createElement('p');
-  text.textContent = list.join(' → ');
-  const host = get('nav-order');
-  host.replaceChildren(text, settingsButton('从头试听', () => { navigationDialog.close(); void startPlayback(true); }));
-  host.hidden = false;
+['谱面结构','校对','批注'].forEach((title,i)=>{
+  const pane=navPanes[i];
+  get('nav-tabs').append(settingsButton(title,()=>{
+    if(!pane.hidden&&navPanes.filter(p=>!p.hidden).length===1)return;
+    pane.hidden=!pane.hidden;sizeNavigation();
+  }));
+  const rail=pane.nextElementSibling as HTMLElement|null;
+  if(!rail)return;
+  rail.onpointerdown=e=>{
+    const j=navPanes.findIndex((p,k)=>k>i&&!p.hidden);if(j<0)return;
+    rail.setPointerCapture(e.pointerId);
+    const a=pane.offsetWidth,total=a+navPanes[j].offsetWidth,share=navWidths[i]+navWidths[j];
+    rail.onpointermove=m=>{
+      const size=Math.max(115,Math.min(total-115,a+m.clientX-e.clientX));
+      navWidths[i]=share*size/total;navWidths[j]=share-navWidths[i];sizeNavigation();
+    };
+    rail.onlostpointercapture=()=>{rail.onpointermove=null;try{localStorage.setItem('shupu-nav-columns',JSON.stringify(navWidths));}catch{}};
+  };
+});
+sizeNavigation();
+function drawNavigation(jump=false){
+  const query=field('nav-search').value.trim().toLowerCase(),bars=prepared.measures;
+  const match=bars.filter(b=>String(b.number).toLowerCase()===query);
+  if(jump&&match.length===1){navigateTo(match[0].index);return;}
+  const {outline,issues,review}=collectNavigation();
+  const mode=selectField('nav-kind').value, state=selectField('nav-comments').selectedIndex;
+  const groups=navPanes.map(()=>new Map<string,NavigationEntry[]>());
+  function add(col:number,title:string,entry:NavigationEntry){
+    const lane=score.lanes.find(l=>l.id===entry.lane)?.name??'';
+    if(query&&!(entry.text+lane+title).toLowerCase().includes(query)&&!match.some(b=>b.index===entry.index))return;
+    const rows=groups[col].get(title)??[];rows.push(entry);groups[col].set(title,rows);
+  }
+  for(const e of outline)add(0,e.pick?.kind==='signature'?e.pick.field==='key'?'调号':'拍号':e.pick?.kind==='mark'?'排练标记':e.pick?.kind==='tempo-mark'?'速度':e.pick?'反复与跳转':'小节长度',e);
+  for(const e of [...issues,...review])if(e.group!=='comment'&&(mode==='issue'||mode===e.group))
+    add(1,({resources:'工程资源',import:'导入提示',layout:'版面',notation:'记谱与歌词',playback:'反复与跳转'} as Record<string,string>)[e.group??'']??'其他',e);
+  for(const m of score.timeMarks??[])if(m.kind==='comment'&&!m.explanation&&(!state||state===(m.resolved?2:1)))
+    add(2,m.resolved?'已处理':'未处理',{text:m.text,index:bars.findIndex(b=>b.end>m.at),at:m.at,lane:m.lane,pick:{kind:'time-mark',id:m.id}});
+  const counts=groups.map((map,col)=>{
+    const host=navPanes[col].querySelector('div')!,top=host.scrollTop;
+    const collapsed=new Set([...host.querySelectorAll<HTMLElement>('details:not([open])')].map(d=>d.dataset.title));
+    host.replaceChildren();let count=0;
+    for(const [label,entries] of map){
+      const section=document.createElement('details'),heading=document.createElement('summary');
+      section.open=!collapsed.has(label);section.dataset.title=label;
+      heading.textContent=label+'  '+entries.length; section.append(heading);count+=entries.length;
+      for(const e of entries.sort((a,b)=>(a.index??0)-(b.index??0))){
+        const lane=score.lanes.find(l=>l.id===e.lane);
+        const info=[e.at!==undefined?beatLabel(e.at):e.index!==undefined&&bars[e.index]?'第 '+bars[e.index].number+' 小节':'',lane?.name,col===1?issues.includes(e)?'需检查':'建议复核':''].filter(Boolean);
+        const row=document.createElement('div');row.className='nav-entry';
+        const go=settingsButton(e.text,()=>{
+          if(e.action){e.action();return;}
+          if(col===2&&field('comment-hide').checked&&e.pick?.kind==='time-mark'&&!elementFor(e.pick)){
+            field('comment-hide').checked=false;render();
+          }
+          if(e.index!==undefined)navigateTo(e.index,e.lane,e.at,e.pick);},!e.action&&e.index===undefined);
+        const small=document.createElement('small');small.textContent=info.join(' · ');go.prepend(small);row.append(go);
+        if(col===2&&e.pick?.kind==='time-mark'){
+          const item=timeMark(e.pick.id);
+          if(item?.kind==='comment'){
+            const ops=document.createElement('div');
+            ops.append(settingsButton('编辑',()=>{go.click();editTimeMark(item);}),settingsButton(item.resolved?'重新打开':'已处理',()=>resolveComment(item)),settingsButton('删除',()=>deleteComment(item)));
+            row.append(ops);
+          }
+        }
+        section.append(row);
+      }
+      host.append(section);
+    }
+    if(!count)host.textContent=query?'无匹配内容':['暂无标记','未发现问题','暂无批注'][col];
+    host.scrollTop=top;return count;
+  });
+  get('nav-summary').textContent=counts[0]+' 处标记　'+counts[1]+' 项校对　'+counts[2]+' 条批注';
+  if(!get('nav-order').hidden)drawOrder();
+}
+get<HTMLFormElement>('nav-search-form').onsubmit=e=>{e.preventDefault();drawNavigation(true);};
+field('nav-search').oninput=selectField('nav-kind').onchange=selectField('nav-comments').onchange=()=>drawNavigation();
+let orderStops:{index:number;at:number;node:HTMLButtonElement}[]=[];
+function drawOrder(){
+  const host=get('nav-order');host.replaceChildren();
+  let elapsed=0,last=-1;
+  try{
+    orderStops=repeatIntervals(score,0,score.measures.length-1).map((part,i)=>{
+      const index=part.index,b=prepared.measures[index],node=settingsButton(String(b.number),()=>navigateTo(index)),at=elapsed;
+      node.title='第 '+(i+1)+' 个演奏小节';if(index!==last+1)node.classList.add('order-jump');
+      if(i)host.append(index===last+1?' → ':' ↪ ');host.append(node);last=index;
+      elapsed+=part.end-part.start;return {index,node,at};
+    });
+    host.append(settingsButton('从头试听',()=>void startPlayback(true)));
+  }catch{host.textContent='请检查反复路径。';}
+}
+button('nav-play-order').onclick=()=>{
+  const host=get('nav-order');host.hidden=!host.hidden;button('nav-play-order').setAttribute('aria-pressed',String(!host.hidden));
+  if(!host.hidden)drawOrder();
 };
 
 function openChordSymbol() {
@@ -3042,11 +4295,12 @@ function addRouteMark(kind: RouteKind = 'segno') {
 }
 
 function selectedRoute() {
-  const pick = selection;
+  const pick = propertyPick();
   return pick?.kind === 'route' ? score.measures[pick.index]?.route?.find(mark => mark.id === pick.id) : undefined;
 }
 function selectedChord() {
-  const id = selection?.kind === 'chord-symbol' ? selection.id : undefined;
+  const pick = propertyPick();
+  const id = pick?.kind === 'chord-symbol' ? pick.id : undefined;
   return score.chordSymbols?.find(symbol => symbol.id === id);
 }
 function renderAdditionalProperties() {
@@ -3075,11 +4329,12 @@ function renderAdditionalProperties() {
 }
 for (const id of ['route-kind', 'route-target', 'route-until', 'route-repeat']) get<HTMLInputElement>(id).onchange = () => {
   const mark = selectedRoute();
-  if (!mark || selection?.kind !== 'route') return;
+  const pick = propertyPick();
+  if (!mark || pick?.kind !== 'route') return;
   const kind = selectField('route-kind').value as RouteKind;
   const named = kind !== 'dc' && kind !== 'fine';
   const target = named ? field('route-target').value.trim() || '1' : '1';
-  if (score.measures[selection.index].route?.some(other => other !== mark && other.kind === kind && other.target === target)) {
+  if (score.measures[pick.index].route?.some(other => other !== mark && other.kind === kind && other.target === target)) {
     message = '该小节已有同名记号。';
     render();
     return;
@@ -3172,11 +4427,16 @@ function detachLineLock(start: number, end: number) {
 
 function selectedMeasures() {
   const measures = measureTable(score);
+  const passage = passageBounds();
+  if (passage) return {
+    start: (measures.find(item => passage.start < item.end) ?? measures[0]).index,
+    end: (measures.filter(item => item.start < passage.end).at(-1) ?? measures[0]).index
+  };
   const picked = selectedItems?.length ? displayedObjects().filter(row => row.at !== undefined &&
     selectedItems!.some(pick => appearanceKey(pick) === appearanceKey(row.pick))).map(row => row.at!) : [];
   const where = [cursor.at, range?.at ?? cursor.at, ...picked];
   return {
-    start: (measures.find(item => Math.min(...where) < item.end) ?? measures[0]).index,
+    start: (measures.find(item => Math.min(...where) < item.end) ?? measures.at(-1)!).index,
     end: (measures.find(item => Math.max(...where) < item.end) ?? measures.at(-1)!).index
   };
 }
@@ -3289,7 +4549,13 @@ function scorePages(view = score) {
   const template = document.createElement('template');
   template.innerHTML = engrave(view, { lane: view.lanes[0].id, at: -1 }, null, null, false, notation(view),
     undefined, undefined, undefined, undefined, undefined, preferences.markLayers).pages;
-  for (const element of template.content.querySelectorAll('.score-invisible,.layout-mark,.line-hit,.snap-target,.input-cursor,.play-measure,.playhead,.span-handle,[data-staff-target],[data-column-move],.span-target'))
+  if(view.pageObjects?.some(o=>o.pin)||template.content.querySelector('[data-highlight]')){
+    const probe=document.createElement('div');
+    Object.assign(probe.style,{position:'fixed',top:'0',left:'-20000px',visibility:'hidden'});
+    applyScoreStyles(probe.style,view);document.body.append(probe);probe.append(template.content);
+    try{drawHighlights(probe);followGraphics(probe,view,elementFrom);}finally{template.content.append(...probe.childNodes);probe.remove()}
+  }
+  for (const element of template.content.querySelectorAll('.editor-comment,.score-invisible,.layout-mark,.line-hit,.beam-hit,.snap-target,.input-cursor,.play-measure,.playhead,.span-handle,[data-staff-target],[data-column-move],.span-target'))
     element.remove();
   return [...template.content.querySelectorAll<SVGSVGElement>('svg.sheet')];
 }
@@ -3303,6 +4569,7 @@ function setPrintPages() {
   const host = get('print-output');
   applyScoreStyles(host.style, outputScore ?? score);
   host.replaceChildren(...scorePages(outputScore).filter((_, i) => !outputRange || outputRange.includes(i + 1)));
+  if(outputRange)for(const page of host.querySelectorAll<SVGSVGElement>('svg.sheet'))printInk(page,selectField('sheet-ink').value);
 }
 window.addEventListener('beforeprint', setPrintPages);
 function clearManualPrint() {
@@ -3344,6 +4611,7 @@ function svgOutput(page: SVGSVGElement, view = score) {
     const host = get('print-output');
     for (const property of properties) if (property.startsWith('--')) host.style.setProperty(property, properties.getPropertyValue(property));
     host.append(page);
+    printInk(page,selectField('sheet-ink').value);
     const resolved = [...page.querySelectorAll<SVGElement>('text, tspan, path, line, circle, rect, ellipse, polygon, polyline')].map(element => {
       const source = getComputedStyle(element);
       const keys = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
@@ -3371,12 +4639,21 @@ function sourceVoices() {
 }
 const voiceMode = () => sheetDialog.querySelector<HTMLInputElement>('[name="sheet-voice-mode"]:checked')!.value;
 const voiceBoxes = () => [...get('sheet-voices').querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+function outputMix(view:Score,chosen:Set<string>){
+  const master=voiceMode()==='mixer'?masterLevel():1;
+  return new Map(view.lanes.map(lane=>{
+    const main=view.lanes.find(item=>item.id===(lane.parent??lane.id))??lane;
+    const settings=activeDocument.mix.get(main.id)??{volume:.8,muted:false,solo:false};
+    return [lane.id,{...settings,volume:settings.volume*master,muted:!chosen.has(main.id),sound:laneSound(main)}] as const;
+  }));
+}
 function exportVoiceIds() {
   const lanes = sourceVoices();
   const mode = voiceMode();
   if (mode === 'custom') return voiceBoxes().filter(input => input.checked).map(input => input.value);
   if (mode === 'mixer') {
-    const anySolo = activeDocument.master.lanes.some(lane => !lane.parent && activeDocument.mix.get(lane.id)?.solo);
+    if(!masterLevel())return [];
+    const anySolo = lanes.some(lane => activeDocument.mix.get(lane.id)?.solo);
     return lanes.filter(lane => {
       const mix = activeDocument.mix.get(lane.id);
       return (mix?.volume ?? .8) > 0 && !mix?.muted && (!anySolo || mix?.solo);
@@ -3392,7 +4669,7 @@ function renderVoiceSummary() {
   get('sheet-voice-choices').hidden = voiceMode() !== 'custom';
   get('sheet-voice-summary').textContent = names.length ? '将导出 ' + names.length + ' 个声部 · ' + names.join('、')
     : voiceMode() === 'mixer' ? '混音台当前没有可导出的声部。' : '请选择至少一个声部。';
-  button('sheet-export-save').disabled = exportingSheet || audio && !names.length;
+  button('sheet-export-save').disabled = exportingSheet || audio && !names.length || get('export-summary').classList.contains('invalid');
 }
 function renderExportVoices() {
   get('sheet-voices').replaceChildren(...sourceVoices().map(lane => {
@@ -3407,8 +4684,107 @@ function renderExportVoices() {
   }));
   renderVoiceSummary();
 }
-get('sheet-audio-voices').onchange = renderVoiceSummary;
-selectField('sheet-source').onchange = renderExportVoices;
+get('sheet-audio-voices').onchange = sheetFormatChanged;
+selectField('sheet-source').onchange = resetSourceOptions;
+let audioStop:AbortController|undefined;
+let outputCache:{owner:ScoreDocument;revision:number;source:string;view:Score;pages?:number;span?:string;audio?:ReturnType<typeof audioSummary>}|undefined;
+function outputView(){
+  const source=selectField('sheet-source').value;
+  if(!outputCache||outputCache.owner!==activeDocument||outputCache.revision!==activeDocument.revision||outputCache.source!==source){
+    const master=activeDocument.master,part=master.linkedParts?.find(p=>p.id===source);
+    outputCache={owner:activeDocument,revision:activeDocument.revision,source,view:part?partScore(master,part):master};
+  }
+  return outputCache;
+}
+function resetSourceOptions(){
+  field('sheet-range').value='';selectField('sheet-placeholder').value='show';
+  selectField('audio-range').value='all';field('audio-repeat').checked=false;
+  field('sheet-page-background').checked=field('sheet-watermark').checked=true;
+  sheetDialog.querySelector<HTMLInputElement>('[name="sheet-voice-mode"][value="mixer"]')!.checked=true;
+  renderExportVoices();syncBarChoices(false);get('sheet-export-status').textContent='';
+}
+function syncBarChoices(keep:boolean){
+  const bars=measureTable(outputView().view);
+  for(const id of ['audio-from','audio-to']){
+    const el=selectField(id),value=el.value;
+    el.replaceChildren(...bars.map(b=>new Option((b.pickup?'弱起 · ':'')+b.number+' 小节',String(b.index))));
+    el.value=keep&&value&&bars[+value]?value:String(id==='audio-from'?0:bars.length-1);
+  }
+}
+function selectedMusic(view:Score):MusicRange|undefined{
+  const type=selectField('audio-range').value;
+  if(type==='all')return;
+  const repeats=field('audio-repeat').checked;
+  if(type==='selection'){
+    const span=musicExtent();
+    if(!span)throw Error('请先在谱面选择音符或一段音乐。');
+    return {...span,repeats};
+  }
+  const bars=measureTable(view),first=bars[+selectField('audio-from').value],last=bars[+selectField('audio-to').value];
+  if(!first||!last||last.index<first.index)throw Error('结束小节不能早于起始小节。');
+  return {start:first.start,end:last.end,repeats};
+}
+const durationText=(s:number)=>Math.floor(s/60)+'′'+String(Math.floor(s%60)).padStart(2,'0')+'″';
+function currentAudio():AudioSettings{
+  const tail=field('audio-tail').value;
+  if(!field('audio-tail').validity.valid)throw Error('请输入非负的尾音秒数，精确到百分之一秒。');
+  return {rate:+selectField('audio-rate').value,bits:+selectField('audio-depth').value,channels:+selectField('audio-channels').value,
+    bitrate:+selectField('audio-kbps').value,tail:tail==='' ? .12 : Number(tail)};
+}
+let audioPrefs:Record<string,any>={};
+try{const a=JSON.parse(localStorage.getItem('shupu-audio-options')??'{}');if(a&&typeof a==='object'&&!Array.isArray(a))audioPrefs=a;}catch{}
+function audioFields(format:string){
+  const type=selectField('audio-range').value;
+  get('audio-bars').hidden=type!=='bars';get('audio-repeat-row').hidden=type==='all';
+  get('audio-spec').hidden=format==='midi';
+  field('audio-tail').disabled=format!=='wav'&&format!=='mp3';
+  get('audio-depth-row').hidden=format!=='wav';get('audio-kbps-row').hidden=format!=='mp3';
+  const rate=selectField('audio-rate');
+  const rates=format==='wav'?[22050,32000,44100,48000,96000]:[32000,44100,48000];
+  const changed=rate.dataset.format!==format;
+  rate.dataset.format=format;
+  const prev=changed?Number(audioPrefs[format]?.rate):+rate.value;
+  if(changed){
+    for(const [name,prop,defaultValue] of [['depth','bits','16'],['kbps','bitrate','192'],['channels','channels','2']]){
+      const el=selectField('audio-'+name);el.value=String(audioPrefs[format]?.[prop]??defaultValue);if(!el.value)el.value=defaultValue;
+    }
+    field('audio-tail').value=String(audioPrefs[format]?.tail??'');
+    rate.replaceChildren(...rates.map(hz=>new Option(hz+' Hz',String(hz))));
+    rate.value=String(rates.includes(prev)?prev:44100);
+  }
+}
+function summarizeExport(format:string){
+  const info=get('export-summary'),audio=['wav','mp3','midi'].includes(format);
+  info.hidden=['musicxml','jpwabc'].includes(format);
+  get('audio-area').hidden=!audio;field('audio-tail').disabled=!audio||format==='midi';
+  info.classList.remove('invalid');
+  if(info.hidden)return;
+  try{
+    const cache=outputView();
+    if(!audio){
+      const total=cache.pages??=(cache.source===activePart&&get('score').querySelectorAll('svg.sheet').length)||scorePages(cache.view).length;
+      const pages=pageRange(field('sheet-range').value,total);
+      info.textContent='共 '+total+' 页，将导出 '+pages.length+' 页 · '+format.toUpperCase()+(format==='png'?' · '+selectField('sheet-dpi').value+' DPI':'');
+    }else{
+      audioFields(format);
+      const range=selectedMusic(cache.view),key=JSON.stringify(range)??'all';
+      if(cache.span!==key){cache.audio=audioSummary(cache.view,range);cache.span=key;}
+      const t=cache.audio!.seconds;
+      if(format==='midi'){info.textContent='预计时长 '+durationText(Math.ceil(t));return;}
+      const spec=currentAudio(),frames=Math.ceil((t+spec.tail)*spec.rate);
+      const size=format==='wav'?frames*spec.channels*spec.bits/8:(t+spec.tail)*spec.bitrate*125;
+      if(!Number.isSafeInteger(frames)||size>0xffffffff-64&&format==='wav')throw Error('文件过大，请缩短范围或降低音频规格。');
+      info.textContent='预计时长 '+durationText(Math.ceil(t+spec.tail))+' · 约 '+(size/1e6).toFixed(2)+' MB';
+    }
+  }catch(e){info.classList.add('invalid');info.textContent=soundError(e);}
+}
+for(const id of ['audio-area','sheet-range','sheet-dpi'])get(id).oninput=sheetFormatChanged;
+
+function withoutPlaceholderSigns(view: Score): Score {
+  const placeholders = new Set(view.notes.filter(note => note.placeholder).map(note => note.id));
+  return { ...view, notes: view.notes.map(note => note.placeholder ? { ...note, placeholder: undefined, placeholderContinuation: undefined, value: undefined, dots: undefined } : note),
+    spans: view.spans.filter(span => !['tie', 'slur'].includes(span.kind) || !placeholders.has(span.from) && !placeholders.has(span.to)) };
+}
 for (const [suffix, checked] of [['all', true], ['none', false]] as const) button('sheet-voices-' + suffix).onclick = () => {
   voiceBoxes().forEach(box => { box.checked = checked; });
   renderVoiceSummary();
@@ -3416,33 +4792,98 @@ for (const [suffix, checked] of [['all', true], ['none', false]] as const) butto
 function sheetFormatChanged() {
   const format = selectField('sheet-format').value;
   const audio = ['midi', 'wav', 'mp3'].includes(format);
-  get('sheet-range-row').hidden = format === 'musicxml' || audio;
+  const exchange = format === 'musicxml' || format === 'jpwabc';
+  get('sheet-steps').hidden=!exchange;
+  button('sheet-export-save').textContent=exchange?'下一步':'导出';
+  summarizeExport(format);if(!exportingSheet)get('sheet-export-status').textContent='';
+  get('sheet-ink-row').hidden = exchange || audio;
+  get('sheet-range-row').hidden = exchange || audio;
   get('sheet-audio-voices').hidden = !audio;
   renderVoiceSummary();
   get('sheet-dpi-row').hidden = format !== 'png';
+  const notices:string[]=[];
+  if(audio){
+    if(voiceMode()==='mixer'&&!masterLevel())notices.push('总输出已静音或音量为零。');
+    if(get('mix-channels').querySelector('.overload'))notices.push('检测到播放峰值过载，请检查混音台。');
+    if(format==='midi'){
+      const {audio,view}=outputView();
+      if(audio&&!get('export-summary').classList.contains('invalid')){
+        const count=midiChannels(audio.melodic,outputMix(view,new Set(exportVoiceIds())));
+        if(count>15)notices.push('所选范围需要 '+count+' 个旋律通道，标准 MIDI 最多可独立分配 15 个。');
+      }
+    }
+  }
+  if(exchange)notices.push('下载前会列出交换格式无法保留的内容。');
+  if(!audio&&!exchange&&get('score').querySelector('.score-invisible'))notices.push('隐藏的元素不参与图像输出。');
+  const info=get('export-format-notes');info.textContent=notices.join(' ');info.hidden=!notices.length;
   get('sheet-background-row').hidden = format !== 'png' && format !== 'svg';
+  const graphical = !audio && !exchange;
+  const owner = activeDocument.master;
+  const selectedPart = owner.linkedParts?.find(part => part.id === selectField('sheet-source').value);
+  const objects = selectedPart?.presentation?.objectsStored ? selectedPart.presentation.style.pageObjects ?? [] : owner.pageObjects ?? [];
+  get('sheet-page-background-row').hidden = !graphical || !objects.some(item => item.decoration === 'background');
+  get('sheet-watermark-row').hidden = !graphical || !objects.some(item => item.decoration === 'watermark');
+  const master = activeDocument.master;
+  const part = master.linkedParts?.find(part => part.id === selectField('sheet-source').value);
+  get('sheet-placeholder-row').hidden = audio || exchange ||
+    !master.notes.some(note => note.placeholder && (!part || part.lanes.includes(master.lanes.find(lane => lane.id === note.lane)?.parent ?? note.lane)));
 }
 selectField('sheet-format').onchange = sheetFormatChanged;
+selectField('sheet-source').addEventListener('change', sheetFormatChanged);
 let lastExportFormat = '';
 try { lastExportFormat = localStorage.getItem('shupu-last-export-format') ?? ''; } catch {}
-function openSheetExport(part = '') {
-  if (inline) finishInline(true);
+function updatePreflight(){
+  const report=collectNavigation();
+  const warning=button('sheet-preflight');warning.hidden=!report.issues.length&&!report.review.length;
+  warning.textContent='当前谱面 · '+report.issues.length+' 项需检查，'+report.review.length+' 项建议复核 ›';
+  warning.onclick=()=>{navPanes[1].hidden=false;sizeNavigation();selectField('nav-kind').value='issue';field('nav-search').value='';commands['score-navigation'].run();};
+}
+document.addEventListener('score-refreshed',()=>{if(sheetDialog.open&&!exportingSheet){
+  if(outputCache?.revision!==activeDocument.revision){
+    const source=selectField('sheet-source'),id=source.value;
+    source.replaceChildren(new Option('总谱',''),...(activeDocument.master.linkedParts??[]).map(p=>new Option(p.name,p.id)));
+    source.value=id;if(source.selectedIndex<0){source.value='';resetSourceOptions();}
+    const checked=new Set(voiceBoxes().filter(b=>b.checked).map(b=>b.value));renderExportVoices();
+    if(voiceMode()==='custom')voiceBoxes().forEach(b=>b.checked=checked.has(b.value));
+    syncBarChoices(true);
+  }
+  updatePreflight();sheetFormatChanged();
+}});
+function openSheetExport(part=''){
+  if(sheetDialog.open){sheetDialog.focus();return;}
+  if(inline)finishInline(true);
   stopPlayback();
+  updatePreflight();
   get('sheet-export-status').textContent = '';
   selectField('sheet-source').replaceChildren(new Option('总谱', ''), ...(activeDocument.master.linkedParts ?? []).map(part => new Option(part.name, part.id)));
   selectField('sheet-source').value = part || activePart;
-  sheetDialog.querySelector<HTMLInputElement>('[name="sheet-voice-mode"][value="mixer"]')!.checked = true;
-  renderExportVoices();
+  resetSourceOptions();
   const formats = selectField('sheet-format');
   formats.value = preferences.rememberFormat && [...formats.options].some(option => option.value === lastExportFormat)
     ? lastExportFormat : preferences.format;
   selectField('sheet-dpi').value = preferences.dpi;
   field('sheet-transparent').checked = preferences.transparent;
+  field('sheet-page-background').checked = field('sheet-watermark').checked = true;
+  selectField('sheet-placeholder').value = 'show';
   sheetFormatChanged();
-  sheetDialog.showModal();
+  sheetDialog.show();
 }
+function showExchangeStep(check:boolean){
+  get('sheet-fields').hidden=check;get('sheet-check').hidden=!check;
+  sheetDialog.classList.toggle('reviewing',check);
+  for(const id of ['sheet-export-cancel','sheet-export-save'])button(id).hidden=check;
+  for(const id of ['sheet-back','sheet-download'])button(id).hidden=!check;
+  if(!check){
+    get('sheet-check').querySelector('ul')!.replaceChildren();
+    button('sheet-download').onclick=null;
+    reviewWatch?.();
+  }
+}
+button('sheet-back').onclick=()=>{showExchangeStep(false);sheetFormatChanged();updatePreflight()};
+sheetDialog.addEventListener('close',()=>{if(!sheetDialog.open&&sheetDialog.classList.contains('reviewing'))showExchangeStep(false)});
 button('print').onclick = () => openSheetExport();
-button('sheet-export-cancel').onclick = () => sheetDialog.close();
+button('sheet-export-cancel').onclick = () => audioStop?audioStop.abort():sheetDialog.close();
+sheetDialog.addEventListener('close',()=>audioStop?.abort());
 sheetDialog.querySelector('form')!.onsubmit = async event => {
   event.preventDefault();
   if (exportingSheet) return;
@@ -3457,29 +4898,37 @@ sheetDialog.querySelector('form')!.onsubmit = async event => {
     }
     const master = activeDocument.master;
     const part = master.linkedParts?.find(part => part.id === selectField('sheet-source').value);
-    if (format === 'musicxml') {
-      sheetDialog.close();
-      launchExport(part ?? null);
+    if (format === 'musicxml' || format === 'jpwabc') {
+      launchExport(part ?? null, format === 'jpwabc',true);
       return;
     }
-    const view = part ? partScore(master, part) : master;
+    const original = part ? partScore(master, part) : master;
+    const include = (kind: PageObject['decoration']) => kind === 'background' ? field('sheet-page-background').checked :
+      kind === 'watermark' ? field('sheet-watermark').checked : true;
+    const printable = original.pageObjects?.some(item => !include(item.decoration))
+      ? { ...original, pageObjects: original.pageObjects.filter(item => include(item.decoration)) } : original;
+    const view = selectField('sheet-placeholder').value === 'rests' && !get('sheet-placeholder-row').hidden
+      ? withoutPlaceholderSigns(printable) : printable;
     if (['midi', 'wav', 'mp3'].includes(format)) {
       const chosen = new Set(exportVoiceIds());
       if (!chosen.size) throw Error('请选择要导出的声部。');
-      const mix = new Map(view.lanes.map(lane => {
-        const main = view.lanes.find(item => item.id === (lane.parent ?? lane.id)) ?? lane;
-        const settings = activeDocument.mix.get(main.id) ?? { volume: .8, muted: false, solo: false };
-        return [lane.id, { ...settings, muted: !chosen.has(main.id), sound: laneSound(main) }] as const;
-      }));
+      const mix = outputMix(view,chosen);
       const base = [master.title, part?.name].filter(Boolean).join('-').replace(/[\\/:*?"<>|]/g, '_').trim() || '简谱';
+      const area=selectedMusic(view);
       if (format === 'midi') {
-        const result = exportMidi(view, mix);
+        const result = exportMidi(view, mix,false,area);
         downloadSheet(result.blob, base + '.mid');
         status.textContent = ['已导出 MIDI。', ...result.warnings].join('；');
       } else {
         status.textContent = '正在渲染音频…';
-        const audio = await renderAudio(view, mix, false);
-        const blob = format === 'wav' ? encodeWav(audio) : await encodeMp3(audio, percent => { status.textContent = `正在编码 MP3 · ${percent}%`; });
+        const spec=currentAudio();
+        audioPrefs[format]=spec;
+        try{localStorage.setItem('shupu-audio-options',JSON.stringify(audioPrefs));}catch{}
+        audioStop=new AbortController();
+        button('sheet-export-cancel').textContent='取消导出';
+        const blob=await exportAudio(view,mix,area,format==='mp3'?'mp3':'wav',spec,
+          pct=>status.textContent='生成音频 · '+pct+'%',audioStop.signal);
+        audioStop.signal.throwIfAborted();
         downloadSheet(blob, base + '.' + format);
         status.textContent = '已导出 ' + format.toUpperCase() + '。';
       }
@@ -3518,15 +4967,17 @@ sheetDialog.querySelector('form')!.onsubmit = async event => {
       if (files.length === 1) downloadSheet(files[0].blob, files[0].name);
       else downloadSheet(await packPages(files), `${base}-${format.toUpperCase()}.zip`);
       sheetDialog.close();
-      message = `已导出 ${files.length} 页 ${format.toUpperCase()}。`;
+      message = `已导出 ${files.length} 页 ${format.toUpperCase()}`+(files.length>1?'，共 1 个压缩包。':'。');
     }
   } catch (error) {
+    if(audioStop?.signal.aborted){status.textContent='已取消导出。';return;}
     status.textContent = error instanceof Error ? error.message : String(error);
-    if (!sheetDialog.open) sheetDialog.showModal();
+    if (!sheetDialog.open) sheetDialog.show();
   } finally {
     outputRange = undefined;
     outputScore = undefined;
     get('print-output').replaceChildren();
+    audioStop=undefined;button('sheet-export-cancel').textContent='关闭';
     exportingSheet = false;
     renderVoiceSummary();
     if (!sheetDialog.open) controls();
@@ -3669,18 +5120,39 @@ button('help').onclick = () => helpPages.openIntro();
 const setup = get<HTMLDialogElement>('setup');
 const headerFields = ['title', 'subtitle', 'credit', 'lyricist', 'composer', 'arranger', 'copyright'] as const;
 let setupLanes: Lane[] = [];
-const setupPresets: Record<string, string[]> = { solo: ['旋律'], duet: ['声部一', '声部二'], SA: ['女高音', '女低音'],
-  TB: ['男高音', '男低音'], SATB: ['女高音', '女低音', '男高音', '男低音'], piano: ['右手', '左手'] };
 function setupVoicePreset(preset: string) {
-  if (!(preset in setupPresets)) return;
-  const abbreviations: Record<string, string[]> = { SA: ['S.', 'A.'], TB: ['T.', 'B.'], SATB: ['S.', 'A.', 'T.', 'B.'], piano: ['RH', 'LH'] };
-  setupLanes = setupPresets[preset].map((name, i) => ({
-    id: uid(), name, shortName: abbreviations[preset]?.[i], fullNoteVolume: preset === 'piano' || undefined,
-    octave: /男/.test(name) || preset === 'piano' && i === 1 ? 3 : 4
-  }));
+  const lanes=presetLanes(preset);
+  if(!lanes)return;
+  setupLanes=lanes;
   drawSetupLanes();
 }
+function setupPitchList(){
+  const selected = setupReference?.list.value.split(':')[2];
+  setupReference?.remove();
+  const key=selectField('setup-key');
+  const degree = selectField('setup-key-degree');
+  const current = readKeyFields(degree.value, key.value);
+  if (selected && isKeySignature({ ...current, spelling: selected })) current.spelling = selected;
+  setupReference=pitchList(degree,key,setupLanes,preferences.defaultStyle?.rules?.pitchFormat ?? String(preferences.pitchFormat),current);
+  setupReference.list.addEventListener('change', () => {
+    const offset = setupReference!.delta();
+    if (!offset) return;
+    const shifted = structuredClone(setupLanes);
+    try {
+      applyReference({ lanes: shifted }, offset, false);
+      setupLanes = shifted;
+      get('setup-error').textContent = '';
+      drawSetupLanes();
+    } catch (error) {
+      get('setup-error').textContent = (error as Error).message;
+      setupPitchList();
+    }
+  });
+  key.closest('.row')!.after(setupReference.label);
+}
 function drawSetupLanes() {
+  alignGroups(setupLanes);queuePreview();
+  setupPitchList();
   get('setup-lanes').replaceChildren(...setupLanes.map((lane, index) => {
     const row = document.createElement('div');
     row.className = 'setup-voice';
@@ -3689,23 +5161,23 @@ function drawSetupLanes() {
     Object.assign(short, { value: lane.shortName ?? '', maxLength: 40, oninput: () => { lane.shortName = short.value; } });
     const move = (to: number) => { setupLanes.splice(index, 1); setupLanes.splice(to, 0, lane); drawSetupLanes(); };
     const remove = settingsButton('删除', () => { setupLanes.splice(index, 1); drawSetupLanes(); }, setupLanes.length === 1);
-    const octave = numberInput(lane.octave, 1, 7);
-    octave.oninput = () => { lane.octave = octave.valueAsNumber; };
-    const displayOctave = numberInput(lane.displayOctave ?? lane.octave, 1, 7);
-    displayOctave.oninput = () => { lane.displayOctave = displayOctave.valueAsNumber; };
+    const octave = numberInput(lane.octave, 0, 8);
+    octave.oninput = () => { lane.displayOctave ??= lane.octave; lane.octave = octave.valueAsNumber; };
+    const displayOctave = numberInput(lane.displayOctave ?? lane.octave, 0, 8);
+    displayOctave.oninput = () => { if (displayOctave.validity.valid && displayOctave.value) { lane.displayOctave = displayOctave.valueAsNumber; if (!index) setupPitchList(); } };
     const display = document.createElement('select');
     display.append(new Option('常显', 'show'), new Option('常隐', 'hide'), new Option('全休止行隐藏', 'rest'));
     display.value = lane.display ?? 'show';
     display.onchange = () => { lane.display = display.value as LaneDisplay; };
     const settings = document.createElement('div');
     settings.className = 'setup-voice-fields';
-    settings.append(choice('声部名', name), choice('简称', short), choice('显示八度', displayOctave),
+    settings.append(...(lane.groupLabel?[choice('内部声部名',name),choice('内部简称',short)]:nameInputs(lane,name,short,queuePreview)), choice('显示八度', displayOctave),
       choice('输入八度', octave), choice('显示方式', display));
     const actions = document.createElement('div');
     actions.className = 'setup-voice-actions';
     actions.append(
       settingsButton('↑', () => move(index - 1), !index), settingsButton('↓', () => move(index + 1), index === setupLanes.length - 1), remove);
-    row.append(settings, actions);
+    row.append(settings, actions,grouping(setupLanes,index,drawSetupLanes,queuePreview));
     return row;
   }));
 }
@@ -3736,12 +5208,13 @@ selectField('setup-meter-preset').onchange = () => {
 };
 field('setup-pickup').onchange = () => { get('setup-pickup-row').hidden = !field('setup-pickup').checked; };
 button('setup-add-lane').onclick = () => {
-  if (setupLanes.length >= 100) return;
+  if (setupLanes.length >= MAX_LANES) return;
   selectField('setup-voices').value = 'custom';
   setupLanes.push({ id: uid(), name: '新声部', octave: 4 });
   drawSetupLanes();
 };
 button('new').onclick = () => {
+  setupReference?.remove(); setupReference = undefined;
   setup.querySelector('form')!.reset();
   selectField('setup-tempo-word').value = 'Andante';
   selectField('setup-tempo-unit').value = '96:0';
@@ -3756,31 +5229,68 @@ button('new').onclick = () => {
   setupVoicePreset(preferences.preset);
   field('setup-count').value = String(preferences.measures);
   setupTempoFields();
+  field('pickup-count').checked=preferences.pickupCount;
   get('setup-pickup-row').hidden = true;
   get('setup-error').textContent = '';
+  setupStep(0);
   setup.showModal();
+  queuePreview();
 };
 button('setup-cancel').onclick = () => setup.close();
-setup.querySelector('form')!.onsubmit = event => {
-  event.preventDefault();
-  try {
+let previewTimer=0;
+function setupStep(step:number){
+  setup.querySelectorAll<HTMLElement>('.setup-grid>section').forEach((s,i)=>s.hidden=i!==step);
+  for(const [i,id] of ['setup-first','setup-second'].entries())button(id).setAttribute('aria-pressed',String(step===i));
+  button('setup-back').hidden=!step;button('setup-next').hidden=!!step;
+  setup.querySelector('.setup-grid')!.scrollTop=0;
+}
+button('setup-first').onclick=button('setup-back').onclick=()=>setupStep(0);
+button('setup-second').onclick=button('setup-next').onclick=()=>setupStep(1);
+button('setup-fit').onclick=()=>button('setup-fit').textContent=get('setup-sheet').classList.toggle('whole')?'适应宽度':'整页';
+setup.addEventListener('invalid',e=>{
+  if(e.target instanceof HTMLElement)setupStep(e.target.closest('section')===setup.querySelector('.setup-grid>section')?0:1);
+},true);
+function queuePreview(){
+  clearTimeout(previewTimer);
+  previewTimer=window.setTimeout(()=>{
+    if(!setup.open)return;
+    const host=get('setup-sheet');
+    try{
+      const draft=setupScore(true);
+      if(!draft)return;
+      applyScoreStyles(host.style,draft);
+      host.replaceChildren(...scorePages(draft).slice(0,1));
+      get('setup-error').textContent='';
+    }catch(error){host.replaceChildren();get('setup-error').textContent=(error as Error).message}
+  },100);
+}
+setup.addEventListener('input',queuePreview);setup.addEventListener('change',queuePreview);
+function setupScore(preview:boolean){
     const meter = editMeter('setup-meter');
     const pickup = field('setup-pickup').checked ? editMeter('setup-short') : undefined;
-    const count = field('setup-count').valueAsNumber;
+    const requested=field('setup-count').valueAsNumber;
+    if(!Number.isSafeInteger(requested)||requested<1)throw Error('请填写正整数小节数。');
+    const count=preview?Math.min(requested,36):requested;
     const length = meterLength(meter);
     const weak = pickup && meterLength(pickup);
     const complement = weak && field('setup-complement').checked;
     if (weak && weak >= length) throw Error('弱起必须短于完整小节。');
     if (complement && count < 2) throw Error('扣除末小节弱起时值需要至少两个小节。');
-    if (setupLanes.some(lane => !lane.name.trim())) throw Error('请填写声部名。');
+    if(setupLanes.some(lane=>!Number.isInteger(lane.octave)||lane.octave<0||lane.octave>8))throw Error('请输入 0 至 8 的八度。');
+    if (setupLanes.some(lane => !lane.name.trim()||lane.groupLabel&&!lane.groupLabel.name.trim())) throw Error('请填写声部名。');
+    if (!preview&&!acceptScoreSize(count, setupLanes.length)) return;
     const next = newScore(meter.numerator, meter.denominator);
     Object.assign(next, structuredClone(preferences.defaultStyle ?? {}), meter);
     next.lanes = structuredClone(setupLanes);
+    groupPresetLanes(next);
+    applyReference(next,setupReference?.delta()??0,false);
+    next.rules = {...newRules(),...preferences.defaultStyle?.rules};
     next.key = readKeyFields(selectField('setup-key-degree').value, selectField('setup-key').value);
+    setupReference?.spell(next.key);
     next.tonic = ((next.key.fifths * 7) % 12 + 12) % 12;
     next.measures = Array.from({ length: count }, (_, index) => {
-      if (!index && pickup) return { length: weak!, actualMeter: pickup, pickup: true, numberStep: 1 };
-      if (index === count - 1 && complement) {
+      if (!index && pickup) return { length: weak!, actualMeter: pickup, pickup: true, numberStep: Number(field("pickup-count").checked) };
+      if (index === requested - 1 && complement) {
         const size = length - weak!;
         const denominator = [meter.denominator, 2, 4, 8, 16].find(base => Number.isInteger(size * base / (QUARTER * 4)) &&
           size * base / (QUARTER * 4) <= 16);
@@ -3802,6 +5312,12 @@ setup.querySelector('form')!.onsubmit = event => {
     const base = { id: uid(), at: 0, appearance: field('setup-print-tempo').checked ? undefined : { visible: false, layout: false } };
     next.tempoMarks = [kind === 'word' ? { ...base, kind: 'word', label: word, bpm } :
       { ...base, kind: 'metronome', unit, dots, bpm, label: kind === 'both' ? word : undefined }];
+    return next;
+}
+setup.querySelector('form')!.onsubmit = event => {
+  event.preventDefault();
+  try{
+    const next=setupScore(false);if(!next)return;
     setup.close();
     replace(next);
   } catch (error) { get('setup-error').textContent = (error as Error).message; }
@@ -3812,14 +5328,14 @@ let voiceDraft: Lane[] = [];
 let sideDisplays = new Map<string, LaneDisplay>();
 function openVoices(target?: { lane: string; field: 'name' | 'shortName' }) {
   lastClick = lastTextClick = null;
-  voiceDraft = primaryLanes().map(lane => ({ ...lane, displayOctave: lane.displayOctave ?? lane.octave }));
+  voiceDraft = primaryLanes().map(lane => ({ ...structuredClone(lane), displayOctave: lane.displayOctave ?? lane.octave }));
   sideDisplays = new Map(score.lanes.filter(lane => lane.parent).map(lane => [lane.id, lane.display ?? 'show']));
   drawVoiceSettings();
   voiceDialog.returnValue = '';
   voiceDialog.showModal();
   if (target) {
     const row = [...get('voice-settings').children].find(node => (node as HTMLElement).dataset.lane === target.lane);
-    const control = row?.querySelector<HTMLInputElement>(`[data-voice-field="${target.field}"]`) ?? row?.querySelector('select');
+    const control = row?.querySelector<HTMLInputElement>(`[data-shared-field="${target.field}"]`) ?? row?.querySelector<HTMLInputElement>(`[data-voice-field="${target.field}"]`) ?? row?.querySelector('select');
     control?.scrollIntoView({ block: 'nearest' });
     control?.focus({ preventScroll: true });
     if (control instanceof HTMLInputElement) control.select();
@@ -3832,80 +5348,6 @@ function choice(labelText: string, control: HTMLElement) {
   const label = document.createElement('label');
   label.append(labelText, control);
   return label;
-}
-const bundledFontNames = ['Arial', 'Calibri', 'Cambria', 'Courier New', 'Georgia', 'Microsoft YaHei', 'Noto Serif CJK SC',
-  'Segoe UI', 'SimHei', 'SimSun', 'Songti SC', 'Times New Roman', '微软雅黑', '宋体', '黑体'];
-let availableFonts = bundledFontNames;
-let fontRequest: Promise<void> | undefined;
-function fontPicker(input: HTMLInputElement) {
-  const container = document.createElement('span');
-  container.className = 'font-picker';
-  const list = document.createElement('span');
-  list.className = 'font-options';
-  list.hidden = true;
-  list.setAttribute('role', 'listbox');
-  const toggle = settingsButton('▾', () => { if (list.hidden) { input.focus(); refresh(true); } else close(); });
-  toggle.tabIndex = -1;
-  toggle.setAttribute('aria-label', '选择字体');
-  input.setAttribute('role', 'combobox');
-  list.id = 'font-options-' + uid();
-  input.setAttribute('aria-controls', list.id);
-  let items: string[] = [], selected = -1, showAll = true;
-  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
-  const choose = (value: string) => {
-    input.value = value;
-    close();
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  const highlight = () => {
-    [...list.children].forEach((row, index) => row.setAttribute('aria-selected', String(index === selected)));
-    const item = list.children[selected];
-    if (item) { input.setAttribute('aria-activedescendant', item.id); item.scrollIntoView({ block: 'nearest' }); }
-    else input.removeAttribute('aria-activedescendant');
-  };
-  function refresh(all = false) {
-    showAll = all;
-    const query = all ? '' : input.value.trim().toLowerCase();
-    items = availableFonts.filter(name => name.toLowerCase().includes(query))
-      .sort((a, b) => Number(b.toLowerCase().startsWith(query)) - Number(a.toLowerCase().startsWith(query)) || a.localeCompare(b));
-    selected = -1;
-    list.replaceChildren(...items.map((name, index) => {
-      const row = document.createElement('span');
-      row.id = list.id + '-' + index;
-      row.setAttribute('role', 'option');
-      row.title = name;
-      row.textContent = name;
-      row.onpointerdown = event => event.preventDefault();
-      row.onclick = () => choose(name);
-      return row;
-    }));
-    list.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
-    if (!fontRequest) {
-      const host = window as Window & { desktopScore?: { listFonts?: () => Promise<string[]> };
-        queryLocalFonts?: () => Promise<{ family: string }[]> };
-      fontRequest = (host.desktopScore?.listFonts?.() ?? host.queryLocalFonts?.().then(list => list.map(item => item.family)) ??
-        Promise.resolve([])).then(names => {
-        availableFonts = [...new Set([...bundledFontNames, ...names])].sort((a, b) => a.localeCompare(b));
-        if (!list.hidden && input.isConnected) refresh(showAll);
-      }).catch(() => {});
-    }
-  }
-  input.addEventListener('focus', () => refresh(true));
-  input.addEventListener('input', () => refresh());
-  input.addEventListener('blur', event => { if (event.relatedTarget !== toggle) close(); });
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); event.stopPropagation(); close(); }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      if (list.hidden) refresh(true);
-      event.preventDefault();
-      selected = Math.max(0, Math.min(items.length - 1, selected + (event.key === 'ArrowDown' ? 1 : -1)));
-      highlight();
-    }
-    if (event.key === 'Enter' && !list.hidden && items[selected]) { event.preventDefault(); event.stopPropagation(); choose(items[selected]); }
-  });
-  container.append(input, toggle, list);
-  return container;
 }
 function numberInput(value: number, minimum: number, maximum: number) {
   const control = document.createElement('input');
@@ -3926,6 +5368,7 @@ function drawVoiceSettings() {
     control.onchange = () => edit(control.value as LaneDisplay);
     return choice('显示方式', control);
   };
+  alignGroups(voiceDraft);
   get('voice-settings').replaceChildren(...voiceDraft.flatMap((lane, index) => {
     const row = document.createElement('section');
     row.className = 'voice-setting';
@@ -3936,8 +5379,8 @@ function drawVoiceSettings() {
     const short = document.createElement('input');
     short.dataset.voiceField = 'shortName';
     Object.assign(short, { value: lane.shortName ?? '', maxLength: 40, oninput: () => { lane.shortName = short.value; } });
-    const display = numberInput(lane.displayOctave ?? lane.octave, 1, 7);
-    const entry = numberInput(lane.octave, 1, 7);
+    const display = numberInput(lane.displayOctave ?? lane.octave, 0, 8);
+    const entry = numberInput(lane.octave, 0, 8);
     display.oninput = () => { lane.displayOctave = display.valueAsNumber; };
     entry.oninput = () => { lane.octave = entry.valueAsNumber; };
     const move = (destination: number) => {
@@ -3978,8 +5421,15 @@ function drawVoiceSettings() {
     fields.className = 'voice-setting-fields';
     display.title = '现有音符不显示上下加点的八度基准';
     entry.title = '新输入数字的默认八度。例如输入 4、显示 3 时，默认录入音显示一个上加点。';
-    fields.append(choice('声部名', full), choice('简称', short), choice('无点显示八度', display), choice('默认输入八度', entry),
-      visibility(lane.display ?? 'show', value => { lane.display = value; }));
+    const transpose=numberInput(lane.transpose??0,-48,48);
+    transpose.title='实际发声相对记谱的半音数，如降 B 单簧管 −2、吉他 −12、短笛 +12';
+    transpose.oninput=()=>lane.transpose=transpose.valueAsNumber;
+    const family=document.createElement('select');
+    family.append(new Option('自动','auto'),new Option('声乐','vocal'),new Option('器乐','instrumental'));
+    family.value=lane.instrument??'auto';family.onchange=()=>lane.instrument=family.value;
+    
+    fields.append(...(lane.groupLabel?[choice('内部声部名',full),choice('内部简称',short)]:nameInputs(lane,full,short,()=>{})), choice('无点显示八度', display), choice('默认输入八度', entry),
+      visibility(lane.display ?? 'show', value => { lane.display = value; }),choice('移调（半音）',transpose),choice('分类',family));
     const syncVolume = () => {
       const normalized = !lane.fullNoteVolume;
       normalize.setAttribute('aria-pressed', String(normalized));
@@ -3991,7 +5441,7 @@ function drawVoiceSettings() {
     normalize.setAttribute('aria-label', '叠加演奏时保持总音量');
     syncVolume();
     actions.prepend(normalize);
-    row.append(handle, fields, actions);
+    row.append(handle, fields, actions, pitchSettings(lane),grouping(voiceDraft,index,drawVoiceSettings,()=>{}));
     const children = score.lanes.filter(item => item.parent === lane.id).map(item => {
       const child = document.createElement('section');
       child.className = 'voice-setting voice-child';
@@ -4005,7 +5455,7 @@ function drawVoiceSettings() {
   }));
 }
 button('voice-add-draft').onclick = () => {
-  if (voiceDraft.length + score.lanes.filter(lane => lane.parent).length >= 100) return;
+  if (voiceDraft.length + score.lanes.filter(lane => lane.parent).length >= MAX_LANES) return;
   voiceDraft.push({ id: uid(), name: '新声部', octave: 4 });
   drawVoiceSettings();
 };
@@ -4031,7 +5481,8 @@ button('side-add').onclick = () => commit(() => {
   const notes = chosen();
   const start = range ? Math.min(range.at, cursor.at) : cursor.at;
   const last = notes.at(-1);
-  const measure = measureTable(score).find(item => item.end > Math.max(range?.at ?? start, cursor.at))!;
+  const measure = measureTable(score).find(item => item.end > start);
+  if (!measure) throw Error('请在曲末之前选择临时声部的起点。');
   const end = range && last ? Math.max(last.at + last.length, Math.max(range.at, cursor.at)) : measure.end;
   const lane = addSideLane(score, cursor.lane, start, end);
   mergeTemporaryVoices(score, lane.parent!);
@@ -4076,7 +5527,7 @@ function deleteSelectedTemporaryVoices(fromShortcut = false) {
   });
 }
 function articulationTargets(key: 'staccato' | 'accent' | 'fermata' | 'tenuto') {
-  const pitches = noteTargets().filter(token => token.note.pitches.length);
+  const pitches = noteTargets().filter(canSing);
   const notes = selectedPicks().flatMap(pick => {
     const token = pick.kind === 'mark' && pick.field === key ? markedToken(pick.id) : undefined;
     return token ? [token] : [];
@@ -4092,8 +5543,13 @@ for (const key of ['staccato', 'accent', 'fermata', 'tenuto'] as const) button(k
   const targets = articulationTargets(key);
   const values = articulationState(key, targets);
   if (!values.length) return;
+  const next = !values.every(Boolean);
+  planRepeat({label:(next?'添加':'移除')+(inputMarkLabels.get(key)??'演奏记号'),enabled:()=>articulationState(key,articulationTargets(key)).some(x=>!!x!==next),run:()=>{
+    const v=articulationState(key,articulationTargets(key));
+    if(v.length&&v.every(Boolean)!==next)button(key).click();
+    else get('status').textContent='当前目标已包含该记号或不适用。';
+  }});
   commit(() => {
-    const next = !values.every(Boolean);
     writeNoteMarks(targets.tokens, note => { if (next) note[key] = true; else delete note[key]; });
     for (const event of targets.grace) { if (next) event[key] = true; else delete event[key]; }
     for (const index of targets.bars) {
@@ -4138,17 +5594,19 @@ function verseFor(note: Note, number: number) {
 function setVerseText(note: Note, number: number, text: string) {
   const verse = verseFor(note, number);
   verse.text = text || undefined;
+  if (verse.rhythm && !fitsRhythm(text, verse.rhythm)) delete verse.rhythm;
+  if (!text) { delete verse.align; delete verse.prefix;delete verse.brace;delete verse.rows; }
   note.verses = note.verses?.filter(item => item.text || item.extend);
 }
 field('verse').onchange = () => {
-  verseNumber = Math.max(1, Math.min(20, Math.round(Number(field('verse').value) || 1)));
+  verseNumber = Math.max(1, Math.min(MAX_LYRIC_VERSE, Math.round(Number(field('verse').value) || 1)));
   render();
 };
 field('lyric').onchange = () => {
   applyTextMark('lyric', field('lyric').value.trim());
 };
 button('lyric-extension').onclick = () => commit(() => {
-  const notes = chosen().filter(note => note.pitches.length);
+  const notes = chosen().filter(note => note.pitches.length || note.placeholder || note.unpitched);
   const first = notes[0];
   if (!first || !noteVerses(first).some(item => item.number === verseNumber && item.text))
     throw Error('请选择含歌词的起音；可用 Shift 选择延长线的末音。');
@@ -4171,6 +5629,11 @@ function noteTextValue(note: Note, kind: Exclude<NoteText, 'lyric'>, extension?:
 }
 
 function writeNoteText(note: Note, kind: Exclude<NoteText, 'lyric'>, value: string, extension?: number) {
+  if(kind==='text'&&value&&!noteTextValue(note,kind,extension)){
+    const pick={kind:'mark',field:kind,id:note.id,extension} as const;
+    const current=appearanceOf(score,pick);
+    if(!current?.text)updateAppearance(pick,{...current,text:{font:'Times New Roman',italic:true}});
+  }
   if (extension === undefined) { note[kind] = value; return; }
   if (!isExtensionText(kind)) return;
   if (value) ((note.extensionText ??= {})[extension] ??= {})[kind] = value;
@@ -4189,9 +5652,8 @@ function textMarkTargets(kind: NoteText): { token: Token; verse: number; extensi
       prepared.tokens.find(item => item.note.id === pick.id && item.tail.includes(item.note.at + pick.extension!));
     return token ? [{ token, verse: pick.verse ?? 1, extension: pick.extension }] : [];
   });
-  const digits = digitTargets().filter(({ token }) => token.note.pitches.length || kind !== 'lyric')
-    .filter(({ token }, index, targets) => targets.findIndex(item => item.token === token) === index)
-    .map(({ token }) => ({ token, verse: verseNumber }));
+  const digits = [...new Set(digitTargets().map(({token}) => token).filter(token => canSing(token) || kind !== 'lyric'))]
+    .map(token => ({ token, verse: verseNumber }));
   return isExtensionText(kind) ? [...digits, ...picks.flatMap(pick => {
     const token = pick.kind === 'extension' ? extensionToken(pick) : undefined;
     return token && pick.kind === 'extension' ? [{ token, verse: verseNumber, extension: pick.at - token.note.at }] : [];
@@ -4296,21 +5758,25 @@ function customTuplet() {
 }
 function controls(reflow = true) { render(reflow); focus(); }
 function mode(next = !input, pitchOnly = false) {
+  writtenFocus=undefined;
+  const retain = hasBatchSelection();
   const feedback = !next ? finishInputSlur() : '';
   if (next !== input) resetOneNoteSettings();
   graceEdit = undefined;
   input = next;
   repitch = next && pitchOnly;
+  repitchSegment = false;
+  repitchIndex = selection?.kind === 'pitch' ? selection.index : topEntryIndex(noteAt(score, cursor));
   if (repitch) {
     repitchFinished = false;
-    repitchIndex = selection?.kind === 'pitch' ? selection.index : 0;
     const note = pitchInputTarget();
-    if (note) cursor = { lane: note.lane, at: note.at };
+    if (note && !retain) cursor = { lane: note.lane, at: note.at };
     octave = 0;
   }
-  selection = null;
-  range = null;
-  selectedItems = lyricAnchor = lyricFocus = null;
+  if (!retain) {
+    selection = range = rangeTip = null;
+    selectedItems = lyricAnchor = lyricFocus = null;
+  }
   unfocused = false;
   chord = false;
   if (pitchOnly) resetOneNoteSettings();
@@ -4319,47 +5785,190 @@ function mode(next = !input, pitchOnly = false) {
   controls(false);
 }
 function pitchInputTarget() {
+  const target=entry.pitchInputTarget(score,cursor,repitchSegment);
+  if(!target||target.at<=cursor.at)return target;
+  return visibleTokens(cursor.lane).find(t=>t.at>=cursor.at && (isPitched(t.note)||t.note.placeholder))?.note;
+}
+function topEntryIndex(note?: Note) { return entry.topEntryIndex(score, note); }
+function editBlue(key:string,duration?:number){
+  const target=blueTarget();
+  if(!target||hasBatchSelection())return;
+  const {token,index}=target;
+  if(key==='['||key===']'){if(isPitched(token.note))changeEntryPitch(key==='['?-1:1,'octave');return;}
+  commit(()=>{
+    const attached=tickEnd(token)===cursor.at;
+    const old=dotDuration(token);
+    const note=score.notes.includes(token.note)?token.note:fragment(token);
+    const pos={lane:note.lane,at:note.at};
+    if(duration||key==='.'||key==='A'||key==='S'){
+      const length=duration??old.value*(key==='A'?.5:key==='S'?2:1);
+      if(length<6||length>384)throw Error('已到可用时值边界。');
+      resizeNote(score,note,length,key==='.'?(old.dots+1)%4:duration&&preferences.resetDots?0:old.dots);
+      if(repitch && writtenFocus) {
+        const visible=new Set(visibleTokens(note.lane).map(t=>t.note.id));
+        const next=score.notes.filter(n=>n.lane===note.lane && visible.has(n.id) && n.at>=tickEnd(note) && (isPitched(n)||n.placeholder))
+          .sort((a,b)=>a.at-b.at)[0];
+        if(next){cursor.at=next.at;repitchFinished=false;}
+        else finishPitchInput(note);
+      }else if(attached){cursor.at=tickEnd(note);writtenFocus=note.id;}
+    }else if(key==='I'||key==='O'||key==='natural'){
+      if(!isPitched(note))throw Error('请选中有音高的音符。');
+      const selected=inputSignIndex(prepared.accidentals.signs.get(token)?.[index]);
+      const next=nextSign(selected,key==='I'?-1:key==='O'?1:0);
+      editTiedPitch(score,note,index,p=>accidentalEdit(next,p,inheritedAlter(pos,p.degree,p.octave)));
+    }else if(key==='0'||key==='X'){
+      if(note.pitches.length>1)removePitch(note,index);
+      else{
+        note.pitches=[];
+        delete note.placeholder;delete note.placeholderContinuation;delete note.unpitchedContinuation;
+        note.unpitched=key==='X'||undefined;
+        if(!note.unpitched){delete note.grace;delete note.ornaments;delete note.verses;delete note.lyric;}
+        pruneTies(score);
+      }
+    }else if(isPitched(note))editTiedPitch(score,note,index,p=>replaceDegree(p,Number(key)));
+    else{
+      const degree=Number(key),oct=octaveCenter(note.lane,false,note.at);
+      note.pitches=[{degree,octave:oct,alter:inheritedAlter(pos,degree,oct)}];
+      delete note.placeholder;delete note.placeholderContinuation;delete note.unpitched;delete note.unpitchedContinuation;
+      pruneTies(score);
+    }
+    if(isPitched(note)&&!duration)auditionNote(note,[index],'pitch');
+  });
+}
+function lastEnteredToken(){
+  if(!writtenFocus)return;
+  const tokens=prepared.byLane.get(cursor.lane);
+  if(repitch)return tokens?.find(t=>t.note.id===writtenFocus);
+  const last=tokens?.filter(t=>t.note.id===writtenFocus).at(-1);
+  if(!last||tickEnd(last)>cursor.at)return;
+  if(tickEnd(last)===cursor.at)return last;
+  // A hidden system can separate two consecutive visible positions.
+  if(visibleTokens(cursor.lane).filter(t=>t.at<cursor.at).at(-1)===last)return last;
+}
+function entryPitchTarget() {
+  const last=lastEnteredToken();
+  if(last){
+    const index=repitch?lastEditIndex:repitchIndex;
+    return isPitched(last.note)?{token:last,index:last.note.pitches[index]?index:topEntryIndex(last.note)}:undefined;
+  }
+  const here=tokenAt();
+  if(repitch&&here?.note.placeholder)return;
+  const target=entry.entryPitchTarget(score,cursor,prepared.byLane.get(cursor.lane)??[],here,repitchSegment,repitchIndex);
+  if(target && target.token!==here && target.token.measure!==here?.measure &&
+    !visibleTokens(cursor.lane).includes(target.token))return;
+  return target;
+}
+function moveEntryPitch(direction: number) {
+  const target = entryPitchTarget();
+  if (!target) return;
+  const { token, index } = target;
+  const order = pitchOrder(token.note, tonicAt(score, token.note.at));
+  const next = order[order.findIndex(item => item.index === index) + direction];
+  if (next) { if(repitch&&writtenFocus)lastEditIndex=next.index;else repitchIndex = next.index; render(false); }
+}
+function moveRepitchSegment(direction: number) {
+  writtenFocus=undefined;
+  const positions = visibleTokens(cursor.lane).flatMap(token => [token.at, ...token.tail]);
+  const next = positions[(atScoreEnd()?positions.length:positions.indexOf(cursor.at)) + direction];
+  if (next === undefined) return;
+  const previous = noteAt(score, cursor);
+  cursor = { ...cursor, at: next };
   const current = noteAt(score, cursor);
-  if (current && isPitched(current)) return current;
-  return score.notes.find(note => note.lane === cursor.lane && note.at >= cursor.at && isPitched(note));
+  if (current !== previous) {
+    const tie = score.spans.find(span => span.kind === 'tie' && (direction > 0
+      ? span.from === previous?.id && span.to === current?.id && span.pitch === repitchIndex
+      : span.to === previous?.id && span.from === current?.id && span.targetPitch === repitchIndex));
+    repitchIndex = (direction > 0 ? tie?.targetPitch : tie?.pitch) ?? topEntryIndex(current);
+  }
+  repitchFinished = false;
+  repitchSegment = true;
+  selection = range = rangeTip = selectedItems = lyricAnchor = lyricFocus = null;
+  render(false);
+  scrollInput();
+}
+function prepareSegmentEdit(note: Note, index: number, at: number) {
+  if (at > note.at) note = isolateFragment(score, note, at, tick(tickEnd(note) - at));
+  const entry = score.spans.find(span => span.kind === 'tie' && span.to === note.id && span.targetPitch === index);
+  if (!entry) return note;
+  const first = pitchChain(score, note, index, 'to', true).note;
+  const last = pitchChain(score, note, index, 'from', true).note;
+  score.spans = score.spans.filter(span => span !== entry);
+  const ownLyrics = score.notes.some(item => item.lane === note.lane && item.at > first.at && item.at <= last.at &&
+    noteVerses(item).some(verse => verse.text || verse.extend));
+  if (!score.spans.some(span => span.kind === 'slur' && span.from === first.id && span.to === last.id))
+    score.spans.push({ kind: 'slur', from: first.id, to: last.id, lyricFlow: ownLyrics ? 'each' : 'first' });
+  return note;
+}
+function finishPitchInput(last:Note){
+  const end=prepared.measures.at(-1)!.end;
+  const visibleEnd=visibleTokens(last.lane).at(-1);
+  repitchFinished=true;
+  cursor={lane:last.lane,at:visibleEnd&&tickEnd(visibleEnd)===end&&!score.lanes.find(l=>l.id===last.lane)?.parent?end:last.at};
+  message='已到本声部最后一个音符。';
 }
 function skipPitchInput(note = pitchInputTarget(), direction = 1) {
+  writtenFocus=undefined;
   if (!note) { message = '本声部没有可修改的音符。'; return; }
-  let last = note;
-  let index = Math.min(repitchIndex, note.pitches.length - 1);
-  if (direction > 0) {
-    for (;;) {
-      const next = score.spans.find(span => span.kind === 'tie' && span.from === last.id && span.pitch === index);
-      const nextNote = next && score.notes.find(item => item.id === next.to && item.at > last.at);
-      if (!nextNote) break;
-      last = nextNote;
-      index = next!.targetPitch!;
-    }
-  }
-  const candidates = score.notes.filter(item => item.lane === note.lane && isPitched(item));
-  const next = direction > 0 ? candidates.find(item => item.at > last.at) : candidates.filter(item => item.at < note.at).at(-1);
-  if (next) { cursor = { lane: next.lane, at: next.at }; repitchFinished = false; }
-  else if (direction > 0) { repitchFinished = true; cursor = { lane: last.lane, at: last.at }; message = '已到本声部最后一个音符。'; }
+  const index = note.pitches[repitchIndex] ? repitchIndex : topEntryIndex(note);
+  const rank = Math.max(0, pitchOrder(note, tonicAt(score, note.at)).findIndex(pitch => pitch.index === index));
+  const unit = note.placeholder ? rhythmUnits(score, note.lane, note.at, tickEnd(note)).find(item => item.notes.includes(note)) : undefined;
+  const edge = unit ? unit.notes[direction > 0 ? unit.notes.length - 1 : 0] : pitchChain(score, note, index, direction > 0 ? 'from' : 'to').note;
+  const candidates = visibleTokens(note.lane).map(t=>t.note).filter(item=>isPitched(item)||item.placeholder);
+  const next = direction > 0 ? candidates.find(item => item.at > edge.at) : candidates.filter(item => item.at < edge.at).at(-1);
+  repitchSegment = false;
+  selection = null;
+  if (next) {
+    const order = pitchOrder(next, tonicAt(score, next.at));
+    repitchIndex = order[Math.min(rank, order.length - 1)]?.index ?? 0;
+    cursor = { lane: next.lane, at: next.at };
+    repitchFinished = false;
+  } else if (direction > 0) finishPitchInput(note);
 }
 let repitchFinished = false;
-function enterPitchOnly(degree: number) {
-  if (!degree || repitchFinished) return;
-  const note = pitchInputTarget();
+function enterPitchOnly(degree: number, repeatPitch?:Pitch) {
+  if (!degree) return;
+  if (repitchFinished || atScoreEnd()) { message = '已到本声部末尾。按 N 切换到音符输入可继续写谱。'; controls(false); return; }
+  const original = pitchInputTarget();
+  if (repitchSegment && noteAt(score, cursor) !== original) {
+    message = '请移到发声音符或待填音再输入音高。'; controls(); return;
+  }
+  const note = original;
   if (!note) { message = '本声部没有可修改的音符。'; controls(); return; }
-  const index = Math.min(repitchIndex, note.pitches.length - 1);
+  const index = note.pitches[repitchIndex] ? repitchIndex : topEntryIndex(note);
   commit(() => {
-    const writtenOctave = inputOctaveState()!.result;
-    const alter = inheritedAlter({ lane: note.lane, at: note.at }, degree);
-    editTiedPitch(score, note, index, pitch => {
+    const writtenOctave = repeatPitch?.octave??entryOctave(degree);
+    const at = repitchSegment ? cursor.at : note.at;
+    const alter = inheritedAlter({ lane: note.lane, at }, degree,writtenOctave);
+    const settings = (pitch: Pitch) => {
       pitch.degree = degree;
       pitch.octave = writtenOctave;
       accidentalEdit(accidental, pitch, alter);
       if (!accidental) pitch.signStyle = undefined;
-    });
-    auditionNote(note, [index], 'entry');
+      if(repeatPitch){pitch.alter=repeatPitch.alter;pitch.natural=repeatPitch.natural;pitch.signStyle=repeatPitch.signStyle;}
+    };
+    const proposed = { ...note.pitches[index] };
+    settings(proposed);
+    planRepeat({label:'填写音高 '+degree,enabled:()=>input&&repitch&&!repitchFinished,run:()=>enterPitchOnly(degree,proposed)});
+    const changed = note.placeholder || sound(proposed, tonicAt(score, at)) !== sound(note.pitches[index], tonicAt(score, note.at));
+    const target = repitchSegment && changed ? prepareSegmentEdit(note, index, at) : note;
+    if (target.placeholder) {
+      const fragments = rhythmUnits(score, target.lane, target.at, tickEnd(target)).find(unit => unit.notes.includes(target))?.notes ?? [target];
+      if (repitchSegment && target.placeholderContinuation) fragments.splice(0, fragments.indexOf(target));
+      const absolute = sound(proposed, tonicAt(score, target.at));
+      for (const [i, fragment] of fragments.entries()) {
+        fragment.pitches = [i ? pitchAtSound(absolute, tonicAt(score, fragment.at), proposed.alter < 0) : proposed];
+        delete fragment.placeholder;
+        delete fragment.placeholderContinuation;
+        if (i && !score.spans.some(span => span.kind === 'tie' && span.from === fragments[i - 1].id && span.to === fragment.id))
+          score.spans.push({ kind: 'tie', from: fragments[i - 1].id, to: fragment.id, pitch: 0, targetPitch: 0 });
+      }
+    } else editTiedPitch(score, target, index, settings);
+    pruneTies(score);
+    auditionNote(target, [index], 'entry');
     resetOneNoteSettings();
     octave = 0;
-    skipPitchInput(note);
+    skipPitchInput(target);
+    writtenFocus=target.id;lastEditIndex=index;
   });
   if (repitchFinished) { message = '已到本声部最后一个音符。'; controls(); }
 }
@@ -4379,12 +5988,12 @@ function graceHost(id = graceEdit?.id) { return score.notes.find(note => note.id
 function selectedGrace(pick = selection) {
   return pick?.kind === 'grace' ? graceHost(pick.id)?.grace?.[pick.side]?.notes.find(note => note.id === pick.note) : undefined;
 }
-function gracePicks() {
+const gracePicks = oncePerRead(() => {
   return selectedPicks().filter((pick): pick is GracePick => pick.kind === 'grace');
-}
-function graceEvents() {
+});
+const graceEvents = oncePerRead(() => {
   return [...new Set(gracePicks().flatMap(pick => selectedGrace(pick) ?? []))];
-}
+});
 function graceBeamTargets(mode: BeamMode) {
   return [...new Set(gracePicks().flatMap(pick => {
     const events = graceHost(pick.id)?.grace?.[pick.side]?.notes ?? [];
@@ -4394,7 +6003,7 @@ function graceBeamTargets(mode: BeamMode) {
     if (mode === 'auto' || mode === 'isolated') return [note];
     const previous = events[index - 1];
     const shared = previous ? Math.log2(QUARTER / Math.max(note.value, previous.value)) : 0;
-    return shared >= (mode === 'one' ? 2 : mode === 'two' ? 3 : mode === 'three' ? 4 : 1) ? [note] : [];
+    return shared >= (mode === 'one' ? 2 : mode === 'two' ? 3 : mode === 'three' ? 4 : mode === 'four' ? 5 : 1) ? [note] : [];
   }))];
 }
 function findGraceLine(pick: GraceLinePick) {
@@ -4439,7 +6048,7 @@ function graceTarget(side: GraceSide) {
   if (range || (selectedItems?.length ?? 0) > 1) return;
   return token;
 }
-function beginGrace(side: GraceSide, length = 48, existing?: GracePick) {
+function beginGrace(side: GraceSide, length = 24, existing?: GracePick) {
   const token = existing ? markedToken(existing.id) : graceTarget(side);
   if (!token) return;
   const events = token.note.grace?.[side]?.notes ?? [];
@@ -4474,19 +6083,19 @@ function insertGrace(degree: number) {
     const { notes: events } = group;
     if (events.length >= 64) throw Error('一组最多录入 64 个倚音。');
     const token = markedToken(host.id);
+    const writtenOctave = inputOctaveState()!.result;
     const prior = events.slice(0, state.gap).flatMap(event => event.pitches).reverse()
-      .find(pitch => pitch.degree === degree) ?? (state.side === 'after' ? host.pitches.find(pitch => pitch.degree === degree) : undefined);
-    const alter = state.accidental === 0 ? prior?.alter ?? (token ? prepared.accidentals.before.get(token)?.get(degree) ?? 0 : 0)
+      .find(pitch => pitch.degree === degree && (score.rules?.carry!==false || pitch.octave===writtenOctave)) ?? (state.side === 'after' ? host.pitches.find(pitch => pitch.degree === degree && (score.rules?.carry!==false || pitch.octave===writtenOctave)) : undefined);
+    const alter = state.accidental === 0 ? prior?.alter ?? (token ? prepared.accidentals.before.get(token)?.get(signKey(score,degree,writtenOctave)) ?? 0 : 0)
       : signs[state.accidental] === 3 ? 0 : signs[state.accidental];
     if (group.links) group.links = group.links.filter(link => !(link.kind === 'tie' &&
       link.from === events[state.gap - 1]?.id && link.to === events[state.gap]?.id));
-    const writtenOctave = inputOctaveState()!.result;
     events.splice(state.gap++, 0, { id: uid(), value: state.value, dots: state.dots,
       pitches: [{ degree, octave: writtenOctave, alter,
         natural: signs[state.accidental] === 3 || undefined, signStyle: state.accidental ? 'show' : undefined }] });
     state.accidental = 0;
     temporaryOctave = 0;
-    if (preferences.entry) void player.preview([sound(events[state.gap - 1].pitches[0], tonicAt(score, host.at))], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
+    if (preferences.entry) void player.preview([sound(events[state.gap - 1].pitches[0], tonicAt(score, host.at))+instrumentShift(score,host.lane)], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
   });
 }
 function editGrace(edit: (note: GraceNote) => void) {
@@ -4506,7 +6115,7 @@ function editGracePitch(edit: (pitch: Pitch) => void) {
     const before = sound(pitch, tonic);
     edit(pitch);
     const after = sound(pitch, tonic);
-    if (preferences.pitch && after !== before) void player.preview([after], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
+    if (preferences.pitch && after !== before) void player.preview([after+instrumentShift(score,host.lane)], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
     const pending: [string, number][] = [[event.id, pick.index]];
     const visited = new Set<string>();
     while (pending.length) {
@@ -4553,29 +6162,32 @@ function deleteGraceGap(backward: boolean) {
   });
 }
 function setValue(length: number, fill = false) {
-  if (input && repitch) return;
-  if (graceEdit) { graceEdit.value = length; controls(); }
-  else if (selectedGrace()) editGrace(event => { event.value = length; });
-  else if (input) { value = length; controls(false); }
-  else changeDuration(length, undefined, fill);
+  if (input && repitch && !hasBatchSelection()) return;
+  if (graceEdit) { graceEdit.value = length; if(preferences.resetDots)graceEdit.dots=0; controls(); }
+  else if (selectedGrace()) editGrace(event => { event.value = length; if(preferences.resetDots)event.dots=0; });
+  else if (input && !hasBatchSelection()) { value = length; if(preferences.resetDots)dots=0; controls(false); }
+  else changeDuration(length, preferences.resetDots?0:undefined, fill);
 }
 function changeDuration(length: number, newDots?: number, fill = false) {
+  planRepeat({label:"设置时值",run:()=>changeDuration(length,newDots,fill)});
   resizeDigits(token => ({ value: length, dots: newDots ?? displayedDuration(token).dots }), false, fill);
 }
 function changeOctave(direction: number) {
+  if (input && hasBatchSelection()) { stepPitch(direction, 'octave'); return; }
   const state = inputOctaveState();
   if (state) {
     const offset = boundedOctave(state.base + state.offset + direction) - state.base;
     if (graceEdit) graceEdit.octave = offset;
-    else octave = offset;
+    else { octave = offset; octaveOverride=true; }
     controls(false);
   } else if (selectedGrace()) editGracePitch(pitch => { pitch.octave = boundedOctave(pitch.octave + direction); });
   else if (!input) stepPitch(direction, 'octave');
 }
-function octaveCenter(id: string, grace = false) {
+function shiftAt(at=cursor.at){return (measureAt(prepared.measures,at)??prepared.measures.at(-1))?.key.centerShift??0;}
+function octaveCenter(id: string, grace = false,at=cursor.at) {
   const lane = score.lanes.find(item => item.id === id)!;
   const parent = score.lanes.find(item => item.id === lane.parent);
-  return notationOctaveCenter(lane, parent, grace);
+  return notationOctaveCenter(lane, parent, grace)+shiftAt(at);
 }
 function inputOctaveState() {
   if (!input && !graceEdit && !chord) return;
@@ -4584,37 +6196,78 @@ function inputOctaveState() {
   if (repitch && input && !graceEdit && (!note || repitchFinished)) return;
   const lane = score.lanes.find(item => item.id === (host?.lane ?? note?.lane ?? cursor.lane));
   if (!lane) return;
-  const index = note ? Math.min(repitchIndex, note.pitches.length - 1) : 0;
-  const base = host?.pitches[0]?.octave ?? note?.pitches[index]?.octave ?? lane.octave;
-  const offset = graceEdit?.octave ?? octave;
-  return { base, offset, result: boundedOctave(base + offset + temporaryOctave), center: octaveCenter(lane.id, !!graceEdit) };
+  const index = note?.pitches[repitchIndex] ? repitchIndex : topEntryIndex(note);
+  const base = host?.pitches[0]?.octave ?? note?.pitches[index]?.octave ?? lane.octave+shiftAt(host?.at??note?.at);
+  const offset = graceEdit?.octave ?? (!octaveOverride && preferences.nearEntry && !chord && !repitch && input
+    ? (previousPitch()?.octave ?? base+octave)-base : octave);
+  return { base, offset, result: boundedOctave(base + offset + temporaryOctave), center: octaveCenter(lane.id, !!graceEdit,host?.at??note?.at) };
 }
 function displayedOctave(token: Token, index: number) {
   const pitch = pitchInMeasure(score, token, prepared.measures[token.measure].tonic, token.note.pitches[index]);
-  return pitch.octave - octaveCenter(token.note.lane);
+  return pitch.octave - octaveCenter(token.note.lane,false,token.at);
 }
 function chooseOctave(offset: number) {
   const state = inputOctaveState();
   if (state) {
     const adjustment = boundedOctave(state.center + offset) - state.base;
     if (graceEdit) graceEdit.octave = adjustment;
-    else octave = adjustment;
+    else { octave = adjustment; octaveOverride=true; }
     temporaryOctave = 0;
     controls(false);
   } else if (selectedGrace()) editGracePitch(pitch => { pitch.octave = boundedOctave(octaveCenter(cursor.lane, true) + offset); });
   else if (!input) stepPitch(0, 'octave', offset);
 }
+function splitEntry(degree:number) {
+  if(input && !hasBatchSelection()) { if(!repitch) { if(!degree) chord=false; enter(degree,!degree,true); } return; }
+  const targets = digitTargets();
+  if (targets.length!==1) {message='请单选一个音，批量切分可在属性中选择跨拍记法。'; controls(false);return;}
+  const {token,index}=targets[0], note=token.note;
+  if (!isPitched(note) && !note.unpitched && !note.placeholder) return;
+  commit(()=>{
+    note.splitBeats=true;
+    if (!degree) {
+      note.unpitched=true; delete note.placeholder;delete note.placeholderContinuation;pruneTies(score);
+    } else {
+      if(note.pitches[index]) editTiedPitches(score,[{note,index}],p=>{
+        if(p.degree!==degree){p.alter=inheritedAlter(note,degree,p.octave);delete p.natural;delete p.signStyle;}
+        p.degree=degree;
+      });
+      else note.pitches.push({degree,octave:score.lanes.find(l=>l.id===note.lane)!.octave+shiftAt(note.at),alter:inheritedAlter(note,degree)});
+      delete note.placeholder;delete note.placeholderContinuation;delete note.unpitched;delete note.unpitchedContinuation;
+    }
+    refreshDigits();
+  });
+}
 function numberKey(degree: number) {
+  planRepeat({label:degree?"改为 "+degree:"改为休止",enabled:()=>!input&&!unfocused,run:()=>numberKey(degree)});
   if (graceEdit) { if (degree) insertGrace(degree); return; }
-  if (selectedGrace()) { if (degree) editGracePitch(pitch => { pitch.degree = degree; }); return; }
-  if (input) { if (repitch) enterPitchOnly(degree); else enter(degree); return; }
+  if (selectedGrace()) { if (degree) editGracePitch(pitch => replaceDegree(pitch,degree)); return; }
+  if (input) {
+    if (hasBatchSelection()) {
+      const active = rangeTip ?? cursor;
+      cursor = snap(active);
+      selection = range = rangeTip = selectedItems = lyricAnchor = lyricFocus = null;
+      repitchFinished = repitchSegment = false;
+      repitchIndex = topEntryIndex(noteAt(score, cursor));
+    }
+    if (repitch) enterPitchOnly(degree); else enter(degree);
+    return;
+  }
   if (chord) { if (noteAt(score, cursor)?.pitches.length && degree) enter(degree); return; }
   const targets = digitTargets();
   if (!targets.length) return;
+  if (degree && targets.every(({token}) => isPitched(token.note))) {
+    commitPitch(capture => {
+      const apply = tiedPitchEditor(score, new Set(), capture);
+      for (const { token, index } of targets) apply(token.note, index, pitch => replaceDegree(pitch,degree));
+      refreshDigits();
+    });
+    return;
+  }
   commit(() => {
-    if (degree) editTiedPitches(score, targets.map(({ token, index }) => ({ note: token.note, index })), pitch => { pitch.degree = degree; });
+    if (degree) editTiedPitches(score, targets.map(({ token, index }) => ({ note: token.note, index })), pitch => replaceDegree(pitch,degree));
     for (const { token, index } of [...targets].sort((a, b) => b.token.at - a.token.at || b.index - a.index)) {
-      if (!degree) clearFragment(token, index);
+      if (!degree) clearFragment(token, index, false);
       else if (token.note.unpitched && token.note.pitches.length) {
         delete token.note.unpitched;
         delete token.note.unpitchedContinuation;
@@ -4622,7 +6275,9 @@ function numberKey(degree: number) {
         const note = fragment(token);
         delete note.unpitched;
         delete note.unpitchedContinuation;
-        note.pitches.push({ degree, octave: score.lanes.find(lane => lane.id === note.lane)!.octave,
+        delete note.placeholder;
+        delete note.placeholderContinuation;
+        note.pitches.push({ degree, octave: score.lanes.find(lane => lane.id === note.lane)!.octave+shiftAt(note.at),
           alter: inheritedAlter({ lane: note.lane, at: token.at }, degree) });
       }
     }
@@ -4630,21 +6285,31 @@ function numberKey(degree: number) {
   });
 }
 function rhythmKey() {
-  if (input) { if (!repitch) { chord = false; enter(0, true); } return; }
+  planRepeat({label:"改为 X",run:rhythmKey});
+  if (input && !hasBatchSelection()) { if (!repitch) { chord = false; enter(0, true); } return; }
   const tokens = [...new Set(digitTargets().map(({ token }) => token))];
   if (!tokens.length) return;
   commit(() => {
-    for (const token of tokens) (score.notes.includes(token.note) ? token.note : fragment(token)).unpitched = true;
+    for (const token of tokens) {
+      const note = score.notes.includes(token.note) ? token.note : fragment(token);
+      delete note.placeholder;
+      delete note.placeholderContinuation;
+      note.unpitched = true;
+    }
+    pruneTies(score);
     refreshDigits();
   });
 }
 function stepPitch(direction: number, kind: 'degree' | 'chromatic' | 'octave', octaveOffset?: number) {
+  planRepeat({label:(direction>0?'升高':'降低')+({octave:'八度',degree:'一级',chromatic:'半音'})[kind],enabled:()=>!unfocused&&(input||digitTargets().length>0),run:()=>stepPitch(direction,kind,octaveOffset)});
+  if (input && !graceEdit && !hasBatchSelection()) return changeEntryPitch(direction, kind);
   const targets = digitTargets().filter(({ token, index }) => isPitched(token.note) && token.note.pitches[index]);
   if (!targets.length) return false;
-  commit(() => {
+  commitPitch(capture => {
     const affected = new Map<Note, number>();
     let delta = direction;
     const apply = tiedPitchEditor(score, new Set(), note => {
+      capture(note);
       if (!affected.has(note)) affected.set(note, delta);
     });
     const indexes = new Map<Note, Map<number, number>>();
@@ -4659,7 +6324,7 @@ function stepPitch(direction: number, kind: 'degree' | 'chromatic' | 'octave', o
         const diatonicOctave = pitch.octave + (pitch.degree + direction > 7 ? 1 : pitch.degree + direction < 1 ? -1 : 0);
         const next = kind === 'chromatic' ? pitchAtSound(sound(pitch, tonic) + direction, tonic, direction < 0) :
           kind === 'octave' ? { octave: pitch.octave + interval } :
-            { degree, octave: diatonicOctave, alter: grace ? pitch.alter : alters?.get(degree) ?? 0 };
+            { degree, octave: diatonicOctave, alter: grace ? pitch.alter : alters?.get(signKey(score,degree,diatonicOctave)) ?? 0 };
         if (next.octave < 0 || next.octave > 8) throw Error('超过可记谱的八度范围。');
         Object.assign(pitch, next, kind === 'octave' ? {} : { natural: undefined, signStyle: undefined });
     };
@@ -4677,9 +6342,215 @@ function stepPitch(direction: number, kind: 'degree' | 'chromatic' | 'octave', o
   });
   return true;
 }
+function changeEntryPitch(direction: number, kind: 'degree' | 'chromatic' | 'octave') {
+  const target = entryPitchTarget();
+  if (!target) return false;
+  const { token, index } = target;
+  const segment = repitchSegment && noteAt(score, cursor) === token.note;
+  const edit = (capture?: (note: Note) => void) => {
+    const at = segment ? cursor.at : token.note.at;
+    const old = token.note.pitches[index];
+    const tonic = tonicAt(score, token.note.at);
+    const degree = (old.degree + direction + 6) % 7 + 1;
+    const octave = old.octave + (old.degree + direction > 7 ? 1 : old.degree + direction < 1 ? -1 : 0);
+    const changed = kind === 'chromatic' ? pitchAtSound(sound(old, tonic) + direction, tonic, direction < 0) :
+      kind === 'octave' ? { ...old, octave: old.octave + direction } :
+      { degree, octave, alter: inheritedAlter({ lane: token.note.lane, at }, degree,octave) };
+    if (changed.octave < 0 || changed.octave > 8) throw Error('超过可记谱的八度范围。');
+    const note = segment ? prepareSegmentEdit(token.note, index, at) : token.note;
+    const targetTonic = tonicAt(score, note.at);
+    const spelling = targetTonic === tonic ? changed : pitchAtSound(sound(changed, tonic), targetTonic, changed.alter < 0);
+    tiedPitchEditor(score, new Set(), capture)(note, index, pitch => Object.assign(pitch, { natural: undefined, signStyle: undefined }, spelling));
+    if(repitch&&writtenFocus)lastEditIndex=index;else repitchIndex = index;
+    auditionNote(note, [index]);
+  };
+  if (segment) commit(edit);
+  else commitPitch(edit);
+  return true;
+}
 function dotDuration(token: Token) {
   return token.at === token.note.at && token.note.value !== undefined
     ? { value: token.note.value, dots: token.note.dots ?? 0 } : displayedDuration(token);
+}
+function detailToken(pick: RhythmDetailPick) {
+  return pick.side ? noteTokens(pick.id)?.values().next().value : noteTokens(pick.id)?.get(pick.at);
+}
+function detailGrace(pick: RhythmDetailPick) {
+  return pick.side ? graceHost(pick.id)?.grace?.[pick.side]?.notes.find(event => event.id === pick.note) : undefined;
+}
+function rhythmDetails(field?: RhythmDetailPick['field']) {
+  const picks = effectivePicks();
+  return picks.length && picks.every(pick => pick.kind === 'rhythm-detail' && (!field || pick.field === field)) ? picks as RhythmDetailPick[] : [];
+}
+function dotCount(pick: RhythmDetailPick) {
+  const event = detailGrace(pick);
+  return event ? event.dots ?? 0 : detailToken(pick)?.dots ?? 0;
+}
+function dotDestination(pick: RhythmDetailPick, count: number, fill = false, targetToken?: Token): ElementSelection {
+  const event = detailGrace(pick);
+  if (event) {
+    event.dots = count || undefined;
+    return count ? pick : { kind: 'grace', id: pick.id, side: pick.side!, note: event.id, index: 0 };
+  }
+  const token = targetToken??detailToken(pick);
+  if (!token) throw Error('此处没有对应的音符。');
+  const duration = displayedDuration(token);
+  const lane = score.lanes.find(lane => lane.id === token.note.lane)!;
+  const end = tick(token.at + dotted(duration.value, count) * tupletScale(token.tuplet));
+  if (end > (lane.end ?? Infinity) + 1e-6) throw Error('时值超出声部范围。');
+  const source = noteAt(score, { lane: lane.id, at: token.at });
+  const note = source?.at === token.at && source.length === token.length ? source : fragment(token);
+  if (!fill || !shortenIntoNext(score, note, duration.value, count)) resizeNote(score, note, duration.value, count);
+  const result = noteAt(score, { lane: lane.id, at: token.at }) ?? note;
+  const moved = { ...pick, id: result.id };
+  if (result.id !== pick.id && appearanceOf(score, pick)) updateAppearance(moved, appearanceOf(score, pick)!);
+  return count ? moved : { kind: 'pitch', id: result.id, at: token.at, index: 0 };
+}
+function editDetailDots(picks: RhythmDetailPick[], count?: number, fill = false) {
+  if (!picks.length) return;
+  const changes = picks.map(pick => ({ pick, count: count ?? dotCount(pick) % 3 + 1 }))
+    .filter(change => dotCount(change.pick) !== change.count);
+  if (!changes.length) return;
+  if (fill && changes.length > 1) { message = '请单独选择要缩短并补齐后音的附点。'; controls(false); return; }
+  const positions = changes.filter(c=>!c.pick.side).flatMap(c=>{const token=detailToken(c.pick);return token?[{token,end:tick(token.at+dotted(displayedDuration(token).value,c.count)*tupletScale(token.tuplet))}]:[];})
+    .sort((a,b)=>a.token.note.lane.localeCompare(b.token.note.lane)||a.token.at-b.token.at);
+  if(positions.some((a,i)=>i+1<positions.length&&a.token.note.lane===positions[i+1].token.note.lane&&a.token.at<positions[i+1].token.at&&a.end>positions[i+1].token.at+1e-6)) {message='所选附点调整会覆盖另一选中音符，请分开处理。';controls(false);return;}
+  commit(() => {
+    const result = changes.sort((a, b) => b.pick.at - a.pick.at).map(({pick, count}) => dotDestination(pick, count, fill));
+    selection = result.at(-1) ?? null;
+    selectedItems = result.length > 1 ? result : null;
+    range = rangeTip = null;
+  });
+}
+function beamModeForLevels(levels: number, max: number): BeamMode {
+  return levels <= 0 ? 'break' : levels >= max ? 'join' : levels === 1 ? 'one' : levels === 2 ? 'two' : levels === 3 ? 'three' : levels === 4 ? 'four' : 'join';
+}
+function beamSiblings(pick: RhythmDetailPick): RhythmDetailPick[] {
+  if (pick.side) {
+    const host = graceHost(pick.id), events = host?.grace?.[pick.side]?.notes ?? [];
+    if (!host) return [];
+    const meter = prepared.measures.find(bar => host.at < bar.end)?.meter;
+    if (!meter) return [];
+    const rhythm = graceRhythm(events, meter), index = events.findIndex(event => event.id === pick.note);
+    if (index < 0) return [];
+    let first = index, last = index;
+    while (first > 0 && graceConnected(rhythm[first - 1], rhythm[first], 1)) first--;
+    while (last + 1 < rhythm.length && graceConnected(rhythm[last], rhythm[last + 1], 1)) last++;
+    return events.slice(first, last + 1).map(event => ({...pick, note: event.id}));
+  }
+  const token = detailToken(pick);
+  if (!token) return [];
+  const tokens = prepared.byLane.get(token.note.lane) ?? [], index = tokens.indexOf(token);
+  let first = index, last = index;
+  const row = elementFor(pick)?.closest('.voice-row');
+  const same = (a: Token, b: Token) => {
+    const first=elementFor(rhythmDetailPick(a,'beam')),last=elementFor(rhythmDetailPick(b,'beam'));
+    return connected(a,b,1) && first?.closest('.voice-row')===row && last?.closest('.voice-row')===row &&
+      first?.querySelector('.beam')?.getAttribute('y1')===last?.querySelector('.beam')?.getAttribute('y1');
+  };
+  while (first > 0 && same(tokens[first - 1], tokens[first])) first--;
+  while (last + 1 < tokens.length && same(tokens[last], tokens[last + 1])) last++;
+  return tokens.slice(first, last + 1).map(t => rhythmDetailPick(t, 'beam'));
+}
+function editBeamBoundary(direction: -1 | 1, merge: boolean) {
+  const picks = rhythmDetails('beam');
+  if (!picks.length) return;
+  const steps = new Map<string, () => void>();
+  for (const pick of picks) {
+    if (pick.side) {
+      const host = graceHost(pick.id), events = host?.grace?.[pick.side]?.notes ?? [];
+      const meter = host && prepared.measures.find(bar => host.at < bar.end)?.meter;
+      if (!meter) continue;
+      const tokens = graceRhythm(events, meter), index = events.findIndex(event => event.id === pick.note);
+      const right = direction > 0 ? index + 1 : index, left = right - 1;
+      if (!tokens[left] || !tokens[right]) continue;
+      const max = Math.min(tokens[left].bars, tokens[right].bars);
+      if (!max) continue;
+      const before = Array.from({length:max}, (_,i)=>i+1).filter(level=>graceConnected(tokens[left],tokens[right],level)).length;
+      const after = Math.max(0, Math.min(max, before + (merge ? 1 : -1)));
+      if (after === before) continue;
+      steps.set(appearanceKey({...pick, note:events[right].id}), () => {
+        if (events[left].beam === 'isolated') events[left].beam = 'break';
+        if (events[right].beam === 'isolated' && events[right+1]) events[right+1].beam = 'break';
+        events[right].beam = beamModeForLevels(after, max);
+      });
+    } else {
+      const token = detailToken(pick);
+      if (!token) continue;
+      const tokens = prepared.byLane.get(token.note.lane) ?? [], index = tokens.indexOf(token);
+      const right = direction > 0 ? index + 1 : index, left = right - 1, a = tokens[left], b = tokens[right];
+      if (!a || !b || a.measure !== b.measure || tickEnd(a) !== b.at || a.tuplet?.id !== b.tuplet?.id) continue;
+      if (elementFor(rhythmDetailPick(a, 'beam'))?.closest('.voice-row') !== elementFor(rhythmDetailPick(b, 'beam'))?.closest('.voice-row')) continue;
+      const max = Math.min(a.bars, b.bars);
+      if (!max) continue;
+      const before = Array.from({length:max}, (_,i)=>i+1).filter(level=>connected(a,b,level)).length;
+      const after = Math.max(0, Math.min(max, before + (merge ? 1 : -1)));
+      if (after === before) continue;
+      const set = (t: Token, mode: BeamMode) => {
+        const note = noteAt(score, {lane:t.note.lane,at:t.at}) ?? fragment(t);
+        (note.beams ??= {})[t.at] = mode;
+      };
+      steps.set(appearanceKey(rhythmDetailPick(b, 'beam')), () => {
+        if (beamMode(a) === 'isolated') set(a, 'break');
+        if (beamMode(b) === 'isolated' && tokens[right+1]?.measure === b.measure) set(tokens[right+1], 'break');
+        set(b, beamModeForLevels(after, max));
+      });
+    }
+  }
+  if (steps.size) commit(() => {
+    for (const step of steps.values()) step();
+    const remap=(p:ElementSelection):ElementSelection=>{
+      if(p.kind!=='rhythm-detail'||p.side)return p;
+      const token=detailToken(p), note=token&&noteAt(score,{lane:token.note.lane,at:token.at});
+      return note?{...p,id:note.id}:p;
+    };
+    if(selection)selection=remap(selection);
+    if(selectedItems)selectedItems=selectedItems.map(remap);
+  }, merge ? '已合并一层减时线。' : '已断开一层减时线。');
+}
+function navigateRhythmDetail(direction: -1 | 1, vertical = false) {
+  const pick = selection?.kind === 'rhythm-detail' ? selection : rhythmDetails().at(-1);
+  if (!pick) return false;
+  const token = detailToken(pick);
+  if (!token) return true;
+  const lane = token.note.lane;
+  if (pick.side && !vertical) {
+    const events = graceHost(pick.id)?.grace?.[pick.side]?.notes ?? [];
+    const index = events.findIndex(event => event.id === pick.note);
+    let target = index + direction;
+    while (target >= 0 && target < events.length && pick.field === 'beam' && events[target].value >= QUARTER) target += direction;
+    if (events[target]) select({lane,at:token.note.at}, false, pick.field === 'dot' ?
+      {kind:'grace',id:pick.id,side:pick.side,note:events[target].id,index:0} : {...pick,note:events[target].id});
+    return true;
+  }
+  if (pick.field === 'dot') {
+    cursor = {lane, at:token.at};
+    if (vertical) selectByArrow(direction < 0 ? 'arrowup' : 'arrowdown', false, true);
+    else moveCursor(direction, false);
+    return true;
+  }
+  let target: Token | undefined;
+  if (vertical) {
+    const order = passageLaneOrder(), index = order.indexOf(lane);
+    const shown = systemAtIndex(token.measure)?.visible;
+    const next = order.slice(0, index).reverse();
+    const candidates = direction < 0 ? next : order.slice(index+1);
+    const voice = candidates.find(id => !shown || shown.includes(id));
+    if (voice) target = prepared.byLane.get(voice)?.find(t=>t.at<=token.at && tickEnd(t)>token.at && (pick.side ? !!t.note.grace?.[pick.side]?.notes.length : t.bars>0));
+  } else {
+    const tokens = visibleTokens(lane), index = tokens.findIndex(t=>t.at===token.at);
+    let i = index + direction;
+    while (i>=0 && i<tokens.length && !tokens[i].bars) i += direction;
+    target = tokens[i];
+  }
+  if (target) {
+    if (pick.side) {
+      const source = graceHost(pick.id)?.grace?.[pick.side]?.notes ?? [], index = source.findIndex(event=>event.id===pick.note);
+      const next = target.note.grace?.[pick.side]?.notes[index];
+      if (next && next.value<QUARTER) select({lane:target.note.lane,at:target.at},false,rhythmDetailPick(target,'beam',pick.side,next.id));
+    } else select({lane:target.note.lane,at:target.at},false,rhythmDetailPick(target,'beam'));
+  }
+  return true;
 }
 function refreshDigits() {
   const remap = (pick: ElementSelection): ElementSelection => {
@@ -4727,25 +6598,30 @@ function resizeDigits(request: (token: Token) => { value: number; dots: number }
   }, conflicts && candidates.length > 1 ? '所选时值互相重叠，已调整最后一个音符。' : '', false);
 }
 function changeDots(next?: number, fill = false) {
-  if (input && repitch) return;
+  planRepeat({label:"调整附点",run:()=>changeDots(next,fill)});
+  const detail = rhythmDetails('dot');
+  if (detail.length) { editDetailDots(detail, next ?? (fill ? 0 : undefined), fill); return; }
+  if (rhythmDetails('beam').length) return;
+  if (input && repitch && !hasBatchSelection()) return;
   if (graceEdit) { graceEdit.dots = next ?? Number(!graceEdit.dots); controls(); return; }
   if (selectedGrace()) { editGrace(event => { event.dots = next ?? Number(!event.dots); }); return; }
-  if (input) { dots = next ?? Number(!dots); render(false); return; }
+  if (input && !hasBatchSelection()) { dots = next ?? Number(!dots); render(false); return; }
   resizeDigits(token => {
     const duration = dotDuration(token);
-    const allowed = [0, 1, 2];
+    const allowed = [0, 1, 2, 3];
     const count = next ?? Number(!duration.dots);
     if (allowed.includes(count) && count !== duration.dots) return { value: duration.value, dots: count };
   }, true, fill);
 }
 function changeDurationRatio(factor: number, fill = false) {
-  if (input && repitch) return;
+  planRepeat({label:factor>1?"时值加倍":"时值减半",run:()=>changeDurationRatio(factor,fill)});
+  if (input && repitch && !hasBatchSelection()) return;
   const inRange = (length: number) => length >= VALUES.at(-1)! && length <= VALUES[0];
   if (graceEdit) {
     if (inRange(graceEdit.value * factor)) { graceEdit.value *= factor; controls(); }
   } else if (selectedGrace()) {
     editGrace(event => { if (inRange(event.value * factor)) event.value *= factor; });
-  } else if (input) {
+  } else if (input && !hasBatchSelection()) {
     if (inRange(value * factor)) { value *= factor; controls(false); }
   } else resizeDigits(token => {
     const duration = dotDuration(token);
@@ -4765,8 +6641,9 @@ function accidentalEdit(next: number, pitch: Pitch, inherited: number) {
     signStyle: next === 0 ? 'hide' : 'show', natural: sign === 3 || undefined, courtesy: undefined });
 }
 function changeAccidental(request: (current: number) => number) {
+  planRepeat({label:"调整变音号",run:()=>changeAccidental(request)});
   if (graceEdit) { graceEdit.accidental = request(graceEdit.accidental); controls(); return; }
-  if (input) { accidental = request(accidental); controls(false); return; }
+  if (input && !hasBatchSelection()) { accidental = request(accidental); controls(false); return; }
   const grace = selectedGrace();
   if (grace && selection?.kind === 'grace') {
     const pick = selection;
@@ -4776,10 +6653,10 @@ function changeAccidental(request: (current: number) => number) {
     const current = inputSignIndex(printed);
     const next = request(current);
     if (next === current) return;
-    const degree = grace.pitches[pick.index].degree;
-    const prior = group?.notes.slice(0, group.notes.indexOf(grace)).flatMap(item => item.pitches).reverse().find(pitch => pitch.degree === degree);
-    const inherited = prior?.alter ?? (pick.side === 'after' && token?.note.pitches.find(pitch => pitch.degree === degree)?.alter) ??
-      (token && prepared.accidentals.before.get(token)?.get(degree)) ?? 0;
+    const degree = grace.pitches[pick.index].degree, writtenOctave=grace.pitches[pick.index].octave;
+    const prior = group?.notes.slice(0, group.notes.indexOf(grace)).flatMap(item => item.pitches).reverse().find(pitch => pitch.degree === degree && (score.rules?.carry!==false || pitch.octave===writtenOctave));
+    const inherited = prior?.alter ?? (pick.side === 'after' && token?.note.pitches.find(pitch => pitch.degree === degree && (score.rules?.carry!==false || pitch.octave===writtenOctave))?.alter) ??
+      (token && prepared.accidentals.before.get(token)?.get(signKey(score,degree,writtenOctave))) ?? 0;
     editGracePitch(pitch => accidentalEdit(next, pitch, Number(inherited)));
     return;
   }
@@ -4790,13 +6667,13 @@ function changeAccidental(request: (current: number) => number) {
     return [{ token, index, next, current }];
   });
   if (!targets.some(item => item.next !== item.current)) { controls(); return; }
-  commit(() => {
-    const apply = tiedPitchEditor(score);
+  commitPitch(capture => {
+    const apply = tiedPitchEditor(score, new Set(), capture);
     const byNote = new Map<Note, typeof targets>();
     for (const target of targets) if (target.current !== target.next)
       byNote.set(target.token.note, [...(byNote.get(target.token.note) ?? []), target]);
     editInAccidentalOrder(score, prepared, (note, alters) => {
-      for (const { index, next } of byNote.get(note) ?? []) apply(note, index, pitch => accidentalEdit(next, pitch, alters.get(pitch.degree) ?? 0));
+      for (const { index, next } of byNote.get(note) ?? []) apply(note, index, pitch => accidentalEdit(next, pitch, alters.get(signKey(score,pitch.degree,pitch.octave)) ?? 0));
     });
   });
 }
@@ -4897,6 +6774,7 @@ function drawPreferences() {
         panel.append(choice(label, control));
       }
       control.id = 'pref-' + key;
+      if(key==='density'||key==='symbolView')control.onchange=()=>{readPreferenceDraft();applyInterface(preferenceDraft)};
     }
     if (title === '新建与导入') {
       const label = document.createElement('p');
@@ -4955,6 +6833,7 @@ function readPreferenceDraft() {
     Object.assign(preferenceDraft, { [spec[0]]: preferenceValue(spec, value) });
   }
 }
+preferenceDialog.addEventListener('close',()=>applyInterface(preferences));
 function openPreferences() {
   preferenceDraft = structuredClone(preferences);
   preferencePage = 0;
@@ -4962,9 +6841,23 @@ function openPreferences() {
   drawPreferences();
   preferenceDialog.showModal();
 }
+splitReset(button('preference-reset'),[
+  ['恢复全部默认设置',()=>button('preference-reset').click()],
+  ['恢复当前分类默认设置',()=>{
+    readPreferenceDraft();
+    const group=preferenceGroups[preferencePage];
+    if(!group)delete preferenceDraft.markLayers;
+    else{
+      for(const [key,,value] of group[1])Object.assign(preferenceDraft,{[key]:value});
+      if(group[1].some(([key])=>key==='preset'))delete preferenceDraft.defaultStyle;
+    }
+    drawPreferences();applyInterface(preferenceDraft);
+    preferenceStatus.textContent='当前分类已恢复默认，点击「应用」保存。';
+  }]
+]);
 button('preference-reset').onclick = () => {
   preferenceDraft = { ...defaults };
-  drawPreferences();
+  drawPreferences();applyInterface(preferenceDraft);
   preferenceStatus.textContent = '已恢复默认值，点击「应用」保存。';
 };
 button('preference-import').onclick = () => field('preference-file').click();
@@ -4994,25 +6887,118 @@ preferenceForm.onsubmit = event => {
   readPreferenceDraft();
   try { localStorage.setItem(preferenceStore, preferenceFile(preferenceDraft)); }
   catch { preferenceStatus.textContent = '当前浏览器无法保存偏好设置。'; return; }
+  if(preferences.follow!==preferenceDraft.follow)followInterrupted=false;
   const viewChanged = preferences.view !== preferenceDraft.view || preferences.zoom !== preferenceDraft.zoom;
   preferences = preferenceDraft;
+  applyInterface(preferences);
+  applyExpression();
+  timeCache=undefined;
   clearTimeout(recoveryTimer);
   recoveryTimer = undefined;
-  if (preferences.recover) saveRecovery();
+  recoveryBadge();if (preferences.recover) saveRecovery();
   if (viewChanged) {
-    pageViewControl.value = preferences.view;
+    viewChoice=preferences.view;
     zoom = defaultZoom();
   }
   preferenceDialog.close();
   render();
   if (viewChanged) updateZoom();
 };
+function mountNoteInspector(){
+  const values=(id:string,items:string[])=>selectField(id).replaceChildren(...items.map((s,i)=>new Option(s,String(i))));
+  values('inspect-degree',['','1','2','3','4','5','6','7']);
+  selectField('inspect-degree').options[0].disabled=true;
+  values('inspect-octave',Array.from({length:9},(_,i)=>String(i)));
+  values('inspect-sign',['随调与本小节','♯ 升','♭ 降','𝄪 重升','𝄫 重降','♮ 还原']);
+  values('inspect-dots',['无附点','单附点','双附点','三附点']);
+  selectField('inspect-duration').replaceChildren(...VALUES.map((v,i)=>new Option(names[i]+'音符',String(v))));
+  selectField('inspect-sign').onchange=()=>{const n=+selectField('inspect-sign').value;changeAccidental(()=>n)};
+  selectField('inspect-duration').onchange=()=>setValue(+selectField('inspect-duration').value);
+  selectField('inspect-dots').onchange=()=>changeDots(+selectField('inspect-dots').value);
+  for(const key of ['degree','octave'] as const)selectField('inspect-'+key).onchange=()=>{
+    const value=+selectField('inspect-'+key).value;
+    const applyTo=(p:Pitch)=>{p[key]=value};
+    if(selectedGrace()){editGracePitch(applyTo);return}
+    const targets=digitTargets();
+    commitPitch(capture=>{
+      const edit=tiedPitchEditor(score,new Set(),capture);
+      for(const t of targets)edit(t.token.note,t.index,applyTo);
+      refreshDigits();
+    });
+  };
+  button('overview-voices').onclick=()=>openVoices();
+  for(const key of ['x','y'] as const){
+    const box=field('inspect-'+key);
+    box.title='谱面坐标单位，可直接输入或左右拖动名称调整';
+    box.onchange=()=>{
+      const num=box.valueAsNumber;
+      if(!Number.isFinite(num)){render(false);return}
+      const moves=positionTargets(effectivePicks()).map(p=>({p,d:num-inspectorOffset(p,key)}));
+      commit(()=>{for(const {p,d} of moves)if(d)applyPlacement(p,undefined,key==='x'?d:0,key==='y'?d:0)});
+    };
+  }
+}
+function inspectorOffset(p:ElementSelection,key:'x'|'y'){
+  if(p.kind==='pitch'||p.kind==='extension')return rhythmPosition(p).x??0;
+  const pos=appearanceOf(score,p)?.placement;
+  return pos?.[key==='x'?'manualX':'manualY']??pos?.[key]??0;
+}
+function inspectSelection(picks:ElementSelection[]){
+  const empty=!input&&(!picks.length||unfocused)&&!signSelection&&!range;
+  const host=get('panel-properties');
+  host.classList.toggle('empty-inspector',empty);
+  get('score-overview').hidden=!empty;
+  if(empty){
+    get('object-name').textContent='乐谱';
+    get('object-location').textContent=score.title;
+    get('score-overview').querySelector('strong')!.textContent=primaryLanes().length+' 个声部　'+score.measures.length+' 小节';
+    get('score-overview').querySelector('p')!.textContent='选中谱面元素后在此调整属性。';
+    return;
+  }
+  const grace=selectedGrace();
+  const digits=picks.length&&picks.every(p=>p.kind==='pitch')?digitTargets():[];
+  const editable=!graceEdit&&(!input||hasBatchSelection());
+  const notes=digits.flatMap(({token,index})=>isPitched(token.note)&&token.note.pitches[index]?[token.note.pitches[index]]:[]);
+  const gp=grace&&selection?.kind==='grace'?grace.pitches[selection.index]:undefined;
+  const pitches=gp?[gp]:notes;
+  const isPitch=editable&&!!pitches.length&&(!!gp||notes.length===digits.length);
+  get('pitch-inspector').hidden=!isPitch;
+  if(isPitch){
+    displaySelect(selectField('inspect-degree'),pitches.map(p=>p.degree));
+    displaySelect(selectField('inspect-octave'),pitches.map(p=>p.octave));
+    const signs=gp&&grace&&selection?.kind==='grace'?[prepared.accidentals.graces.get(grace)?.[selection.index]]:digits.map(({token,index})=>prepared.accidentals.signs.get(token)?.[index]);
+    displaySelect(selectField('inspect-sign'),signs.map(inputSignIndex));
+  }
+  const durations=grace?[grace]:digits.map(t=>dotDuration(t.token));
+  get('duration-inspector').hidden=!editable||!durations.length;
+  if(editable&&durations.length){
+    displaySelect(selectField('inspect-duration'),durations.map(d=>d.value));
+    displaySelect(selectField('inspect-dots'),durations.map(d=>d.dots??0));
+  }
+  const canMove=!!picks.length&&picks.every(p=>p.kind!=='page-object'&&p.kind!=='layout-gap'&&p.kind!=='grace'&&canPosition(p))&&!pickedEndpoint;
+  get('offset-inspector').hidden=!canMove;
+  if(canMove){
+    for(const key of ['x','y'] as const){
+      const box=field('inspect-'+key);
+      const ok=picks.every(p=>key==='x'?!(p.kind==='rhythm-detail'&&p.field==='beam'):!['pitch','extension','barline','divisi-brace','staff-bracket'].includes(p.kind));
+      box.parentElement!.hidden=!ok;
+      if(ok){
+        const values=picks.map(p=>inspectorOffset(p,key));
+        displayField(box,values);box.classList.toggle('overridden',values.some(v=>v!==0));
+      }
+    }
+  }
+  const reset=button('reset-placement');
+  const dest=get(canMove?'offset-inspector':'appearance-properties');
+  if(reset.parentElement!==dest)dest.append(reset);
+}
 function showToolChoice(group: string, values: number[]) {
   for (const element of document.querySelectorAll<HTMLButtonElement>(`[data-tool-choice="${group}"]`)) {
     const choice = Number(element.dataset.value);
+    element.classList.toggle('one-note',input&&!!choice&&(group==='alter'||group==='octaves'&&!!(temporaryOctave||octaveOverride)));
     const matches = values.filter(value => value === choice).length;
     element.setAttribute('aria-pressed', matches ? matches === values.length ? 'true' : 'mixed' : 'false');
-    element.disabled = !values.length || input && repitch && (group === 'values' || group === 'dots');
+    element.disabled = !values.length || input && repitch && !hasBatchSelection() && (group === 'values' || group === 'dots');
   }
 }
 function mountNotationTools() {
@@ -5038,22 +7024,22 @@ function mountNotationTools() {
     get(id).append(button);
   };
   for (const [i, length] of [...VALUES.entries()].reverse()) {
-    const figure = i === 0 ? glyph(14, 17, '全', 'tool-character') : i === 1 ?
+    const figure = i === 0 ? glyph(6,16.5,'X') + stroke('M12 12h3m2 0h3m2 0h3') : i === 1 ?
       glyph(10, 16.5, 'X') + stroke('M16 12h7') : glyph(14, 16.5, 'X') +
       (i > 2 ? stroke(Array.from({ length: i - 2 }, (_, j) => `M7 ${19 + 2.15 * j}h14`).join('')) : '');
     choice('values', length, names[i] + '音符' + (durationKeys[i] ? `（${durationKeys[i]}）` : ''), figure, event => setValue(length, event.shiftKey));
   }
-  for (const [i, label] of ['无附点', '单附点', '双附点'].entries())
+  for (const [i, label] of ['无附点', '单附点', '双附点','三附点'].entries())
     choice('dots', i, label, glyph(i ? 10 : 14, 18, 'X') +
       Array.from({ length: i }, (_, n) => dot(17 + n * 4, 15.5)).join(''), event => changeDots(i, event.shiftKey));
   for (const [i, label] of ['低四个八度', '低三个八度', '低两个八度', '低一个八度', '基准八度',
     '高一个八度', '高两个八度', '高三个八度', '高四个八度'].entries()) {
     const offset = i - 4;
-    const extra = Math.abs(offset) > 2;
-    const gap = extra ? 2 : 4;
-    choice('octaves', offset, label, glyph(14, 18, 'X') + Array.from({ length: Math.abs(offset) }, (_, n) =>
-      dot(14, offset < 0 ? 21.5 + n * gap : 7 - n * gap, extra ? 0.9 : 1.3)).join(''), () => chooseOctave(offset));
-    if (extra) get(`toolbar-octaves-${offset}`).setAttribute('data-toolbar-default-hidden', '');
+    const count = Math.abs(offset);
+    const gap = count === 4 ? 1.8 : 2.8;
+    choice('octaves', offset, label, glyph(14, 18.5, 'X') + Array.from({ length: count }, (_, n) =>
+      dot(14, offset < 0 ? 21.3 + n * gap : 6.25 - n * gap, count === 4 ? .77 : 1.1)).join(''), () => chooseOctave(offset));
+    if (count > 2) get(`toolbar-octaves-${offset}`).setAttribute('data-toolbar-default-hidden', '');
   }
   for (const { command, glyph, title } of performanceSymbols) {
     const control = document.createElement('button');
@@ -5074,6 +7060,7 @@ function mountNotationTools() {
   }
   icon(button('toolbar-tuplet'), glyph(8, 18, 'X') + glyph(18, 18, 'X') + glyph(28, 18, 'X') +
     stroke('M3 21H33M5 8Q9 4 14 3.5M22 3.5Q27 4 31 8') + glyph(18, 5.9, 'n', 'tool-counter'), 36);
+  button('toolbar-syllable').innerHTML=noteLineIcon('syllable');
   for (const name of ['tie', 'slur'] as const) {
     const element = button('toolbar-' + name);
     element.classList.add('notation-tool');
@@ -5108,6 +7095,25 @@ function adjustSpan(direction: number) {
     if (!moved) throw failure;
   });
 }
+function notationTargets(){return [...new Set(digitTargets().map(t=>t.token.note))].filter(n=>n.pitches.length||n.unpitched||n.placeholder);}
+function slurTargets(){return effectivePicks().flatMap(p=>p.kind==='span' && score.spans[p.index]?.kind==='slur'?[score.spans[p.index]]:[]);}
+function shortAttackTargets() {
+  return [...new Set(articulationTargets('staccato').tokens.map(t => t.note))].filter(n => n.staccato);
+}
+function syncNotationControls(){
+  const notes=notationTargets(),slurs=slurTargets();
+  for(const [id,values] of [['beat-writing',notes.map(n=>n.splitBeats?'split':'keep')],['slur-use',slurs.map(n=>n.use??'legacy')],
+     ['short-attack',shortAttackTargets().map(n=>n.articulation??'auto')]] as const){
+    const field=selectField(id);field.parentElement!.hidden=!values.length;
+    if(values.length)field.value=new Set(values).size===1?values[0]:'';
+  }
+}
+selectField('beat-writing').onchange=()=>{const v=selectField('beat-writing').value;commit(()=>notationTargets().forEach(n=>n.splitBeats=v==='split'));};
+selectField('short-attack').onchange=()=>{const v=selectField('short-attack').value;commit(()=>shortAttackTargets().forEach(n=>n.articulation=v==='auto'?undefined:v as Note['articulation']));};
+selectField('slur-use').onchange=()=>{const v=selectField('slur-use').value as SlurUse;commit(()=>slurTargets().forEach(n=>{
+  if(n.lyricFlow===undefined||n.lyricFlow===(n.use==='syllable'?'auto':'each')) n.lyricFlow=v==='syllable'?'auto':'each';
+  n.use=v;
+}));};
 function selectedLyricGroup(element = selection) {
   if (!element || element.kind !== 'span' && element.kind !== 'generated-tie') return;
   const link = prepared.links.find(link => element.kind === 'span' ? link.source === element.index :
@@ -5118,6 +7124,15 @@ function selectedLyricGroup(element = selection) {
     groups.find(group => group.positions.includes(link.from.at) && group.positions.includes(link.to.at) &&
       group.sources.every(source => score.spans[source].kind === 'tie'));
 }
+selectField('arc-line').onchange=()=>{
+  const value=selectField('arc-line').value;
+  if(!['solid','dashed','dotted','first','last'].includes(value))return;
+  const apply=()=>{
+    const targets=effectivePicks().filter(p=>hasArcShape(p)||p.kind==='grace-attach');
+    if(targets.length)commit(()=>targets.forEach(p=>updateAppearance(p,{...appearanceOf(score,p),arcLine:value==='solid'?undefined:value as Appearance['arcLine']})),'',false);
+  };
+  planRepeat({label:'弧线线型',run:apply});apply();
+};
 selectField('arc-shape').onchange = () => {
   const shape = selectField('arc-shape').value;
   if (!['auto', 'long', 'short'].includes(shape)) return;
@@ -5148,7 +7163,7 @@ get<HTMLSelectElement>('lyric-flow').onchange = event => {
     const note = score.notes.find(note => note.id === (element.kind === 'generated-tie' ? element.id : span?.from));
     if (!note) continue;
     for (const token of prepared.byLane.get(note.lane) ?? [])
-      if (group.positions.includes(token.at) && token.note.pitches.length) token.note.lyricFlow = flow;
+      if (group.positions.includes(token.at) && canSing(token)) token.note.lyricFlow = flow;
     }
   });
 };
@@ -5157,23 +7172,28 @@ type LaneNamePick = Extract<ElementSelection, { kind: 'lane-name' }>;
 type TextSelection = Extract<ElementSelection, { kind: 'header' }> | LaneNamePick |
   Extract<ElementSelection, { kind: 'chord-symbol' }> |
   (Extract<ElementSelection, { kind: 'mark' }> & { field: Exclude<NoteText, 'lyric'> });
-type VerseDraft = { formats: Map<number, TextFormat>; words: Map<number, string>; initial: Map<number, string>; joins: Set<number>; originalJoins: Set<number>;
+type VerseDraft = { alignments: Map<number, Verse['align']>; rhythms: Map<number, LyricRhythm | undefined>; formats: Map<number, TextFormat>; words: Map<number, string>; initial: Map<number, string>; joins: Set<number>; originalJoins: Set<number>;
   extensions: Map<number, Verse['extend']> };
-type InlineState = { kind: 'text'; element: TextSelection; originalValue: string; value: string; format?: TextFormat; chordAnchor?: Cursor } | {
-  kind: 'lyric'; lane: string; verse: number; entry: number;
+type InlineState = { kind: 'text'; element: TextSelection; originalValue: string; value: string; format?: TextFormat; chordAnchor?: Cursor; rehearsalDraft?: Token } | {
+  kind: 'lyric'; lane: string; verse: number;
   caret: { at: number; offset: number }; drafts: Map<number, VerseDraft>; rows: number[];
   tokens: Token[]; groups: ReturnType<typeof lyricGroups>; original: Score;
 };
 const editor = field('inline-editor');
+const inlineFormatPreview = document.createElement('div');
+inlineFormatPreview.id = 'inline-format-preview';
+inlineFormatPreview.hidden = true;
+inlineFormatPreview.setAttribute('aria-hidden', 'true');
+document.body.append(inlineFormatPreview);
+const updateInlineSelection = inlineSelection(editor, inlineFormatPreview);
 let inline: InlineState | null = null;
 let tabHeld = false;
 let composing = false;
 let swallowComposition: string | undefined;
-const elementFor = (pick: ElementSelection) => [...get('score').querySelectorAll<SVGGElement>('[data-element]')]
-  .find(element => appearanceKey(JSON.parse(element.dataset.element!)) === appearanceKey(pick));
+const elementFor = (pick: ElementSelection) => indexedElements().get(appearanceKey(pick))?.[0];
 
 function isTextPick(pick: ElementSelection) {
-  return pick.kind === 'header' || pick.kind === 'lane-name' || pick.kind === 'mark' && ['lyric', 'dynamic', 'text', 'interNoteText', 'rehearsal'].includes(pick.field);
+  return pick.kind==='lyric-hyphen'&&pick.part==='prefix'||pick.kind === 'folio' || pick.kind === 'header' || pick.kind === 'lane-name' || pick.kind === 'mark' && ['lyric', 'dynamic', 'text', 'interNoteText', 'rehearsal'].includes(pick.field);
 }
 function formatTargets() {
   const picks = selectedPicks();
@@ -5192,6 +7212,7 @@ function inlineFormat(): TextFormat {
   return activeDraft(inline).formats.get(inline.caret.at) ?? (pick && appearanceOf(score, pick)?.text) ?? {};
 }
 function baseFace(pick?: ElementSelection): TextFace {
+  if(pick?.kind==='folio')return {font:'Cambria',size:12,bold:false,italic:false,underline:false,strike:false,align:'middle'};
   const role = pick?.kind === 'header' ? pick.field === 'title' ? 'title' : pick.field === 'tempo' ? null : 'credit' :
     pick?.kind === 'lane-name' ? 'lane' : pick?.kind === 'mark' ? pick.field === 'lyric' ? 'lyric' : pick.field === 'dynamic' ? 'dynamic' : 'expression' : 'lyric';
   const face = role ? score.textStyles?.[role] ?? TEXT_STYLES[role] : { font: 'Arial', size: 15 };
@@ -5213,25 +7234,40 @@ function setTextAppearance(element: ElementSelection, text: TextFormat | undefin
   }
   updateAppearance(element, { ...appearanceOf(score, element), text });
 }
-function formatCharacters(format: TextFormat, start: number, end: number, change: Partial<TextFace>) {
-  const out = [];
-  for (const run of format.runs ?? []) {
-    if (run.to <= start || run.from >= end) out.push(run);
-    else {
-      if (run.from < start) out.push({ ...run, to: start });
-      if (run.to > end) out.push({ ...run, from: end });
-    }
+function formatCharacters(format: TextFormat, start:number,end:number,change:Partial<TextFace>,length:number) {
+  // Materialize inherited colors before clearing only a subrange. Undefined is omitted in JSON.
+  const next={...format},carry:Partial<TextFace>={};
+  for(const key of ['color','background'] as const)if(key in change&&!change[key]&&format[key]){
+    carry[key]=format[key];delete next[key];
   }
-  const points = [...new Set([start, end, ...(format.runs ?? []).flatMap(run => [run.from, run.to]).filter(value => value > start && value < end)])].sort((a, b) => a - b);
-  for (let i = 0; i + 1 < points.length; i++) {
-    const face = format.runs?.find(run => run.from <= points[i] && run.to > points[i])?.face;
-    out.push({ from: points[i], to: points[i + 1], face: { ...face, ...change } });
+  const runs=format.runs??[];
+  const points=[...new Set([0,start,end,length,...runs.flatMap(r=>[r.from,r.to])])].sort((a,b)=>a-b);
+  next.runs=[];
+  for(let i=1;i<points.length;i++){
+    const from=points[i-1],to=points[i];
+    if(to>length)break;
+    const original=runs.find(r=>r.from<=from&&r.to>=to)?.face;
+    const face={...carry,...original,...(from>=start&&to<=end?change:{})};
+    if(!Object.values(face).some(v=>v!==undefined))continue;
+    const last=next.runs.at(-1);
+    if(last?.to===from&&JSON.stringify(last.face)===JSON.stringify(face))last.to=to;
+    else next.runs.push({from,to,face});
   }
-  return { ...format, runs: out.sort((a, b) => a.from - b.from) };
+  return next;
+}
+let typingInk:Partial<TextFace>|undefined;
+function formatInserted(format:TextFormat|undefined,before:string,after:string){
+  const next=faceAfterEdit(format,before,after);
+  if(!typingInk||!after||before===after)return next;
+  let start=0,tail=0;
+  while(start<before.length&&before[start]===after[start])start++;
+  while(tail<Math.min(before.length,after.length)-start&&before.at(-tail-1)===after.at(-tail-1))tail++;
+  return start<after.length-tail?formatCharacters(next??{},start,after.length-tail,typingInk,after.length):next;
 }
 function updateTextFormat(change?: Partial<TextFace>, editing = false) {
   if (!editing) {
     const targets = formatTargets();
+    if(targets.length)planRepeat({label:'设置文字格式',run:()=>updateTextFormat(change)});
     if (targets.length) commit(() => {
       for (const target of targets) {
         const old = appearanceOf(score, target)?.text;
@@ -5252,8 +7288,12 @@ function updateTextFormat(change?: Partial<TextFace>, editing = false) {
   const start = points.filter(point => point <= first).at(-1) ?? 0;
   const end = points.find(point => point >= last) ?? editor.value.length;
   const current = inlineFormat();
+  if(first===last&&change&&('color'in change||'background'in change)){
+    typingInk={...typingInk,...change};editor.focus({preventScroll:true});syncTextToolbars();return;
+  }
+  if(!change||first!==last)typingInk=undefined;
   const whole = first === last || change?.align !== undefined;
-  const next = change ? whole ? { ...current, ...change } : formatCharacters(current, start, end, change) : {};
+  const next = change ? whole ? { ...current, ...change } : formatCharacters(current, start, end, change, editor.value.length) : {};
   if (inline.kind === 'text') inline.format = next;
   else {
     activeDraft(inline).formats.set(inline.caret.at, next);
@@ -5265,8 +7305,8 @@ function updateTextFormat(change?: Partial<TextFace>, editing = false) {
   positionEditor();
 }
 const buttonsForText = { bold: 'B', italic: 'I', underline: 'U', strike: 'S' } as const;
-function makeTextToolbar(id: string, editing: boolean) {
-  const host = get(id);
+function makeTextToolbar(id: string | HTMLElement, editing: boolean, change:typeof updateTextFormat=updateTextFormat) {
+  const host = typeof id==='string'?get(id):id;
   const tools = document.createElement('div');
   tools.className = 'text-format-controls';
   const font = document.createElement('input');
@@ -5280,28 +7320,249 @@ function makeTextToolbar(id: string, editing: boolean) {
   align.append(new Option('对齐', ''), new Option('左对齐', 'start'), new Option('居中', 'middle'), new Option('右对齐', 'end'));
   font.onchange = () => {
     const name = font.value.trim();
-    if (/^[\p{L}\p{N} ._-]{1,80}$/u.test(name)) updateTextFormat({ font: name }, editing);
+    if (/^[\p{L}\p{N} ._-]{1,80}$/u.test(name)) change({ font: name }, editing);
   };
-  size.onchange = () => { if (size.value && size.checkValidity()) updateTextFormat({ size: size.valueAsNumber }, editing); };
-  align.onchange = () => { if (align.value) updateTextFormat({ align: align.value as TextFace['align'] }, editing); };
+  size.onchange = () => { if (size.value && size.checkValidity()) change({ size: size.valueAsNumber }, editing); };
+  align.onchange = () => { if (align.value) change({ align: align.value as TextFace['align'] }, editing); };
   const toggles = Object.entries(buttonsForText).map(([key, label]) => {
     const labelFor = { bold: '粗体', italic: '斜体', underline: '下划线', strike: '删除线' };
     const field = key as keyof typeof buttonsForText;
-    const button = settingsButton(label, () => updateTextFormat({ [field]: button.getAttribute('aria-pressed') !== 'true' }, editing));
+    const button = settingsButton(label, () => change({ [field]: button.getAttribute('aria-pressed') !== 'true' }, editing));
     button.title = labelFor[field];
     button.dataset.face = key;
     if (editing) button.onpointerdown = event => event.preventDefault();
     return button;
   });
-  const reset = settingsButton('恢复默认', () => updateTextFormat(undefined, editing));
+  const reset = settingsButton('恢复默认', () => change(undefined, editing));
   if (editing) reset.onpointerdown = event => event.preventDefault();
-  tools.append(fontPicker(font), size, ...toggles, align, reset);
+  sizeChoices(size);
+  const ink=inkControl('文字颜色',color=>change({color},editing),'A');
+  const highlight=inkControl('文字底色',background=>change({background},editing),'▧',true);
+  tools.append(fontPicker(font), size, ...toggles, ink.button,highlight.button,align,reset);
   host.append(tools);
-  return { host, font, size, toggles, align };
+  return { host, font, size, toggles, align,ink,highlight };
 }
 const textToolbar = makeTextToolbar('text-format', false);
 const inlineToolbar = makeTextToolbar('inline-format', true);
+const wordPanel = get('word-draft-panel');
+const wordBox = get('word-rhythm');
+const wordMenu = lyricMenu(inlineToolbar.host.querySelector('.text-format-controls')!, changeWordAlign, changeWordPattern, openWordDetails);
+const syncPattern = wordButtons(get('word-align'),get('word-pattern'),changeWordAlign,changeWordPattern);
+const wordAlignment = (cell: LyricCell) => cell.align ?? (cell.rhythm && !cell.rhythm.center ? 'first' : 'center');
+function editingWord() {
+  if (inline?.kind !== 'lyric') return;
+  const state = inline, at = state.caret.at;
+  const draft = activeDraft(state);
+  const token = state.tokens.find(t => t.at === at);
+  if (token) return {token, verse:state.verse, at, draft, cell:lyricCell(token,state.verse,draft)};
+}
+function refreshEditingWord(){
+  if (inline?.kind !== 'lyric') return;
+  const from=editor.selectionStart ?? inline.caret.offset, to=editor.selectionEnd ?? from;
+  inline.caret.offset=from;
+  showLyricCaret();
+  editor.setSelectionRange(from,to);
+}
+function openWordDetails(){
+  if (inline?.kind !== 'lyric') return;
+  wordPanel.append(wordBox);
+  wordPanel.hidden = false;
+  workbench.setPanel('properties');
+  syncWordTools();
+  wordPanel.scrollIntoView({block:'nearest'});
+  positionEditor();
+}
+function closeWordDetails(){
+  wordMenu.close();
+  wordMenu.group.hidden=true;
+  inlineToolbar.host.classList.remove('lyric-mode');
+  wordPanel.hidden=true;
+  button('combine-words').before(wordBox);
+  button('word-resume').hidden=true;
+}
+button('word-resume').onclick=()=>{closeWordDetails(); refreshEditingWord()};
+function changeWordAlign(value: NonNullable<Verse['align']>) {
+  const edit = editingWord();
+  if (edit) {
+    edit.draft.alignments.set(edit.at,value);
+    refreshEditingWord();
+    return;
+  }
+  const rows=wordTargets();
+  if(rows.length)planRepeat({label:'歌词对齐',run:()=>changeWordAlign(value)});
+  if (rows.length) commit(()=>{for(const {token,verse} of rows) verseFor(token.note,verse).align=value},'',false);
+}
+function wordTargets() {
+  const picks = formatTargets();
+  if (!picks.length || !picks.every(p => p.kind === 'mark' && p.field === 'lyric')) return [];
+  return textMarkTargets('lyric').sort((a,b) => a.token.at-b.token.at);
+}
+let unitIndex = 0, unitKey = '';
+function syncWordTools() {
+  const edit = editingWord();
+  inlineToolbar.host.classList.toggle('lyric-mode',!!edit);
+  wordMenu.group.hidden=!edit;
+  if (edit) wordMenu.sync(wordAlignment(edit.cell),patternKey(edit.cell.rhythm));
+  const targets = edit ? [edit] : wordTargets();
+  const first = targets[0];
+  button('combine-words').hidden = targets.length < 2 || targets.some(t => t.verse !== first.verse || t.token.note.lane !== first.token.note.lane);
+  wordBox.hidden = !first || !!edit && wordPanel.hidden;
+  if (wordBox.hidden) return;
+  const {token,verse} = first;
+  const cells = edit ? [edit.cell] : targets.map(t=>lyricCell(t.token,t.verse));
+  const {text, rhythm:r} = cells[0];
+  const units = lyricUnits(text);
+  const key = token.note.id + ':' + verse + ':' + token.at;
+  if (key !== unitKey || unitIndex >= units.length) unitIndex = 0;
+  unitKey = key;
+  const common = (value:(c:LyricCell)=>string) => cells.every(c=>value(c)===value(cells[0])) ? value(cells[0]) : 'mixed';
+  syncPattern(common(wordAlignment),common(c=>patternKey(c.rhythm)));
+  const allowPattern = !!edit || cells.every(c=>lyricUnits(c.text).length>=2);
+  get('word-pattern').hidden=!allowPattern;
+  (get('word-pattern').previousElementSibling as HTMLElement).hidden=!allowPattern;
+  get('word-caption').hidden=targets.length!==1;
+  if(!get('word-caption').hidden){
+    const row=noteVerses(token.note).find(v=>v.number===verse);
+    field('word-prefix').value=row?.prefix??'';
+    selectField('word-brace').value=row?.brace??'';
+    field('word-rows').value=String(row?.rows??2);
+    field('word-rows').max=String(MAX_LYRIC_VERSE);
+    field('word-rows').disabled=!row?.brace;
+  }
+  get('word-details').hidden = !r || targets.length > 1;
+  button('word-resume').hidden=!edit;
+  button('split-word').hidden = !!edit || targets.length !== 1 || units.length<2;
+  if (!r || targets.length > 1) return;
+  field('word-ratio').value = r.weights.join(':');
+  selectField('word-notation').value = r.hidden ? 'hide' : 'show';
+  field('word-gap').value = String(r.gap ?? 2);
+  selectField('word-unit').replaceChildren(...r.weights.map((_,i) => new Option((i+1)+' · '+(units[i]??'待输入'),String(i))));
+  selectField('word-unit').value = String(unitIndex);
+  field('word-shift').value = String(r.shifts?.[unitIndex] ?? 0);
+}
+function updateWordRhythm(change: (r: LyricRhythm, count: number) => LyricRhythm | undefined) {
+  const edit = editingWord();
+  if (edit) {
+    const count=edit.cell.rhythm?.weights.length ?? Math.max(2,lyricUnits(edit.cell.text).length);
+    const r=change(structuredClone(edit.cell.rhythm ?? {weights:Array(count).fill(1)}),count);
+    if (r && !validRhythm(r)) {
+      get('status').textContent='分字比例至少需要两个正整数。';
+      syncWordTools();
+      return;
+    }
+    edit.draft.rhythms.set(edit.at,r);
+    refreshEditingWord();
+    return;
+  }
+  const edits = wordTargets().map(({token,verse}) => {
+    const {text,rhythm} = lyricCell(token,verse);
+    const count = lyricUnits(text).length;
+    return {token,verse,text,r:change(structuredClone(rhythm ?? {weights:Array(count).fill(1)}),count)};
+  });
+  if (!edits.length || edits.some(e => e.r && !fitsRhythm(e.text,e.r))) {
+    syncWordTools();
+    return clipboardFeedback('每个字需对应一个正整数比例，首尾标点不单独计数。');
+  }
+  commit(() => { for (const e of edits) verseFor(e.token.note,e.verse).rhythm = e.r; }, '', false);
+}
+function changeWordPattern(value:string) {
+  if (value === 'custom' && !editingWord() && wordTargets().length > 1) return clipboardFeedback('请单选一个词设置自定比例。');
+  updateWordRhythm(r => {
+    if (!value) return;
+    if (value==='custom') return r;
+    const weights=value.split(':').map(Number);
+    return {...r, weights, shifts:r.shifts?.length===weights.length ? r.shifts : undefined};
+  });
+  if (value === 'custom') {
+    if (editingWord()) openWordDetails();
+    field('word-ratio').focus();
+    field('word-ratio').select();
+  }
+}
+function changeCaption(){
+  const edit=editingWord();const targets=edit?[edit]:wordTargets();
+  if(targets.length!==1)return;
+  const {token,verse}=targets[0];
+  const prefix=field('word-prefix').value||undefined;
+  const brace=(selectField('word-brace').value||undefined) as Verse['brace'];
+  const rows=brace?Math.max(2,Math.min(MAX_LYRIC_VERSE,Math.round(Number(field('word-rows').value)||2))):undefined;
+  commit(()=>{Object.assign(verseFor(token.note,verse),{prefix,brace,rows});},'',false);
+}
+field('word-prefix').onchange=selectField('word-brace').onchange=field('word-rows').onchange=changeCaption;
+field('word-ratio').onchange = () => updateWordRhythm(r => {
+  const weights=field('word-ratio').value.trim().split(/[:：,，\s]+/).map(Number);
+  return {...r,weights,shifts:r.shifts?.length===weights.length ? r.shifts : undefined};
+});
+field('word-gap').onchange = () => updateWordRhythm(r => ({...r,gap:field('word-gap').valueAsNumber}));
+selectField('word-notation').onchange = () => updateWordRhythm(r => ({...r,hidden:selectField('word-notation').value === 'hide'}));
+selectField('word-unit').onchange = () => { unitIndex = Number(selectField('word-unit').value); syncWordTools(); };
+field('word-shift').onchange = () => updateWordRhythm((r,count) => {
+  (r.shifts ??= Array(count).fill(0))[unitIndex] = field('word-shift').valueAsNumber;
+  return r;
+});
+function focusWords(picks: ElementSelection[]) {
+  const first = picks[0];
+  if (first?.kind !== 'mark' && first?.kind !== 'pitch') return;
+  const token = markedToken(first.id);
+  if (!token) return;
+  cursor = {lane:token.note.lane,at:token.at};
+  if (first.kind === 'mark') verseNumber = first.verse ?? 1;
+  range = rangeTip = lyricAnchor = lyricFocus = null;
+  selectedItems = picks.length > 1 ? picks : null;
+  selection = first;
+  unfocused = false;
+}
+const wordPick = (id:string, verse:number) => ({kind:'mark',field:'lyric',id,verse} as const);
+button('combine-words').onclick = () => {
+  const targets = wordTargets();
+  if (targets.length < 2) return;
+  const {token,verse} = targets[0];
+  const cells = targets.map(t => lyricCell(t.token,t.verse));
+  const text = cells.map(c=>c.text).join('');
+  const count = lyricUnits(text).length;
+  if (text.length > 300 || count < 2 || targets.some(t => noteVerses(t.token.note).some(v => v.number === verse && v.extend)))
+    return clipboardFeedback('请先解除歌词延长线，并选择合并后为 2 至 300 字的歌词。');
+  commit(() => {
+    for (const t of targets.slice(1)) {
+      setVerseText(t.token.note,verse,'');
+      setTextAppearance(wordPick(t.token.note.id,verse),undefined);
+    }
+    setVerseText(token.note,verse,text);
+    Object.assign(verseFor(token.note,verse),{rhythm:{weights:Array(count).fill(1)},syllabicNext:cells.at(-1)?.join});
+    setTextAppearance(wordPick(token.note.id,verse),combinedWordFormat(cells));
+    focusWords([wordPick(token.note.id,verse)]);
+  });
+};
+button('split-word').onclick = () => {
+  const target = wordTargets()[0];
+  if (!target) return;
+  const {token,verse} = target, lane = token.note.lane;
+  const tokens = prepared.byLane.get(lane) ?? [];
+  const cell = lyricCell(token,verse);
+  const units = lyricUnits(cell.text);
+  const stops = new Set(lyricStops(tokens,lyricGroups(score,prepared,lane),new Map(tokens.map(t=>[t.at,lyricValue(t,verse)])),token.at));
+  const to = tokens.filter(t=>t.at>=token.at && stops.has(t.at)).slice(0,units.length);
+  if (to.length !== units.length || to.some((t,i)=>!t.continuation && noteVerses(t.note).some(v=>v.number===verse && (v.extend || i && v.text))))
+    return clipboardFeedback('需要足够的连续空唱位，且不能覆盖已有歌词或延长线。');
+  commit(() => {
+    let offset = 0;
+    const picks = to.map((t,i) => {
+      const note = fragment(t);
+      setVerseText(note,verse,units[i]);
+      Object.assign(verseFor(note,verse),{rhythm:undefined,syllabicNext:i===units.length-1 ? cell.join : undefined});
+      const pick = wordPick(note.id,verse);
+      const end = offset + units[i].length;
+      const runs = cell.format?.runs?.filter(r => r.from < end && r.to > offset).map(r =>
+        ({...r,from:Math.max(0,r.from-offset),to:Math.min(end,r.to)-offset}));
+      setTextAppearance(pick,cell.format && {...cell.format,runs});
+      offset = end;
+      return pick;
+    });
+    focusWords(picks);
+  });
+};
 function syncTextToolbars() {
+  syncWordTools();
   const picks = formatTargets();
   const open = inlinePick();
   const cursor = editor.selectionStart ?? 0;
@@ -5309,7 +7570,7 @@ function syncTextToolbars() {
   const inlineFace = selectionFormat.runs?.find(run => run.from <= cursor && run.to > cursor)?.face;
   const toolbars = [
     { toolbar: textToolbar, picks, faces: picks.map(pick => ({ ...baseFace(pick), ...appearanceOf(score, pick)?.text })) },
-    { toolbar: inlineToolbar, picks: open ? [open] : [], faces: open ? [{ ...baseFace(open), ...selectionFormat, ...inlineFace }] : [] }
+    { toolbar: inlineToolbar, picks: open ? [open] : [], faces: open ? [{ ...baseFace(open), ...selectionFormat, ...inlineFace,...typingInk }] : [] }
   ];
   for (const { toolbar, picks, faces } of toolbars) {
     toolbar.host.hidden = !picks.length;
@@ -5317,16 +7578,31 @@ function syncTextToolbars() {
     if (document.activeElement !== toolbar.font) toolbar.font.value = String(common('font') ?? '');
     if (document.activeElement !== toolbar.size) toolbar.size.value = String(common('size') ?? '');
     toolbar.font.placeholder = toolbar.size.placeholder = '混合';
+    toolbar.ink.update(common('color') as string|undefined);
+    toolbar.highlight.update(common('background') as string|undefined);
     toolbar.align.hidden = !picks.every(pick => pick.kind === 'header' && pick.field !== 'tempo');
     toolbar.align.value = String(common('align') ?? '');
     for (const toggle of toolbar.toggles) toggle.setAttribute('aria-pressed', String(common(toggle.dataset.face as keyof TextFace) ?? 'mixed'));
   }
 }
 
+function inlineLyricAnchor() {
+  if (inline?.kind !== 'lyric') return;
+  const token = tokenAt({ lane: inline.lane, at: inline.caret.at });
+  if (!token) return;
+  const lyric = !token.continuation && elementFor({ kind: 'mark', id: token.note.id, field: 'lyric', verse: inline.verse })?.querySelector('text');
+  if (lyric) return { node: lyric, existing: true };
+  const digit = elementFor(rhythmPick(token, inline.caret.at));
+  const ink = digit?.querySelector<SVGElement>('.digit, .extension');
+  return ink ? { node: ink, existing: false } : undefined;
+}
+
 function positionEditor(scroll = false) {
   if (!inline) return;
-  const visible = inline.kind === 'text' ? elementFor(inline.element)?.querySelector('text') :
-    get('score').querySelector('.lyric-anchor');
+  const lyricAnchor = inlineLyricAnchor();
+  const draft=inline.kind==='text'?inline.rehearsalDraft:undefined;
+  const at=draft&&inline.kind==='text'&&inline.element.kind==='mark'&&inline.element.extension!==undefined?draft.note.at+inline.element.extension:draft?.at;
+  const visible = draft?elementFor(rhythmPick(draft,at!)):inline.kind === 'text' ? elementFor(inline.element)?.querySelector('text') : lyricAnchor?.node;
   if (!visible) return;
   if (scroll) visible.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const rect = visible.getBoundingClientRect();
@@ -5340,14 +7616,52 @@ function positionEditor(scroll = false) {
   const font = `${face.italic ? 'italic ' : ''}${face.bold ? 'bold ' : ''}${size}px ${textFontStack(face.font ?? 'Arial', cjk)}`;
   const context = document.createElement('canvas').getContext('2d')!;
   context.font = font;
-  const width = Math.max(10, (context.measureText(editor.value).width + 9) * scale);
-  const centered = inline.kind === 'lyric' || visible.getAttribute('text-anchor') === 'middle';
-  const center = rect.left + rect.width / 2;
-  const top = inline.kind === 'lyric' ? rect.top - size * scale : rect.top;
+  let width = Math.max(10, (context.measureText(editor.value).width + 9) * scale);
+  const centered = !!draft||inline.kind === 'lyric' || visible.getAttribute('text-anchor') === 'middle';
+  // A subdivided word has one SVG text node per character. Follow the entire word while editing.
+  const group = lyricAnchor?.existing && visible.closest('[data-lyric-unit]') ? visible.closest('[data-element]') : null;
+  const boundsOfWord = group?.getBoundingClientRect() ?? rect;
+  const center = boundsOfWord.left + boundsOfWord.width / 2;
+  const top = draft?Math.max(0,rect.top-(size+14)*scale):inline.kind === 'lyric' && !lyricAnchor?.existing ? rect.bottom + (6 + Math.max(0, inline.rows.indexOf(inline.verse)) * (size + 3)) * scale : rect.top;
   Object.assign(editor.style, {
     left: `${Math.max(0, centered ? center - width / 2 : visible.getAttribute('text-anchor') === 'end' ? rect.right - width : rect.left)}px`, top: `${top}px`,
     width: `${width}px`, font, fontSize: `${size * scale}px`, textDecoration: [face.underline ? 'underline' : '', face.strike ? 'line-through' : ''].filter(Boolean).join(' ')
   });
+  editor.style.color=face.color??(pick&&appearanceOf(score,pick)?.color)??'';
+  editor.style.backgroundColor=face.background??'';
+  editor.style.height = '';
+  const ports = inlineFormat().runs;
+  inlineFormatPreview.hidden = !ports?.length || composing;
+  editor.classList.toggle('formatted-preview', !inlineFormatPreview.hidden);
+  if (!inlineFormatPreview.hidden) {
+    const points = [...new Set([0, editor.value.length, ...ports!.flatMap(run => [run.from, run.to])])]
+      .filter(point => point >= 0 && point <= editor.value.length).sort((a, b) => a - b);
+    const fragments = points.slice(1).map((end, i) => {
+      const start = points[i];
+      const local = { ...face, ...ports!.find(run => run.from <= start && run.to >= end)?.face };
+      const part = document.createElement('span');
+      part.textContent = editor.value.slice(start, end);
+      part.style.color=local.color??'';
+      part.style.backgroundColor=local.background??'';
+      part.style.fontFamily = textFontStack(local.font ?? 'Arial', cjk);
+      part.style.fontSize = (local.size ?? size) * scale + 'px';
+      part.style.fontWeight = local.bold ? 'bold' : 'normal';
+      part.style.fontStyle = local.italic ? 'italic' : 'normal';
+      part.style.textDecoration = [local.underline && 'underline', local.strike && 'line-through'].filter(Boolean).join(' ');
+      return part;
+    });
+    inlineFormatPreview.replaceChildren(...fragments);
+    Object.assign(inlineFormatPreview.style, { font: editor.style.font, fontSize: editor.style.fontSize, left: '0px', top: '0px' });
+    const previewBox = inlineFormatPreview.getBoundingClientRect();
+    width = Math.max(10, previewBox.width + 5);
+    editor.style.height = Math.max(editor.offsetHeight, previewBox.height + 1) + 'px';
+    editor.style.width = width + 'px';
+    const left = Math.max(0, centered ? center - width / 2 : visible.getAttribute('text-anchor') === 'end' ? rect.right - width : rect.left);
+    editor.style.left = left + 'px';
+    inlineFormatPreview.style.left = (left + 2) + 'px';
+    inlineFormatPreview.style.top = top + 'px';
+    updateInlineSelection();
+  }
   const bounds = editor.getBoundingClientRect();
   const toolbar = inlineToolbar.host;
   const left = Math.max(4, Math.min(bounds.left, innerWidth - toolbar.offsetWidth - 5));
@@ -5355,25 +7669,34 @@ function positionEditor(scroll = false) {
   Object.assign(toolbar.style, { left: left + 'px', top: topToolbar + 'px' });
 }
 
-function startText(element: TextSelection, chordAnchor?: Cursor) {
+function startText(element: TextSelection, chordAnchor?: Cursor, rehearsalDraft?:Token) {
   if (inline) finishInline(true);
   stopPlayback();
   const feedback = finishInputSlur();
   if (input) { input = false; resetOneNoteSettings(); }
-  inline = { kind: 'text', element, originalValue: '', value: '', format: appearanceOf(score, element)?.text, chordAnchor };
+  inline = { kind: 'text', element, originalValue: '', value: '', format: rehearsalDraft?undefined:appearanceOf(score, element)?.text, chordAnchor,rehearsalDraft };
   selection = element;
   if (element.kind === 'chord-symbol') { range = selectedItems = null; unfocused = false; }
-  render();
-  const mark = elementFor(element);
+  if(rehearsalDraft){range=rangeTip=selectedItems=null;unfocused=false;}
+  if (!elementFor(element)&&!rehearsalDraft) render();
+  else { clearFocusPaint(); paintSelections(); }
+  const mark = rehearsalDraft?undefined:elementFor(element);
   const note = element.kind === 'mark' && score.notes.find(note => note.id === element.id);
   editor.value = element.kind === 'header' ? String(score[element.field] ?? '') : element.kind === 'lane-name'
     ? laneNameValue(score.lanes.find(lane => lane.id === element.lane)!, element.field, laneNameBar(element)) :
     element.kind === 'chord-symbol' ? selectedChord()?.text ?? '' : note ? noteTextValue(note, element.field, element.extension) ?? '' : '';
-  inline.originalValue = inline.value = editor.value;
+  if(rehearsalDraft){
+    const at=element.kind==='mark'&&element.extension!==undefined?rehearsalDraft.note.at+element.extension:rehearsalDraft.at;
+    editor.value=nextRehearsal(score,at,rehearsalDraft.note.lane);
+  }
+  inline.originalValue=rehearsalDraft?'':editor.value;
+  inline.value=editor.value;
+  syncTextToolbars();
   if (feedback) get('status').textContent = feedback;
   editor.maxLength = element.kind === 'lane-name' ? element.field === 'name' ? 80 : 40 : 300;
   mark?.classList.add('inline-editing');
   editor.hidden = false;
+  syncStatusIcon();
   positionEditor(true);
   editor.focus({ preventScroll: true });
   editor.select();
@@ -5385,19 +7708,22 @@ function startLyrics(position = cursor, reopenLine = true) {
   const feedback = finishInputSlur();
   resetOneNoteSettings();
   const tokens = prepared.byLane.get(position.lane) ?? [];
-  if (!tokens.some(token => token.at === position.at)) return;
+  if ((reopenLine && selection?.kind === 'extension') || !canSing(tokens.find(token => token.at === position.at)))
+    return clipboardFeedback('请在音符、待填音或 X 上填词，休止符和增时线没有独立唱位。');
   const rows = [...new Set([verseNumber, ...tokens.flatMap(token => noteVerses(token.note).map(verse => verse.number))])]
     .sort((left, right) => left - right);
   inline = {
-    kind: 'lyric', lane: position.lane, verse: verseNumber, entry: reopenLine ? position.at : -1, caret: { at: position.at, offset: 0 },
+    kind: 'lyric', lane: position.lane, verse: verseNumber, caret: { at: position.at, offset: 0 },
     drafts: new Map(), rows, tokens, groups: lyricGroups(score, prepared, position.lane), original: structuredClone(score)
   };
   input = false;
   range = null;
   selection = null;
+  selectedItems = rangeTip = lyricAnchor = lyricFocus = null;
   editor.maxLength = 300;
   editor.hidden = false;
-  showLyricCaret(true);
+  syncStatusIcon();
+  showLyricCaret(true,false);
   if (feedback) get('status').textContent = feedback;
 }
 button('lyric-edit').onclick = () => startLyrics();
@@ -5407,21 +7733,23 @@ function activeDraft(state: Extract<InlineState, { kind: 'lyric' }>) {
   if (!draft) {
     const words = new Map(state.tokens.map(token => [token.at, lyricValue(token, state.verse)]));
     const joins = new Set(state.tokens.filter(token => !token.continuation && noteVerses(token.note).some(verse => verse.number === state.verse && verse.syllabicNext)).map(token => token.at));
-    draft = { words, initial: new Map(words), joins, originalJoins: new Set(joins), formats: new Map(), extensions: new Map() };
+    draft = { words, initial: new Map(words), joins, originalJoins: new Set(joins), alignments: new Map(), rhythms: new Map(), formats: new Map(), extensions: new Map() };
     state.drafts.set(state.verse, draft);
   }
   return draft;
 }
 
-function applyLyrics(state: Extract<InlineState, { kind: 'lyric' }>) {
+function applyLyrics(state: Extract<InlineState, { kind: 'lyric' }>, target = score) {
+  const byTime = new Map(target.notes.filter(n=>n.lane===state.lane).map(n=>[n.at,n]));
   for (const [verse, draft] of state.drafts) {
     for (const token of state.tokens) {
       const word = draft.words.get(token.at) ?? '';
       const joins = draft.joins.has(token.at);
       const format = draft.formats.get(token.at);
-      if (!format && !draft.extensions.has(token.at) && word === (draft.initial.get(token.at) ?? '') && joins === draft.originalJoins.has(token.at)) continue;
-      const current = noteAt(score, { lane: state.lane, at: token.at });
-      const note = current && current.at === token.at ? current : isolateFragment(score, current ?? token.note, token.at, token.length);
+      if (!format && !draft.alignments.has(token.at) && !draft.rhythms.has(token.at) && !draft.extensions.has(token.at) && word === (draft.initial.get(token.at) ?? '') && joins === draft.originalJoins.has(token.at)) continue;
+      const current = byTime.get(token.at);
+      const note = current ?? isolateFragment(target, noteAt(target,{lane:state.lane,at:token.at}) ?? token.note, token.at, token.length);
+      byTime.set(token.at,note);
       setVerseText(note, verse, word);
       if (draft.extensions.has(token.at)) {
         verseFor(note, verse).extend = draft.extensions.get(token.at);
@@ -5429,30 +7757,63 @@ function applyLyrics(state: Extract<InlineState, { kind: 'lyric' }>) {
       }
       if (word) {
         verseFor(note, verse).syllabicNext = joins || undefined;
+        if (draft.alignments.has(token.at)) verseFor(note,verse).align = draft.alignments.get(token.at);
+        if (draft.rhythms.has(token.at)) {
+          const rhythm = draft.rhythms.get(token.at);
+          verseFor(note, verse).rhythm = fitsRhythm(word, rhythm) ? rhythm : undefined;
+        }
         const pick = { kind: 'mark', id: note.id, field: 'lyric', verse } as const;
         const next = format ?? faceAfterEdit(appearanceOf(score, pick)?.text, draft.initial.get(token.at) ?? '', word);
-        if (next) setTextAppearance(pick, Object.values(next).some(value => value !== undefined) ? next : undefined);
+        if (next) {
+          const text = Object.values(next).some(value => value !== undefined) ? next : undefined;
+          if (target === score) setTextAppearance(pick,text);
+          else (target.appearance ??= {})[appearanceKey(pick)] = {...appearanceOf(target,pick),text};
+        }
       }
     }
   }
 }
 
-type LyricCell = { text: string; join?: boolean; format?: TextFormat };
+type LyricCell = Pick<Verse,"prefix"|"rows"|"brace"> & { align?: Verse['align']; rhythm?: LyricRhythm; text: string; join?: boolean; format?: TextFormat };
 function lyricCell(token: Token, verse: number, draft?: VerseDraft): LyricCell {
   const pick = { kind: 'mark', id: token.note.id, field: 'lyric', verse } as const;
-  return { text: draft?.words.get(token.at) ?? lyricValue(token, verse),
+  const label=token.continuation?undefined:noteVerses(token.note).find(v=>v.number===verse);
+  return { prefix:label?.prefix,rows:label?.rows,brace:label?.brace,align: draft?.alignments.has(token.at) ? draft.alignments.get(token.at) :
+      token.continuation ? undefined : noteVerses(token.note).find(row => row.number === verse)?.align,
+    rhythm: draft?.rhythms.has(token.at) ? draft.rhythms.get(token.at) :
+      token.continuation ? undefined : noteVerses(token.note).find(row => row.number === verse)?.rhythm,
+    text: draft?.words.get(token.at) ?? lyricValue(token, verse),
     join: draft ? draft.joins.has(token.at) : !token.continuation && token.note.verses?.some(item => item.number === verse && item.syllabicNext),
     format: draft?.formats.get(token.at) ?? appearanceOf(score, pick)?.text };
 }
+function combinedWordFormat(cells: LyricCell[]): TextFormat | undefined {
+  if (!cells.some(cell => cell.format)) return;
+  const runs: NonNullable<TextFormat['runs']> = [];
+  let offset = 0;
+  for (const cell of cells) {
+    const {runs: parts, ...face} = cell.format ?? {};
+    const bounds = [...new Set([0, cell.text.length, ...(parts ?? []).flatMap(r => [r.from,r.to])])]
+      .filter(k => k >= 0 && k <= cell.text.length).sort((a,b) => a-b);
+    for (let i=1;i<bounds.length;i++) {
+      const from = bounds[i-1], to = bounds[i];
+      const style = {...face, ...parts?.find(p => p.from <= from && p.to >= to)?.face};
+      if (Object.keys(style).length) runs.push({from:offset+from,to:offset+to,face:style});
+    }
+    offset += cell.text.length;
+  }
+  return runs.length ? {runs} : undefined;
+}
 function setDraftCell(draft: VerseDraft, at: number, cell: LyricCell) {
   draft.words.set(at, cell.text);
+  draft.rhythms.set(at, cell.rhythm);
+  draft.alignments.set(at, cell.align);
   if (cell.join) draft.joins.add(at); else draft.joins.delete(at);
   draft.formats.set(at, cell.format ?? {});
 }
 function shiftLyrics(state: Extract<InlineState, { kind: 'lyric' }>, inserting: boolean, offset: number) {
   const draft = activeDraft(state);
   const { caret, tokens, groups, verse } = state;
-  const stops = lyricStops(tokens, groups, draft.words, state.entry);
+  const stops = lyricStops(tokens, groups, draft.words, caret.at);
   const index = stops.indexOf(caret.at);
   if (index < 0) return true;
   const byAt = new Map(tokens.map(token => [token.at, token]));
@@ -5463,7 +7824,7 @@ function shiftLyrics(state: Extract<InlineState, { kind: 'lyric' }>, inserting: 
   let after = from + Number(!inserting);
   while (after < stops.length && get(stops[after]).text) after++;
   if (inserting) {
-    if (after === stops.length) after--;
+    if (after === stops.length) return true;
     for (let i = after; i > from; i--) put(stops[i], get(stops[i - 1]));
     put(stops[from], empty);
   } else {
@@ -5471,15 +7832,8 @@ function shiftLyrics(state: Extract<InlineState, { kind: 'lyric' }>, inserting: 
       if (!index) return true;
       const left = get(stops[index - 1]), right = get(caret.at);
       if (left.text.length + right.text.length > 300) return true;
-      const formats = [left, right].flatMap((cell, i) => {
-        if (!cell.format || !cell.text) return [];
-        const shift = i ? left.text.length : 0;
-        const { runs, ...face } = cell.format;
-        return [{ from: shift, to: shift + cell.text.length, face },
-          ...(runs ?? []).map(run => ({ ...run, from: run.from + shift, to: run.to + shift }))];
-      });
-      put(stops[index - 1], { text: left.text + right.text, join: right.text ? right.join : left.join,
-        format: formats.length ? { ...left.format, runs: formats } : undefined });
+      put(stops[index - 1], !left.text ? right : !right.text ? left : {
+        text: left.text + right.text, join: right.join, format: combinedWordFormat([left,right]) });
       caret.offset = left.text.length;
       caret.at = stops[index - 1];
     }
@@ -5518,36 +7872,81 @@ function shiftLyrics(state: Extract<InlineState, { kind: 'lyric' }>, inserting: 
   return true;
 }
 
-function showLyricCaret(scroll = false) {
+// Keep the draft out of the document, recovery data and undo history until editing ends.
+let lyricFrame = 0;
+function previewLyrics(state: Extract<InlineState,{kind:'lyric'}>) {
+  if (lyricFrame) return;
+  lyricFrame = requestAnimationFrame(() => {
+    lyricFrame = 0;
+    if (inline !== state) return;
+    const view: Score = {...score, appearance:{...score.appearance}, spans:score.spans.map(s=>({...s})),
+      notes:score.notes.map(n=>n.lane===state.lane ? {...n, verses:n.verses?.map(v=>({...v}))} : n)};
+    applyLyrics(state,view);
+    const part = activeDocument.master.linkedParts?.find(p=>p.id===activePart);
+    const pages = engrave(view,{lane:'',at:-1},null,null,true,notation(view),undefined,undefined,undefined,
+      undefined,part,preferences.markLayers,true,systemCache);
+    updateScorePages(pages.pageMarkup);
+    plainScoreView=false;
+    markEditedWord();
+    positionEditor(true);
+  });
+}
+function markEditedWord() {
+  get('score').querySelector('.inline-editing')?.classList.remove('inline-editing');
+  const anchor = inlineLyricAnchor();
+  if (anchor?.existing) anchor.node.closest('[data-element]')?.classList.add('inline-editing');
+}
+function showLyricCaret(scroll = false, redraw = true) {
   if (inline?.kind !== 'lyric') return;
   const state = inline;
-  score = structuredClone(state.original);
-  applyLyrics(state);
   cursor = { lane: state.lane, at: state.caret.at };
-  render();
-  const active = tokenAt()?.note;
-  if (active) elementFor({ kind: 'mark', id: active.id, field: 'lyric', verse: state.verse })?.classList.add('inline-editing');
+  markEditedWord();
+  if (redraw) previewLyrics(state);
   editor.value = activeDraft(state).words.get(state.caret.at) ?? '';
   editor.setSelectionRange(state.caret.offset, state.caret.offset);
+  syncTextToolbars();
   positionEditor(scroll);
   editor.focus({ preventScroll: true });
 }
 
 function finishInline(save: boolean) {
+  typingInk=undefined;
   const state = inline;
   if (!state) return;
   inline = null;
+  syncStatusIcon();
+  if (state.kind === 'lyric') {
+    cancelAnimationFrame(lyricFrame);
+    lyricFrame=0;
+    closeWordDetails();
+  }
   tabHeld = composing = false;
   swallowComposition = undefined;
   const text = editor.value;
-  editor.hidden = inlineToolbar.host.hidden = true;
+  editor.hidden = inlineToolbar.host.hidden = inlineFormatPreview.hidden = true;
+  editor.classList.remove('formatted-preview');
+  if(state.kind==='text'&&state.rehearsalDraft){
+    const token=state.rehearsalDraft;
+    const extension=state.element.kind==='mark'?state.element.extension:undefined;
+    selection=rhythmPick(token,extension===undefined?token.at:token.note.at+extension);
+    if(save&&text.trim()){
+      planRepeat({label:'添加排练标记',enabled:()=>textMarkTargets('rehearsal').length>0,run:()=>addTextAtCursor('rehearsal')});
+      commit(()=>{
+        const note=extension===undefined?fragment(token):token.note;
+        writeNoteText(note,'rehearsal',text.trim(),extension);
+        selection={kind:'mark',field:'rehearsal',id:note.id,extension};
+        if(state.format)setTextAppearance(selection,state.format);
+      });
+    }else controls(false);
+    return;
+  }
   if (state.kind === 'text' && state.element.kind === 'chord-symbol' && state.chordAnchor && (!save || !text.trim())) selection = null;
   if (state.kind === 'lyric') {
-    const changed = [...state.drafts.values()].some(draft => draft.formats.size ||
+    const changed = [...state.drafts.values()].some(draft => draft.formats.size || draft.extensions.size || draft.rhythms.size || draft.alignments.size ||
       [...draft.words].some(([at, word]) => word !== (draft.initial.get(at) ?? '') || draft.joins.has(at) !== draft.originalJoins.has(at)));
-    if (!save) score = state.original;
-    if (save && changed) { commit(() => {}, '', true, state.original); return; }
-  } else if (save) {
+    if (save && changed) { commit(() => applyLyrics(state), '', true, state.original); return; }
+  } else if (save && (text !== state.originalValue ||
+    JSON.stringify(state.format ?? {}) !== JSON.stringify(appearanceOf(score, state.element)?.text ?? {}))) {
     commit(() => {
       const element = state.element;
       if (element.kind === 'header') {
@@ -5559,9 +7958,12 @@ function finishInline(save: boolean) {
       } else if (element.kind === 'lane-name') {
         const lane = score.lanes.find(item => item.id === element.lane)!;
         const local = laneNameBar(element)?.localNames?.[lane.id];
-        if (element.field === 'name') lane.name = text.trim() || lane.name;
-        else if (local) local.content = text.trim();
-        else lane.shortName = text.trim();
+        if (element.field==='shortName'&&local)local.content=text.trim();
+        else {
+          const target=lane.groupLabel??lane;
+          target[element.field]=text.trim()||(element.field==='name'?target.name:'');
+          if(lane.groupLabel)for(const other of score.lanes)if(other.groupLabel?.id===lane.groupLabel.id)other.groupLabel=lane.groupLabel;
+        }
       } else if (element.kind === 'chord-symbol') {
         const written = text.trim();
         const chord = score.chordSymbols?.find(item => item.id === element.id);
@@ -5570,7 +7972,6 @@ function finishInline(save: boolean) {
           else { removeElements([element]); selection = null; }
         } else if (written && state.chordAnchor) {
           const symbols = score.chordSymbols ??= [];
-          if (symbols.length >= 5000) throw Error('已达到 5000 个和弦代号。');
           symbols.push({ ...state.chordAnchor, id: element.id, text: written });
           if (!workbench.isHidden()) workbench.setPanel('properties', false);
         }
@@ -5584,25 +7985,34 @@ function finishInline(save: boolean) {
     });
     return;
   }
-  render();
+  get('score').querySelector('.inline-editing')?.classList.remove('inline-editing');
+  if (state.kind === 'lyric' || state.chordAnchor) render();
+  else { paintSelections(); syncTextToolbars(); }
   focus();
 }
 
 function enterLyrics(text: string, start = editor.selectionStart ?? 0, end = editor.selectionEnd ?? start, pasted = false) {
   if (inline?.kind !== 'lyric') return;
-  const { caret, tokens, groups, entry } = inline;
-  const { words, joins, formats } = activeDraft(inline);
-  const previous = new Map([...formats.keys()].map(at => [at, words.get(at) ?? '']));
+  wordMenu.close();
+  const { caret, tokens, groups } = inline;
+  const { words, joins, formats, rhythms } = activeDraft(inline);
+  const previous = new Map((typingInk?tokens.map(t=>t.at):[...formats.keys()]).map(at => [at, words.get(at) ?? '']));
   const word = words.get(caret.at) ?? '';
   if (end > start) words.set(caret.at, word.slice(0, start) + word.slice(end));
   caret.offset = start;
-  const next = (at: number) => lyricStops(tokens, groups, words, entry).find(position => position > at);
+  const stops = lyricStops(tokens, groups, words, caret.at);
+  const following = new Map(stops.map((at, i) => [at, stops[i + 1]]));
+  const next = (at: number) => {
+    const rhythm = rhythms.get(at);
+    if (rhythm && lyricUnits(words.get(at) ?? '').length < rhythm.weights.length) return at;
+    return following.get(at);
+  };
   if (pasted) {
     if (distributePastedLyrics(text, words, joins, caret, tabHeld, next)) message = '后面的唱位不足，剩余歌词未填入。';
   } else distributeLyrics(text, words, joins, caret, tabHeld, next);
   for (const [at, old] of previous) {
     const updated = words.get(at) ?? '';
-    if (old !== updated) formats.set(at, faceAfterEdit(formats.get(at), old, updated)!);
+    if (old !== updated) formats.set(at, formatInserted(formats.get(at), old, updated)!);
   }
   showLyricCaret(true);
 }
@@ -5611,6 +8021,10 @@ let lyricHoldKey = '';
 editor.addEventListener('keydown', event => {
   event.stopPropagation();
   if (!inline || event.isComposing || composing || event.keyCode === 229) return;
+  if (inline.kind==='lyric' && event.key==='Escape' && wordMenu.group.querySelector('[aria-expanded="true"]')) {
+    event.preventDefault(); wordMenu.close(); return;
+  }
+  if (inline.kind==='lyric') wordMenu.close();
   const action = shortcuts.find(event, inline.kind)?.id;
   if (!action) return;
   if (action === 'text-bold' || action === 'text-italic' || action === 'text-underline') {
@@ -5635,7 +8049,7 @@ editor.addEventListener('keydown', event => {
   }
   if (inline.kind !== 'lyric') return;
   const state = inline;
-  const { caret, tokens, groups, entry } = state;
+  const { caret, tokens, groups } = state;
   const { words, formats } = activeDraft(state);
   const word = words.get(caret.at) ?? '';
   const start = editor.selectionStart ?? 0;
@@ -5658,12 +8072,12 @@ editor.addEventListener('keydown', event => {
     event.preventDefault();
     const down = action === 'lyric-down';
     const index = state.rows.indexOf(state.verse);
-    const next = state.rows[index + (down ? 1 : -1)] ?? (down && state.verse < 20 ? state.verse + 1 : undefined);
+    const next = state.rows[index + (down ? 1 : -1)] ?? (down && state.verse < MAX_LYRIC_VERSE ? state.verse + 1 : undefined);
     if (next !== undefined) {
       if (!state.rows.includes(next)) state.rows.push(next);
       state.verse = verseNumber = next;
       caret.offset = 0;
-      showLyricCaret(true);
+      showLyricCaret(true,false);
     }
     return;
   }
@@ -5673,19 +8087,20 @@ editor.addEventListener('keydown', event => {
     if (!tabHeld) enterLyrics(' ', start, start);
     return;
   }
-  const backward = ['lyric-backspace', 'lyric-pull', 'lyric-left'].includes(action);
-  const forward = ['lyric-delete', 'lyric-right'].includes(action);
+  const jump = action.startsWith('lyric-jump-') || action.startsWith('lyric-all-');
+  const backward = ['lyric-backspace', 'lyric-pull', 'lyric-left'].includes(action) || jump && action.endsWith('left');
+  const forward = ['lyric-delete', 'lyric-right'].includes(action) || jump && !backward;
   const deleteCharacter = ['lyric-backspace', 'lyric-pull', 'lyric-delete'].includes(action);
   if (!backward && !forward) return;
   const boundary = start === end && (backward ? start === 0 : end === word.length);
-  if (boundary) {
+  if (boundary || jump) {
     event.preventDefault();
-    const stops = lyricStops(tokens, groups, words, entry);
+    const stops = action.startsWith('lyric-all-') ? tokens.filter(canSing).map(t => t.at) : lyricStops(tokens, groups, words);
     const next = backward ? stops.filter(at => at < caret.at).at(-1) : stops.find(at => at > caret.at);
     if (next !== undefined) {
       caret.at = next;
       caret.offset = backward ? (words.get(next) ?? '').length : 0;
-      showLyricCaret(true);
+      showLyricCaret(true,false);
     }
   } else if (deleteCharacter) {
     event.preventDefault();
@@ -5706,12 +8121,16 @@ let compositionStart = 0;
 let compositionEnd = 0;
 editor.addEventListener('compositionstart', () => {
   composing = true;
+  if (!inlineFormatPreview.hidden) positionEditor();
   compositionStart = editor.selectionStart ?? 0;
   compositionEnd = editor.selectionEnd ?? compositionStart;
 });
 editor.addEventListener('compositionend', event => {
   composing = false;
-  if (inline?.kind !== 'lyric') return;
+  if (inline?.kind !== 'lyric') {
+    if (inline) positionEditor();
+    return;
+  }
   swallowComposition = event.data;
   if (event.data) enterLyrics(event.data, compositionStart, compositionEnd);
   else showLyricCaret();
@@ -5735,29 +8154,45 @@ editor.addEventListener('paste', event => {
   if (lyricClipboard?.length && stamp && stamp === lyricClipboardStamp) {
     const position = { lane: inline.lane, at: inline.caret.at, verse: inline.verse };
     finishInline(true);
-    pasteLyricSelection(position);
-    const feedback = message;
-    verseNumber = position.verse;
-    startLyrics(position, true);
-    if (feedback) get('status').textContent = feedback;
+    pasteLyricSelection(position, () => {
+      const feedback = message;
+      verseNumber = position.verse;
+      startLyrics(position, true);
+      if (feedback) get('status').textContent = feedback;
+    });
   } else if (text.replace(/[\s\u200b\ufeff]/gu, '')) enterLyrics(text, undefined, undefined, true);
 });
 editor.addEventListener('input', () => {
-  if (inline?.kind === 'lyric' && !composing) showLyricCaret();
+  if (inline?.kind === 'lyric' && !composing) {
+    // Native Cut and context-menu deletion bypass the lyric key bindings.
+    const { words, formats } = activeDraft(inline);
+    const at = inline.caret.at, before = words.get(at) ?? '';
+    if (before !== editor.value) {
+      words.set(at, editor.value);
+      if (formats.has(at)) formats.set(at, faceAfterEdit(formats.get(at), before, editor.value)!);
+      inline.caret.offset = editor.selectionStart ?? 0;
+      showLyricCaret(true);
+    }
+  }
   else if (inline?.kind === 'text') {
-    inline.format = faceAfterEdit(inline.format, inline.value, editor.value);
+    inline.format = formatInserted(inline.format, inline.value, editor.value);
     inline.value = editor.value;
     positionEditor();
   }
 });
 editor.addEventListener('select', syncTextToolbars);
-editor.addEventListener('blur', event => {
-  if (inline && !(event.relatedTarget instanceof Node && inlineToolbar.host.contains(event.relatedTarget))) finishInline(true);
+function leaveTextEditor(event: FocusEvent) {
+  const to=event.relatedTarget;
+  if (inline && !(to instanceof Node && (to===editor || inlineToolbar.host.contains(to) || wordPanel.contains(to)))) finishInline(true);
+}
+editor.addEventListener('blur', leaveTextEditor);
+inlineToolbar.host.addEventListener('focusout', leaveTextEditor);
+wordPanel.addEventListener('focusout',leaveTextEditor);
+wordPanel.addEventListener('keydown',e=>{
+  e.stopPropagation();
+  if (e.key==='Enter' || e.key==='Escape') { e.preventDefault(); editor.focus({preventScroll:true}); }
 });
-inlineToolbar.host.addEventListener('focusout', event => {
-  if (inline && (!(event.relatedTarget instanceof Node) || event.relatedTarget !== editor && !inlineToolbar.host.contains(event.relatedTarget))) finishInline(true);
-});
-get('desk').addEventListener('scroll', () => positionEditor(), { passive: true });
+get('desk').addEventListener('scroll', () => { positionEditor(); scheduleGuideRefresh(); }, { passive: true });
 window.addEventListener('resize', () => positionEditor());
 button('span-left').onclick = () => adjustSpan(-1);
 button('span-right').onclick = () => adjustSpan(1);
@@ -5797,14 +8232,25 @@ function hasArcShape(pick: ElementSelection) {
   return isArc(pick) || pick.kind === 'grace-line';
 }
 
+const displayedPicks = new WeakMap<Element, ElementSelection>();
+let segmentLane='', pickedRegion:SVGGraphicsElement|null=null;
+get('score').addEventListener('pointerdown',event=>{
+  const n=(event.target as Element).closest<SVGGraphicsElement>('[data-element]');
+  if(n){pickedRegion=n;segmentLane=n.closest<SVGGElement>('.voice-row')?.dataset.lane??'';}
+},true);
 function elementFrom(target: Element) {
-  const data = target.closest<SVGGElement>('[data-element]')?.dataset.element;
-  return data ? JSON.parse(data) as ElementSelection : signaturePick(target);
+  const node = target.closest<SVGGElement>('[data-element], [data-signature]');
+  if (!node) return;
+  const cached = displayedPicks.get(node);
+  if (cached) return cached;
+  const pick = node.dataset.element ? JSON.parse(node.dataset.element) as ElementSelection : signaturePick(node);
+  if (pick) displayedPicks.set(node, pick);
+  return pick;
 }
 
 function canPosition(pick: ElementSelection) {
-  if (pick.kind === 'grace-line') return false;
-  if (pick.kind === 'signature') return !!get('score').querySelector(`[data-title-signature][data-signature="${pick.index}"][data-signature-kind="${pick.field}"]`);
+  if (policyFor(pick).position === 'fixed') return false;
+  if (pick.kind === 'signature') return !!pick.header && !!get('score').querySelector(`[data-title-signature][data-signature="${pick.index}"][data-signature-kind="${pick.field}"]`);
   if (pick.kind !== 'barline') return true;
   return [...get('score').querySelectorAll('.movable-boundary')].some(node => {
     const bar = elementFrom(node);
@@ -5829,18 +8275,57 @@ function positionTargets(picks: ElementSelection[]) {
   const byPosition = new Map<string, ElementSelection>();
   for (const pick of picks) {
     if (!canPosition(pick)) continue;
+    if (pick.kind === 'rhythm-detail' && pick.field === 'beam') { for (const part of beamSiblings(pick)) byPosition.set(appearanceKey(part),part); continue; }
     const key = pick.kind === 'grace' ? `grace:${pick.id}:${pick.side}` : pick.kind === 'pitch' || pick.kind === 'extension' ? `column:${rhythmPosition(pick).key}` :
-      pick.kind === 'lane-name' && appearanceOf(score, pick)?.independentPosition === false ? `name:${pick.lane}` :
+      pick.kind === 'lane-name' && appearanceOf(score, pick)?.independentPosition === false ? `name:${pick.lane}:${pick.field}` :
         pick.kind === 'staff-bracket' && !systemBrackets(score, pick.first, pick.last).local.has(pick.id) ? `staff:${pick.id}` : appearanceKey(pick);
     byPosition.set(key, pick);
   }
   return [...byPosition.values()];
 }
 
+function propertyFeedback(picks:ElementSelection[],total=effectivePicks().length){
+  return '已修改 '+picks.length+' 个对象'+(total>picks.length?'，跳过 '+(total-picks.length)+' 个不适用对象':'')+'。';
+}
+function manualLook(pick:ElementSelection,key:'visible'|'layout'|'playback',value:boolean){
+  const look={...appearanceOf(score,pick),[key]:value};
+  if(key!=='playback')look.independentVisibility=(look.visible===false)!==(look.layout===false)||undefined;
+  updateAppearance(pick,look);
+}
+function toggleLook(layout:boolean){
+  const picks=effectivePicks().filter(p=>!layout||usesLayout(p));
+  if(!picks.length)return;
+  const key=layout?'layout':'visible';
+  const value=picks.every(p=>appearanceOf(score,p)?.[key]===false);
+  commit(()=>{
+    for(const p of picks){
+      if(layout){manualLook(p,'layout',value);continue;}
+      const old=appearanceOf(score,p);
+      const separate=usesLayout(p) && (old?.independentVisibility || (old?.visible===false)!==(old?.layout===false));
+      updateAppearance(p,{...old,visible:value,layout:separate||!usesLayout(p)?old?.layout:value,
+        independentVisibility:separate||undefined});
+    }
+  },'',false);
+}
 function updateAppearance(pick: ElementSelection, appearance: Appearance) {
-  if (pick.kind === 'span') score.spans[pick.index].appearance = appearance;
+  if (pick.kind === 'page-object') {
+    const item = pageObject(pick.id);
+    if (!item) return;
+    const key=appearanceKey(pick);
+    if(item.kind==='text')item.textColor=appearance.color;
+    if(appearance.independentVisibility || score.appearance?.[key])
+      (score.appearance??={})[key]={...score.appearance?.[key],independentVisibility:appearance.independentVisibility};
+    if (appearance.visible !== undefined) item.visible = appearance.visible;
+    if (appearance.layout !== undefined) item.layout = appearance.layout;
+    if (appearance.placement?.x !== undefined) item.x = appearance.placement.x;
+    if (appearance.placement?.y !== undefined) item.y = appearance.placement.y;
+  } else if (pick.kind === 'span') score.spans[pick.index].appearance = appearance;
   else if (pick.kind === 'ending') score.endings![pick.index].appearance = appearance;
   else if (pick.kind === 'measure-number') score.measures[pick.index].numberAppearance = appearance;
+  else if (pick.kind === 'time-mark') {
+    const mark = timeMark(pick.id);
+    if (mark) mark.appearance = appearance;
+  }
   else if (pick.kind === 'tempo-mark' || pick.kind === 'tempo-line') {
     const item = pick.kind === 'tempo-mark' ? tempoMark(pick.id) : tempoLine(pick.id);
     if (item) item.appearance = appearance;
@@ -5857,7 +8342,13 @@ function updateAppearance(pick: ElementSelection, appearance: Appearance) {
     const { text, ...position } = appearance;
     if (position.independentPosition === false) {
       const lane = score.lanes.find(lane => lane.id === pick.lane);
-      if (lane) lane.sharedNamePlacement = position.placement;
+      if (lane) {
+        if(lane.sharedNamePlacement){
+          lane.shortPlacement??=lane.sharedNamePlacement;lane.fullPlacement??=lane.sharedNamePlacement;
+          delete lane.sharedNamePlacement;
+        }
+        lane[pick.field==='name'?'fullPlacement':'shortPlacement']=position.placement;
+      }
       delete position.placement;
     }
     (score.appearance ??= {})[appearanceKey(pick)] = position;
@@ -5917,6 +8408,7 @@ function moveGraceGroup(pick: GracePick, dx: number, dy: number, base: Placement
 }
 function applyPlacement(pick: ElementSelection, end: CurveHandle | undefined, dx: number, dy: number, base?: PlacementBase) {
   if (pick.kind === 'grace') { moveGraceGroup(pick, dx, dy, base ?? initialPlacement(pick)); return; }
+  if (pick.kind === 'rhythm-detail' && pick.field === 'beam') { if(dy) updateAppearance(pick, {...appearanceOf(score,pick),placement:{y:Math.max(-2,Math.min(50,limitPlacement((base?.y ?? appearanceOf(score,pick)?.placement?.y ?? 0)+dy)))}}); return; }
   if (pick.kind === 'pitch' || pick.kind === 'extension') {
     const { separate, item } = rhythmPosition(pick);
     if (separate && item) {
@@ -5976,6 +8468,7 @@ function initialPlacement(pick: ElementSelection, node?: Element): PlacementBase
   if (pick.kind === 'pitch' || pick.kind === 'extension') return { x: rhythmPosition(pick).x };
   const placement: PlacementBase = { ...appearanceOf(score, pick)?.placement };
   const element = node ?? elementFor(pick);
+  if(pick.kind==='rhythm-detail' && pick.field==='beam') placement.y = Number(element?.getAttribute('data-beam-shift') ?? placement.y ?? 0);
   const mark = (element?.matches('[data-mark-offset]') ? element : element?.querySelector('[data-mark-offset]')) as SVGGElement | undefined;
   if (mark) placement.renderedMark = mark.dataset.markOffset!.split(',').map(Number) as [number, number];
   return placement;
@@ -6037,6 +8530,9 @@ function paintVisualDrag(current: VisualDrag, finish = false) {
       const pitch = current.pick;
       const token = prepared.tokens.find(item => item.note.id === pitch.id && item.at === pitch.at);
       if (token) cursor = { at: pitch.at, lane: token.note.lane };
+    } else if (current.pick.kind === 'rhythm-detail') {
+      const token=detailToken(current.pick);
+      if(token)cursor={lane:token.note.lane,at:current.pick.at};
     } else if (current.pick.kind === 'extension') {
       const token = extensionToken(current.pick);
       if (token) cursor = { at: token.at, lane: token.note.lane };
@@ -6065,7 +8561,8 @@ function dynamicGroupMembers(picks: ElementSelection[], node?: Element) {
   if (!ids.size) return [];
   const members = [...get('score').querySelectorAll<SVGGElement>('[data-dynamic-group]')]
     .filter(group => ids.has(group.dataset.dynamicGroup!)).flatMap(group => elementFrom(group) ?? []);
-  return uniquePicks(members).filter(member => !picks.some(pick => appearanceKey(pick) === appearanceKey(member)));
+  const selected = new Set(picks.map(appearanceKey));
+  return uniquePicks(members).filter(member => !selected.has(appearanceKey(member)));
 }
 function nudge(key: string, fine: boolean, repeating = false) {
   if (unfocused || inline || input) return;
@@ -6075,9 +8572,10 @@ function nudge(key: string, fine: boolean, repeating = false) {
   const x = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
   const y = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
   const end = picks.length === 1 && isLine(picks[0]) ? pickedEndpoint : undefined;
-  const targets = x ? end === 'height' ? [] : picks : picks.filter(pick => end ? isArc(pick) :
+  const targets = x ? end === 'height' ? [] : picks.filter(p=>!(p.kind==='rhythm-detail' && p.field==='beam')) : picks.filter(pick => end ? isArc(pick) :
     !['pitch', 'extension', 'barline', 'divisi-brace', 'staff-bracket'].includes(pick.kind));
   if (!targets.length) return;
+  planRepeat({label:'微调位置',run:()=>nudge(key,fine)});
   const moves = y && !end ? [...targets, ...dynamicGroupMembers(targets)] : targets;
   const move = () => { for (const pick of moves) applyPlacement(pick, end, x, y, initialPlacement(pick)); };
   const checkpoint = JSON.stringify([targets.map(appearanceKey), end, key, fine]);
@@ -6086,7 +8584,7 @@ function nudge(key: string, fine: boolean, repeating = false) {
     commit(move, '', false);
   } else {
     move();
-    persistEdit();
+    projects.persistEdit(activeDocument, activePart, score, documents);
     recover();
     render();
   }
@@ -6129,7 +8627,7 @@ function cancelDrag() {
 }
 
 get('score').addEventListener('pointerdown', event => {
-  const node = event.target as Element;
+  const node = stackPress?.target??event.target as Element;
   const handle = node.closest<SVGRectElement>('.span-handle');
   if (inline) event.preventDefault();
   if (marquee || event.button !== 0 || input) return;
@@ -6309,6 +8807,34 @@ get('score').addEventListener('pointerup', event => {
   }, '已调整线条端点。');
 });
 let marquee: { pointer: number; x: number; y: number; right: boolean; active: boolean; frame: HTMLElement; menu?: PointerEvent } | undefined;
+
+function editModeLabel() {
+  if (inline?.kind === 'lyric') return '歌词输入';
+  if (inline || pageTextSession) return '文字编辑';
+  if (graceEdit) return graceEdit.side === 'before' ? '前倚音输入' : '后倚音输入';
+  return input ? repitch ? '仅改音高' : '音符输入' : '常规编辑';
+}
+const statusPointer = document.querySelector<HTMLElement>('.status-pointer')!;
+const noteIcon = 'M6 12V3l3-1M6 12a2.3 1.7-18 1 1-4.5 1.2A2.3 1.7-18 1 1 6 12Z';
+const textCursor = 'M5 2q3 0 3 2v8q0 2-3 2m6-12q-3 0-3 2m0 8q0 2 3 2M6 8h4';
+const inputIcon = noteIcon + 'M8 14l.5-3 5-5 2 2-5 5z';
+const statusPaths = {
+  常规编辑: 'M2 1.5l11.5 6-5 1.1L6 14z',
+  音符输入: inputIcon, 前倚音输入: inputIcon, 后倚音输入: inputIcon,
+  仅改音高: noteIcon + 'M12 3v10m-2.5-7.5L12 3l2.5 2.5m-5 5L12 13l2.5-2.5',
+  歌词输入: textCursor, 文字编辑: textCursor,
+  框选: 'M2 2.5H14V13.5H2Z',
+  播放中: 'M4 2l10 6-10 6z'
+};
+function syncStatusIcon() {
+  const mode = marquee?.active ? '框选' : player.active ? '播放中' : editModeLabel();
+  if (statusPointer.title === mode) return;
+  statusPointer.title = mode;
+  statusPointer.setAttribute('aria-label', mode);
+  statusPointer.querySelector('path')!.setAttribute('d', statusPaths[mode]);
+  statusPointer.classList.toggle('selecting', mode === '框选');
+  statusPointer.classList.toggle('playing', mode === '播放中');
+}
 let ignoredRightDrag = -Infinity;
 function marqueeBox(event: PointerEvent, origin: NonNullable<typeof marquee>): Box {
   return { left: Math.min(origin.x, event.clientX), right: Math.max(origin.x, event.clientX),
@@ -6316,9 +8842,11 @@ function marqueeBox(event: PointerEvent, origin: NonNullable<typeof marquee>): B
 }
 const selectionDesk = get('desk');
 selectionDesk.addEventListener('pointerdown', event => {
+  // Suppress only the click belonging to the completed gesture, never a new press.
+  ignoreClick = false;
   if (event.button === 2) ignoredRightDrag = -Infinity;
-  if (input || inline || event.altKey || event.button !== 2 && (event.button !== 0 || !event.shiftKey) ||
-      !(event.target as Element).closest('.sheet') || (event.target as Element).closest('.span-handle')) return;
+  if (inline || event.altKey || event.button !== 2 && (event.button !== 0 || !event.shiftKey) ||
+      !(event.target as Element).closest('.sheet') || (event.target as Element).closest('.span-handle, .page-object-resize')) return;
   const frame = document.createElement('div');
   frame.className = 'drag-selection';
   frame.hidden = true;
@@ -6331,6 +8859,7 @@ selectionDesk.addEventListener('pointermove', event => {
   if (!origin.active && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 4) return;
   if (!origin.active) {
     origin.active = true;
+    syncStatusIcon();
     selectionDesk.setPointerCapture(event.pointerId);
     origin.frame.hidden = false;
   }
@@ -6345,6 +8874,7 @@ function cancelMarquee() {
   if (!origin) return;
   origin.frame.remove();
   marquee = undefined;
+  syncStatusIcon();
   if (selectionDesk.hasPointerCapture(origin.pointer)) selectionDesk.releasePointerCapture(origin.pointer);
 }
 selectionDesk.addEventListener('pointerup', event => {
@@ -6368,13 +8898,14 @@ selectionDesk.addEventListener('pointerup', event => {
     const first = timeline[0], last = timeline.at(-1)!;
     cursor = { lane: last.lane!, at: last.at! };
     if (!origin.right) {
-      const order = score.lanes.map(lane => lane.id);
+      const order = passageLaneOrder();
       const lanes = timeline.map(item => item.lane!).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-      range = { lane: lanes[0], at: first.at! };
-      rangeTip = cursor = { lane: lanes.at(-1)!, at: last.at! };
+      range = passagePoint({ lane: lanes[0], at: first.at! }, rhythmPickInterval(first.pick));
+      const lastInterval = { start: last.at!, end: Math.max(...timeline.map(item => rhythmPickInterval(item.pick)?.end ?? item.at!)) };
+      rangeTip = cursor = passagePoint({ lane: lanes.at(-1)!, at: last.at! }, lastInterval);
     }
   }
-  selectedItems = uniquePicks(items.map(item => item.pick));
+  selectedItems = range && rangeTip ? rangeElements(range, rangeTip) : uniquePicks(items.map(item => item.pick));
   controls();
 });
 selectionDesk.addEventListener('pointercancel', cancelMarquee);
@@ -6396,6 +8927,7 @@ get('desk').addEventListener('pointermove', event => {
   const dy = event.clientY - pan.y;
   if (!pan.moved && Math.hypot(dx, dy) < 4) return;
   if (!pan.moved) {
+    interruptFollow();
     pan.moved = true;
     surface.setPointerCapture(event.pointerId);
     surface.classList.add('panning');
@@ -6424,12 +8956,18 @@ function clearSelection() {
   input = false;
   unfocused = true;
   message = feedback;
-  controls();
+  controls(false);
 }
 get('desk').addEventListener('click', event => { if (!ignoreClick && event.target === get('desk')) clearSelection(); });
 get('score').onclick = event => {
   if (ignoreClick || drag) return;
   const target = event.target as Element;
+  const fold=target.closest<SVGGElement>('[data-fold]');
+  if(fold&&!event.altKey){
+    const m=timeMark(fold.dataset.fold!);
+    if(m?.kind==='comment')commit(()=>{m.collapsed=!(m.collapsed??!m.printable);selection={kind:'time-mark',id:m.id};selectedItems=range=null;});
+    return;
+  }
   const sign = target.closest<SVGGElement>('[data-signature]');
   if (sign && !input) {
     const pick = signaturePick(sign)!;
@@ -6442,15 +8980,15 @@ get('score').onclick = event => {
     signSelection = { index: pick.index, kind: pick.field };
     unfocused = false;
     workbench.setPanel('properties');
-    controls();
+    controls(false);
     if (pick.header && event.detail === 2) {
-      if (pick.field === 'key') get('title-key-fields').querySelector<HTMLSelectElement>('[data-title-key-control]')?.focus();
+      if (pick.field === 'key') get('signature-properties').querySelector<HTMLSelectElement>('[data-title-key-control]')?.focus();
       else { field('sig-meter-top').focus(); field('sig-meter-top').select(); }
     }
     return;
   }
   const element = target.closest<SVGGElement>('[data-element]');
-  const pick: ElementSelection | null = element ? JSON.parse(element.dataset.element!) : null;
+  const pick = element ? elementFrom(element) : undefined;
   pickedEndpoint = undefined;
   if (inline) finishInline(true);
   if (!pick) { lastClick = lastTextClick = null; clearSelection(); return; }
@@ -6469,7 +9007,7 @@ get('score').onclick = event => {
     input = false;
     select({ lane: host.lane, at: host.at }, false, pick);
     const pitch = selectedGrace(pick)?.pitches[pick.index];
-    if (preferences.click && pitch) void player.preview([sound(pitch, tonicAt(score, host.at))], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
+    if (preferences.click && pitch) void player.preview([sound(pitch, tonicAt(score, host.at))+instrumentShift(score,host.lane)], false, preferences.seconds, preferences.volume / 100, laneSound(score.lanes.find(lane => lane.id === host.lane)));
     if (feedback) get('status').textContent = feedback;
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     return;
@@ -6488,7 +9026,11 @@ get('score').onclick = event => {
     return;
   }
   graceEdit = undefined;
-  if (input && pick.kind !== 'pitch') { lastClick = null; return; }
+  if (pendingTimeMark && (pick.kind === 'pitch' || pick.kind === 'extension' || pick.kind === 'barline')) {
+    retargetTimeMark(pick, element!);
+    return;
+  }
+  if (input && !event.ctrlKey && pick.kind !== 'pitch' && pick.kind !== 'extension' && pick.kind !== 'custom-symbol' && pick.kind !== 'time-mark') { lastClick = null; return; }
   captureSystem(element!, pick);
   signSelection = null;
   const previousRange = range;
@@ -6498,13 +9040,35 @@ get('score').onclick = event => {
   const previousLyricAnchor = lyricAnchor;
   selectedItems = lyricAnchor = lyricFocus = null;
   unfocused = false;
-  if (event.ctrlKey && !input) { togglePicked(pick, previousSelection, previousItems); return; }
+  if (event.ctrlKey && !(event.shiftKey && (pick.kind === 'pitch' || pick.kind === 'extension'))) {
+    togglePicked(pick, previousSelection, previousItems); return;
+  }
+  if (pick.kind === 'page-object' || pick.kind === 'layout-gap') {
+    selection = pick;
+    range = selectedItems = null;
+    const item = pick.kind === 'page-object' ? pageObject(pick.id) : undefined;
+    if(item?.group&&!event.altKey)selectGroup(item);
+    if (item?.mode !== 'page' && item?.lane) cursor = { lane: item.lane, at: item.at };
+    controls(false);
+    if (!workbench.isHidden()) workbench.setPanel('properties', false);
+    if (item?.vertices&&event.detail===2) {selectedItems=null;nodeEditor.insert(item,event);}
+    else if (item?.kind === 'text' && event.detail === 2) editPageText(item.id);
+    return;
+  }
+  if (pick.kind === 'time-mark') {
+    const mark = timeMark(pick.id);
+    if (!mark) return;
+    select({ lane: mark.lane, at: mark.at }, false, pick);
+    if (!workbench.isHidden()) workbench.setPanel('properties', false);
+    if (event.detail === 2 && mark.kind !== 'symbol') editTimeMark(mark);
+    return;
+  }
   if (pick.kind === 'span' || pick.kind === 'generated-tie' || pick.kind === 'tempo-line') {
     lastClick = null;
     selection = pick;
     range = null;
     message = '线条已选中：拖动谱面方柄调整端点。';
-    controls();
+    controls(false);
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     if (pick.kind === 'tempo-line' && event.detail === 2) field('tempo-line-caption').focus();
     return;
@@ -6514,7 +9078,7 @@ get('score').onclick = event => {
     range = null;
     const mark = tempoMark(pick.id);
     if (mark) cursor = { lane: systemLane ?? cursor.lane, at: mark.at };
-    controls();
+    controls(false);
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     if (event.detail === 2) field(mark?.kind === 'metronome' ? 'tempo-written' : 'tempo-caption').focus();
     return;
@@ -6544,7 +9108,7 @@ get('score').onclick = event => {
     selection = pick;
     cursor = { lane: pick.lane, at: pick.at };
     range = null;
-    controls();
+    controls(false);
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     if (doubled && pick.kind === 'lane-name') startText(pick);
     return;
@@ -6564,24 +9128,34 @@ get('score').onclick = event => {
     selection = pick;
     range = null;
     if (textDouble) { lastTextClick = null; startText(pick); }
-    else controls();
+    else controls(false);
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     return;
   }
   if (pick.kind === 'barline' || pick.kind === 'bar-fermata' || pick.kind === 'break' || pick.kind === 'ending' || pick.kind === 'measure-number' || pick.kind === 'staff-bracket' || pick.kind === 'staff-guide') {
     selection = pick;
     range = null;
-    controls();
+    controls(false);
     if (!workbench.isHidden()) workbench.setPanel('properties', false);
     if (pick.kind === 'ending') get<HTMLDetailsElement>('repeat-tools').open = true;
     return;
   }
   if (pick.kind === 'signature') return;
+  if (pick.kind === 'folio') { selection=pick; range=null; controls(false); if (!workbench.isHidden()) workbench.setPanel('properties', false); return; }
+  if(pick.kind==='lyric-hyphen'&&pick.part==='prefix'&&event.detail===2){editPrefix(pick.id,pick.verse);return;}
+  if (pick.kind === 'rhythm-detail' || pick.kind === 'lyric-hyphen' || pick.kind === 'grace-attach') {
+    const host = pick.kind === 'rhythm-detail' ? detailToken(pick)?.note : graceHost(pick.id);
+    if (!host) return;
+    if (input) { finishInputSlur(); input=false; repitch=false; resetOneNoteSettings(); }
+    select({lane:host.lane, at:pick.kind === 'rhythm-detail' ? pick.at : host.at}, false, pick);
+    if (!workbench.isHidden()) workbench.setPanel('properties', false);
+    return;
+  }
   if (pick.kind === 'extension') {
     const token = extensionToken(pick);
     if (token) {
       const next = { lane: token.note.lane, at: pick.at };
-      if (event.shiftKey && !input) selectMouseRange(previousRange ?? (previousSelection?.kind === 'extension' ? { ...previousCursor, at: previousSelection.at } : previousCursor), next);
+      if (event.shiftKey) selectMouseRange(previousRange ?? (previousSelection?.kind === 'extension' ? { ...previousCursor, at: previousSelection.at } : previousCursor), next, event.ctrlKey);
       else select(next, false, pick);
     }
     return;
@@ -6589,7 +9163,10 @@ get('score').onclick = event => {
   if (pick.kind === 'custom-symbol') {
     const note = score.notes.find(item => item.id === pick.note);
     if (note) select({ lane: note.lane, at: note.at }, false, pick);
-    if (!workbench.isHidden()) workbench.setPanel('properties', false);
+    if (!workbench.isHidden()) {
+      workbench.setPanel('properties', false);
+      get('panel-properties').scrollTop = 0;
+    }
     return;
   }
   const note = pick.kind === 'pitch'
@@ -6609,7 +9186,8 @@ get('score').onclick = event => {
     (event.detail === 2 || lastClick && lastClick.lane === next.lane && lastClick.at === next.at
       && event.timeStamp - lastClick.time < 450 && Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < 6);
   lastClick = !pick || pick.kind === 'pitch' ? { ...next, time: event.timeStamp, x: event.clientX, y: event.clientY } : null;
-  if (event.shiftKey && !input) {
+  if (event.shiftKey) {
+    if (pick.kind === 'pitch' && event.ctrlKey) { selectMouseRange(previousRange ?? previousCursor, next, true); return; }
     range = previousRange ?? (previousSelection?.kind === 'extension' ? { ...previousCursor, at: previousSelection.at } : previousCursor);
     selection = null;
     cursor = next;
@@ -6618,10 +9196,15 @@ get('score').onclick = event => {
       lyricAnchor = previousLyricAnchor ?? { ...range, verse: previousSelection?.kind === 'mark' ? previousSelection.verse ?? 1 : 1 };
       lyricFocus = { ...next, verse: pick.verse ?? 1 };
       selectedItems = lyricElements(lyricAnchor, lyricFocus);
-    } else selectedItems = rangeElements(range, cursor, true);
-    controls();
+    } else selectedItems = rangeElements(range, cursor);
+    controls(false);
   } else {
-    select(next, false, input ? null : pick, pick.kind === 'pitch');
+    const unit = (event.target as Element)?.closest?.('[data-lyric-unit]');
+    if (pick.kind === 'mark' && pick.field === 'lyric' && unit) {
+      unitIndex = Number(unit.getAttribute('data-lyric-unit'));
+      unitKey = pick.id + ':' + (pick.verse ?? 1) + ':' + next.at;
+    }
+    select(next, false, input && pick.kind !== 'pitch' ? null : pick, pick.kind === 'pitch');
   }
   if (repeated) { lastClick = null; mode(true); }
 };
@@ -6632,21 +9215,39 @@ get('score').addEventListener('click', event => {
   if (!pick) return;
   void startPlayback(false, playbackFocus(pick).at);
 });
-type DisplayedObject = { node: SVGGElement; pick: ElementSelection; lane?: string; at?: number; system: Element | null; page: string | undefined };
+
+let showAnchorGuides = false;
 function signaturePick(node: Element): Extract<ElementSelection, { kind: 'signature' }> | undefined {
   const sign = node.closest<SVGGElement>('[data-signature]');
   if (sign) return { kind: 'signature', index: Number(sign.dataset.signature), field: sign.dataset.signatureKind === 'key' ? 'key' : 'meter',
     header: sign.hasAttribute('data-title-signature') ? true : undefined };
 }
+let displayedRowsCache: DisplayedObject[] | undefined;
 function displayedObjects(): DisplayedObject[] {
+  if(displayedRowsCache)return displayedRowsCache;
   const notes = new Map(score.notes.map(note => [note.id, note]));
   const entries: DisplayedObject[] = [];
-  for (const node of get('score').querySelectorAll<SVGGElement>('[data-element], [data-signature]')) {
-    const pick = node.dataset.element ? JSON.parse(node.dataset.element) as ElementSelection : signaturePick(node)!;
-    const lane = pick.kind === 'lane-name' || pick.kind === 'divisi-brace' ? pick.lane : node.closest<SVGGElement>('.voice-row')?.dataset.lane;
-    const at = pick.kind === 'pitch' || pick.kind === 'extension' || pick.kind === 'generated-tie' || pick.kind === 'lane-name' || pick.kind === 'divisi-brace' ? pick.at :
+  const systemsByBar = new Map<number, Element>();
+  for (const system of get('score').querySelectorAll<SVGGElement>('.score-system'))
+    for (let i = Number(system.dataset.systemFirst); i <= Number(system.dataset.systemLast); i++) systemsByBar.set(i, system);
+  for (const node of elementNodes()) {
+    const pick = elementFrom(node)!;
+    let system = node.closest('.score-system');
+    const object = pick.kind === 'page-object' ? pageObject(pick.id) : undefined;
+    const gap = pick.kind === 'layout-gap' ? layoutGap(pick.id) : undefined;
+    const anchor = gap ? gapPosition(gap) : object && object.mode !== 'page' ? object : undefined;
+    if (anchor && (!system || gap?.axis === 'system')) {
+      const bar = measureAt(prepared.measures, anchor.at);
+      const parent = bar && systemsByBar.get(bar.index);
+      if (parent?.closest('svg.sheet') === node.closest('svg.sheet')) system = parent ?? null;
+    }
+    const systemMark = ['break', 'barline', 'bar-fermata', 'signature', 'tempo-mark', 'ending', 'route', 'staff-bracket', 'staff-guide', 'measure-number'].includes(pick.kind);
+    const lane = pick.kind === 'time-mark' ? timeMark(pick.id)?.lane : pick.kind === 'lane-name' || pick.kind === 'divisi-brace' ? pick.lane :
+      anchor?.lane ??
+      node.closest<SVGGElement>('.voice-row')?.dataset.lane ?? (systemMark && system ? readSystem(system)?.visible[0] : undefined);
+    const at = pick.kind === 'pitch' || pick.kind === 'extension' || pick.kind === 'rhythm-detail' || pick.kind === 'generated-tie' || pick.kind === 'lane-name' || pick.kind === 'divisi-brace' ? pick.at :
       pick.kind === 'mark' ? notes.has(pick.id) ? notes.get(pick.id)!.at + (pick.extension ?? 0) : undefined :
-        pick.kind === 'grace' || pick.kind === 'grace-line' ? notes.get(pick.id)?.at :
+        pick.kind === 'grace' || pick.kind === 'grace-line' || pick.kind === 'grace-attach' || pick.kind === 'lyric-hyphen' ? notes.get(pick.id)?.at :
         pick.kind === 'barline' || pick.kind === 'bar-fermata' || pick.kind === 'break' || pick.kind === 'signature' || pick.kind === 'measure-number' ? prepared.measures[pick.index]?.start ?? prepared.measures.at(-1)?.end :
           pick.kind === 'staff-guide' ? prepared.measures[pick.index]?.start :
           pick.kind === 'tuplet' ? score.tuplets?.find(item => item.id === pick.id)?.at :
@@ -6654,50 +9255,103 @@ function displayedObjects(): DisplayedObject[] {
           pick.kind === 'tempo-mark' ? tempoMark(pick.id)?.at : pick.kind === 'tempo-line' ? tempoLine(pick.id)?.from :
           pick.kind === 'custom-symbol' ? notes.get(pick.note)?.at :
           pick.kind === 'chord-symbol' ? score.chordSymbols?.find(symbol => symbol.id === pick.id)?.at :
-          pick.kind === 'route' ? prepared.measures[pick.index]?.start :
-          pick.kind === 'span' ? prepared.links.find(link => link.source === pick.index)?.from.at :
+          pick.kind === 'page-object' || pick.kind === 'layout-gap' ? anchor?.at :
+          pick.kind === 'time-mark' ? timeMark(pick.id)?.at :
+          pick.kind === 'route' ? (score.measures[pick.index]?.route?.some(mark => mark.id === pick.id && routeAtStart(mark)) ?
+            prepared.measures[pick.index]?.start : prepared.measures[pick.index]?.end) :
+          pick.kind === 'span' ? (score.spans[pick.index]?.fromAt ?? prepared.links.find(link => link.source === pick.index)?.from.at) :
           pick.kind === 'ending' ? endingRange(score.endings![pick.index], prepared.measures).from : undefined;
-    entries.push({ node, pick, lane, at, system: node.closest('.score-system'), page: node.closest<SVGSVGElement>('.sheet')?.dataset.page });
+    entries.push({ node, pick, lane, at, system, page: node.closest<SVGSVGElement>('svg.sheet')?.dataset.page });
   }
-  return entries;
+  return displayedRowsCache=entries;
 }
 function uniquePicks(items: ElementSelection[]) {
   return [...new Map(items.map(item => [appearanceKey(item), item])).values()];
 }
 function paintSelections() {
-  if (!selectedItems && !unfocused) return;
-  const keys = new Set(selectedItems?.map(appearanceKey));
-  for (const node of get('score').querySelectorAll<SVGGElement>('[data-element], [data-signature]')) {
-    const pick = node.dataset.element ? JSON.parse(node.dataset.element) as ElementSelection : signaturePick(node)!;
-    setPicked(node, !input && keys.has(appearanceKey(pick)));
+  const inputMark = !selectedItems && (selection?.kind === 'time-mark' || input && selection?.kind === 'custom-symbol') ? selection : null;
+  if (!selectedItems && !unfocused && !inputMark && !selection) return;
+  if (inputMark && !selectedItems && !range) {
+    const selector = `[data-element="${CSS.escape(JSON.stringify(inputMark))}"]`;
+    for (const node of get('score').querySelectorAll<SVGElement>(selector)) setPicked(node, true);
+    return;
   }
-  if (range && !input) paintPassageFrame(keys);
+  const picks = inputMark ? [inputMark] : selectedPicks();
+  const index = indexedElements();
+  if (picks === fullSelections.get(index) && (!input || hasBatchSelection())) {
+    for (const node of elementNodes()) setPicked(node, true);
+    return;
+  }
+  const keys = new Set(picks.map(appearanceKey));
+  const related = typeScope && typeScope.available !== picks ? new Set(typeScope.available.map(appearanceKey)) : [];
+  if (!input || hasBatchSelection() || inputMark) {
+    for (const key of keys) for (const node of index.get(key) ?? []) setPicked(node, true);
+    for (const pick of picks) paintAttached(pick);
+  }
+  for (const key of related) if (!keys.has(key)) for (const node of index.get(key) ?? []) node.classList.add('passage-related');
+  const bounds = passageBounds();
+  if (bounds) paintPassageFrame(bounds, typeScope?.passageRows ?? []);
 }
 function pitchBox(item: DisplayedObject) {
   return (item.node.querySelector('text') ?? item.node).getBoundingClientRect();
 }
-function paintPassageFrame(keys: Set<string>) {
+let refreshGuides: (() => void) | undefined;
+let guideFrame = 0;
+function scheduleGuideRefresh() {
+  if (refreshGuides && !guideFrame) guideFrame = requestAnimationFrame(() => {
+    guideFrame = 0;
+    refreshGuides?.();
+  });
+}
+function clearGuides() {
+  refreshGuides = undefined;
+  for (const guides of get('score').querySelectorAll('.anchor-guides')) guides.remove();
+}
+function paintAnchorGuides() {
+  refreshGuides = guideViewport(get('desk'), displayedObjects(), effectivePicks(), {
+    score, prepared, layoutMarks: preferences.layoutMarks, rhythmChoice, timeMarkEnd
+  });
+  refreshGuides();
+  graphicGuides();
+}
+function paintPassageFrame(scope: PassageBounds, rows: DisplayedObject[]) {
   const systems = new Map<SVGGraphicsElement, DOMRect[]>();
-  for (const item of displayedObjects()) {
-    if (!keys.has(appearanceKey(item.pick)) || !item.system || (item.pick.kind !== 'pitch' && item.pick.kind !== 'extension')) continue;
+  for (const item of rows) {
+    if (!item.system || (item.pick.kind !== 'pitch' && item.pick.kind !== 'extension')) continue;
     const system = item.system as SVGGraphicsElement;
     const bounds = systems.get(system) ?? [];
     bounds.push(pitchBox(item));
     systems.set(system, bounds);
   }
   for (const [system, bounds] of systems) {
-    const matrix = system.getScreenCTM()?.inverse();
-    if (!matrix) continue;
-    const left = Math.min(...bounds.map(box => box.left)), top = Math.min(...bounds.map(box => box.top));
-    const right = Math.max(...bounds.map(box => box.right)), bottom = Math.max(...bounds.map(box => box.bottom));
-    const first = new DOMPoint(left, top).matrixTransform(matrix), last = new DOMPoint(right, bottom).matrixTransform(matrix);
+    const barRange = readSystem(system);
+    const playhead = system.querySelector<SVGLineElement>('[data-play-anchors]');
+    const content = playhead?.parentNode as SVGGElement | null | undefined;
+    const matrix = content?.getScreenCTM()?.inverse();
+    if (!matrix || !content || !barRange || !playhead) continue;
+    const top = Math.min(...bounds.map(box => box.top)), bottom = Math.max(...bounds.map(box => box.bottom));
+    const anchors: [number, number][] = JSON.parse(playhead.dataset.playAnchors ?? '[]');
+    if (!anchors.length) continue;
+    const xAt = (at: number) => {
+      const bar = prepared.measures.find(item => item.start === at);
+      const line = bar && system.querySelector<SVGRectElement>(`[data-play-measure="${bar.index}"]`);
+      if (line) return Number(line.getAttribute('x'));
+      const index = anchors.findIndex(([time]) => time > at);
+      if (index === 0) return anchors[0][1];
+      if (index < 0) return anchors.at(-1)![1];
+      const [from, x] = anchors[index - 1], [to, next] = anchors[index];
+      return x + (next - x) * (at - from) / (to - from);
+    };
+    const left = xAt(Math.max(scope.start, prepared.measures[barRange.first].start));
+    const right = xAt(Math.min(scope.end, prepared.measures[barRange.last].end));
+    const first = new DOMPoint(0, top).matrixTransform(matrix), last = new DOMPoint(0, bottom).matrixTransform(matrix);
     const frame = document.createElementNS(system.namespaceURI, 'rect');
     frame.setAttribute('class', 'passage-frame');
-    frame.setAttribute('width', String(last.x - first.x + 12));
+    frame.setAttribute('width', String(Math.max(2, right - left)));
     frame.setAttribute('height', String(last.y - first.y + 15));
-    frame.setAttribute('x', String(first.x - 6));
+    frame.setAttribute('x', String(left));
     frame.setAttribute('y', String(first.y - 5));
-    system.prepend(frame);
+    content.prepend(frame);
   }
 }
 interface Box { left: number; right: number; top: number; bottom: number }
@@ -6756,30 +9410,83 @@ function marqueeHits(box: Box, rightButton: boolean, crossing: boolean) {
     if (!overlapsBox(box, item.node.getBoundingClientRect())) return false;
     const shapes = [...item.node.querySelectorAll<SVGGraphicsElement>('text,path,line,rect,circle,ellipse,polygon,polyline,image,use')]
       .filter(shape => shape.closest('[data-element],[data-signature]') === item.node &&
-        !shape.matches('.line-hit,.span-handle,.play-measure,.input-cursor'));
+        !shape.matches('.line-hit,.beam-hit,.span-handle,.play-measure,.input-cursor,.page-object-resize,.gap-handle,.staff-target') &&
+        !shape.closest('defs,clipPath,.anchor-guides') &&
+        !(shape.matches('.page-object-hit') && item.pick.kind==='page-object' && pageObject(item.pick.id)?.shape));
     if (!shapes.length) return false;
     return crossing ? shapes.some(shape => geometryHit(shape, box, true)) : shapes.every(shape => geometryHit(shape, box, false));
   };
   return [...groups.values()].filter(group => crossing ? group.some(hit) : group.every(hit)).map(group => group[0]);
 }
-function selectMouseRange(anchor: Cursor, tip: Cursor) {
+function selectMouseRange(anchor: Cursor, tip: Cursor, wholeBars = false) {
+  if (wholeBars) {
+    const bar = (at: number) => prepared.measures.find(bar => at < bar.end) ?? prepared.measures.at(-1)!;
+    const snap = (point: Cursor) => {
+      const { start, end } = bar(point.at);
+      return passagePoint({ ...point }, { start, end });
+    };
+    anchor = snap(anchor);
+    tip = snap(tip);
+  }
   range = anchor;
   rangeTip = cursor = tip;
   selection = null;
-  selectedItems = rangeElements(anchor, tip, true);
+  selectedItems = rangeElements(anchor, tip);
   controls();
 }
-function rangeElements(a: Cursor, b: Cursor, mouse = false) {
-  const lane = score.lanes.map(item => item.id);
-  const [start, end] = [a.at, b.at].sort((left, right) => left - right);
-  const bar = mouse && a.lane !== b.lane ? prepared.measures.find(item => end >= item.start && end < item.end) : undefined;
-  const beatEnd = bar ? beatStarts(score, bar).find(at => at > end) ?? bar.end : undefined;
-  const order = mouse ? score.lanes.filter(item => !item.parent).flatMap(main =>
-    [main.id, ...score.lanes.filter(item => item.parent === main.id).map(item => item.id)]) : lane;
+type PassageBounds = { start: number; end: number; lanes: string[] };
+function passageLaneOrder() {
+  return score.lanes.filter(item => !item.parent).flatMap(main =>
+    [main.id, ...score.lanes.filter(item => item.parent === main.id).map(item => item.id)]);
+}
+function rhythmPickInterval(pick: ElementSelection) {
+  const token = pick.kind === 'pitch' ? pickToken(pick) : pick.kind === 'extension' ? extensionToken(pick) : undefined;
+  return token && (pick.kind === 'pitch' || pick.kind === 'extension') ? segmentInterval(token, pick.at) : undefined;
+}
+function segmentInterval(token: Token, at: number) {
+  return { start: at, end: token.tail.find(time => time > at) ?? tickEnd(token) };
+}
+function passageInterval(position: Cursor) {
+  const cached = passagePoints.get(position);
+  if (cached) return cached;
+  const token = prepared.byLane.get(position.lane)?.find(token => token.at === position.at || token.tail.includes(position.at));
+  return token ? segmentInterval(token, position.at) : { start: position.at, end: position.at };
+}
+function passagePoint(position: Cursor, interval = passageInterval(position)) {
+  passagePoints.set(position, interval);
+  return position;
+}
+function passageBounds(a = range, b = rangeTip): PassageBounds | undefined {
+  if (!a || !b || lyricFocus) return;
+  const left = passageInterval(a), right = passageInterval(b);
+  const order = passageLaneOrder();
   const [top, bottom] = [order.indexOf(a.lane), order.indexOf(b.lane)].sort((x, y) => x - y);
-  return uniquePicks(displayedObjects().filter(item => (item.pick.kind === 'pitch' || item.pick.kind === 'extension') &&
-    item.at! >= start && (item.at! <= end || beatEnd !== undefined && item.at! < beatEnd) &&
-    item.lane && order.indexOf(item.lane) >= top && order.indexOf(item.lane) <= bottom).map(item => item.pick));
+  if (top < 0) return;
+  return { start: Math.min(left.start, right.start), end: Math.max(left.end, right.end), lanes: order.slice(top, bottom + 1) };
+}
+function inPassage(item: DisplayedObject, scope: PassageBounds) {
+  if (!item.lane || !scope.lanes.includes(item.lane) || item.at === undefined || item.pick.kind === 'lane-name') return false;
+  const { pick } = item;
+  const rhythm = rhythmPickInterval(pick);
+  if (rhythm) return rhythm.start < scope.end && rhythm.end > scope.start;
+  const boundary = policyFor(pick).anchor === 'boundary' && pick.kind !== 'signature' && pick.kind !== 'measure-number';
+  if (item.at < scope.start || item.at > scope.end || item.at === scope.end && !boundary) return false;
+  const link = pick.kind === 'span' || pick.kind === 'generated-tie' ? prepared.links.find(link => pick.kind === 'span' ?
+    link.source === pick.index : link.source === undefined && link.from.note.id === pick.id && link.from.at === pick.at && link.pitch === pick.pitch) : undefined;
+  const end = link ? link.toAt ?? link.to.at : pick.kind === 'tempo-line' ? tempoLine(pick.id)?.to :
+    pick.kind === 'time-mark' ? timeMarkEnd(timeMark(pick.id)) :
+    pick.kind === 'ending' && score.endings?.[pick.index] ? endingRange(score.endings[pick.index], prepared.measures).to :
+    pick.kind === 'tuplet' ? score.tuplets?.find(group => group.id === pick.id) : undefined;
+  if (end === undefined) return true;
+  const endAt = typeof end === 'number' ? end : tickEnd(end);
+  return link && !['crescendo', 'diminuendo'].includes(link.kind) ? endAt < scope.end : endAt <= scope.end;
+}
+function rangeElements(a: Cursor, b: Cursor) {
+  const scope = passageBounds(a, b);
+  const picks = scope ? uniquePicks(displayedObjects().filter(item => (item.pick.kind === 'pitch' || item.pick.kind === 'extension') &&
+    inPassage(item, scope)).map(item => item.pick)) : [];
+  passageRhythmSelections.add(picks);
+  return picks;
 }
 function lyricRows() {
   return score.lanes.flatMap(lane => {
@@ -6806,11 +9513,11 @@ function togglePicked(pick: ElementSelection, previous: ElementSelection | null,
   signSelection = selection?.kind === 'signature' && selectedItems.length === 1 ? { index: selection.index, kind: selection.field } : null;
   range = null;
   unfocused = !selectedItems.length;
-  controls();
+  controls(false);
 }
 function stepAt(tokens: number[], at: number, direction: number, byMeasure: boolean) {
   if (!byMeasure) return direction > 0 ? tokens.find(tick => tick > at) : tokens.filter(tick => tick < at).at(-1);
-  const measure = prepared.measures.find(item => at < item.end)!;
+  const measure = prepared.measures.find(item => at < item.end) ?? prepared.measures.at(-1)!;
   const local = tokens.filter(tick => tick >= measure.start && tick < measure.end);
   if (direction < 0) return local[0] < at ? local[0] : tokens.filter(tick => tick < measure.start).at(-1);
   return (local.at(-1) ?? at) > at ? local.at(-1) : tokens.find(tick => tick >= measure.end);
@@ -6823,77 +9530,272 @@ function visibleTokens(lane: string) {
   }
   return (prepared.byLane.get(lane) ?? []).filter(token => numbered.has(token.measure));
 }
-function measureSelectionStep(tokens: Token[], at: number, anchor: number, direction: number) {
-  const current = prepared.measures.find(bar => at >= bar.start && at < bar.end);
-  const origin = prepared.measures.find(bar => anchor >= bar.start && anchor < bar.end);
-  if (!current || !origin) return undefined;
-  const local = tokens.filter(token => token.measure === current.index);
-  const side = Math.sign(at - anchor);
-  const edge = direction > 0 ? local.at(-1)?.at : local[0]?.at;
-  if ((current.index === origin.index || side === direction) && edge !== undefined && edge !== at) return edge;
-  const adjacent = direction > 0 ? tokens.find(token => token.measure > current.index) :
-    tokens.filter(token => token.measure < current.index).at(-1);
-  if (!adjacent) return undefined;
-  const next = tokens.filter(token => token.measure === adjacent.measure);
-  const targetSide = Math.sign(adjacent.measure - origin.index) || side || direction;
-  return targetSide < 0 ? next[0].at : next.at(-1)!.at;
+function measureSelectionStep(at: number, direction: number, tokens:Token[]) {
+  const edges = [...new Set(tokens.map(t=>t.measure))].map(i=>direction>0?prepared.measures[i].end:prepared.measures[i].start);
+  return direction > 0 ? edges.find(edge => edge > at) : edges.reverse().find(edge => edge < at);
 }
-function selectByArrow(key: string, extend: boolean, byMeasure: boolean) {
+let lyricColumn: { focus: LyricPosition; at: number } | undefined;
+function onLyric() {
+  return !input && !!(lyricFocus || selection?.kind === 'mark' && selection.field === 'lyric');
+}
+function extendEdge(position:Cursor,at:number){
+  if(!range)range=input ? passagePoint({...position},{start:position.at,end:position.at}):passagePoint({...position});
+  rangeTip=passagePoint({lane:position.lane,at},{start:at,end:at});
+  const scope=passageBounds();
+  if(!scope){range=rangeTip=null;return;}
+  writtenFocus=undefined;
+  if(scope.start===scope.end){const anchor=range;range=rangeTip=null;select(anchor);return;}
+  selection=null;
+  selectedItems=rangeElements(range,rangeTip);
+  const edge=visibleTokens(position.lane).filter(t=>t.at<scope.end && tickEnd(t)>scope.start);
+  const token=at>range.at?edge.at(-1):edge[0];
+  cursor=token?{lane:position.lane,at:token.at}:{...position};
+  controls(false);
+  if(token)elementFor({kind:'pitch',id:token.note.id,at:token.at,index:0})?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function scoreEdge(direction:number,extend:boolean){
+  if(onLyric())return selectByArrow(direction<0?'arrowleft':'arrowright',extend,false,true);
+  const pos=rangeTip??cursor;
+  const tokens=visibleTokens(pos.lane).filter(t=>extend||!repitch||isPitched(t.note)||t.note.placeholder);
+  const token=direction<0?tokens[0]:tokens.at(-1);
+  if(!token)return;
+  if(extend){extendEdge(pos,direction<0?token.at:tickEnd(token));return;}
+  const at=input&&!repitch&&direction>0&&tickEnd(token)===prepared.measures.at(-1)!.end?tickEnd(token):token.at;
+  select({lane:pos.lane,at});
+}
+function selectByArrow(key: string, extend: boolean, byMeasure: boolean, toEdge=false) {
+  writtenFocus=undefined;
   const direction = key === 'arrowleft' || key === 'arrowup' ? -1 : 1;
   const vertical = key === 'arrowup' || key === 'arrowdown';
-  if (lyricFocus || selection?.kind === 'mark' && selection.field === 'lyric') {
-    const current = lyricFocus ?? { ...cursor, verse: selection!.kind === 'mark' ? selection!.verse ?? 1 : verseNumber };
-    const target = { ...current };
+  if (onLyric()) {
+    const current = lyricFocus ?? { ...cursor, verse: selection?.kind === 'mark' ? selection.verse ?? 1 : verseNumber };
+    const column = vertical && lyricColumn?.focus === current ? lyricColumn.at : current.at;
+    const words = displayedObjects().flatMap(({ pick, lane, at }) =>
+      pick.kind === 'mark' && pick.field === 'lyric' && lane && at !== undefined && appearanceOf(score,pick)?.visible !== false
+        ? [{ lane, at, verse: pick.verse ?? 1, pick }] : []);
+    let hit: typeof words[number] | undefined;
     if (vertical) {
-      const active = new Set(score.lanes.filter(lane => !lane.parent || lane.start! <= current.at && current.at < lane.end!).map(lane => lane.id));
-      const rows = lyricRows().filter(row => active.has(row.lane));
-      const index = rows.findIndex(row => row.lane === current.lane && row.verse === current.verse);
-      const row = rows[index + direction];
-      if (!row) return;
-      Object.assign(target, row);
+      const lanes = score.lanes.map(lane => lane.id);
+      const rank = (w: LyricPosition) => byMeasure ? lanes.indexOf(w.lane) : w.verse;
+      const distance = (w: LyricPosition) => Math.abs(w.at - column);
+      hit = words.filter(w => (byMeasure || w.lane === current.lane) && (rank(w) - rank(current)) * direction > 0 &&
+        (preferences.nearestLyric || w.at === column)).sort((a,b) => direction * (rank(a)-rank(b)) ||
+          Math.abs(a.verse-current.verse)-Math.abs(b.verse-current.verse) || distance(a)-distance(b) || b.at-a.at)[0];
     } else {
-      const tokens = prepared.byLane.get(current.lane) ?? [];
-      const words = new Map(tokens.map(token => [token.at, lyricValue(token, current.verse)]));
-      const at = stepAt(lyricStops(tokens, lyricGroups(score, prepared, current.lane), words), current.at, direction, byMeasure);
-      if (at === undefined) return;
-      target.at = at;
+      const row = words.filter(w => w.lane === current.lane && w.verse === current.verse);
+      const positions=row.map(w=>w.at).sort((a,b)=>a-b);
+      const at=toEdge ? (direction<0?positions[0]:positions.at(-1)) : stepAt(positions,current.at,direction,byMeasure);
+      hit = row.find(w => w.at === at);
     }
+    if (!hit) return;
+    const target = { lane: hit.lane, at: hit.at, verse: hit.verse };
     lyricAnchor = extend ? lyricAnchor ?? current : target;
     lyricFocus = target;
+    lyricColumn = { focus: target, at: vertical ? column : target.at };
     cursor = { lane: target.lane, at: target.at };
     verseNumber = target.verse;
-    range = null;
-    selectedItems = lyricElements(lyricAnchor, target);
-    selection = selectedItems.at(-1) ?? null;
-    controls();
+    range = rangeTip = null;
+    selectedItems = extend ? lyricElements(lyricAnchor, target) : null;
+    selection = hit.pick;
+    controls(false);
+    elementFor(hit.pick)?.scrollIntoView({block:'nearest',inline:'nearest'});
     return;
   }
-  const position = rangeTip ?? cursor;
+  const position = rangeTip ?? (selection?.kind === 'extension' ? { ...cursor, at: selection.at } : cursor);
+  if(input&&extend&&!vertical&&(!range || passageInterval(range).start===passageInterval(range).end)){
+    const tokens=visibleTokens(position.lane);
+    const right=tokens.find(t=>tickEnd(t)>position.at);
+    const at=byMeasure?measureSelectionStep(position.at,direction,tokens):
+      direction<0?tokens.filter(t=>t.at<position.at).at(-1)?.at:right&&tickEnd(right);
+    if(at!==undefined)extendEdge(position,at);
+    return;
+  }
+  if (extend && !range && atScoreEnd(position)) {
+    const token = visibleTokens(position.lane).at(-1);
+    if (!token || direction > 0 && !vertical) return;
+    const last = { lane: position.lane, at: token.tail.at(-1) ?? token.at };
+    if (vertical) cursor = last;
+    else {
+      range = passagePoint({ ...position }, { start: position.at, end: position.at });
+      if (!byMeasure) {
+        rangeTip = cursor = passagePoint(last);
+        selection = null;
+        selectedItems = rangeElements(range, cursor);
+        controls(false);
+        return;
+      }
+    }
+    if (vertical) return selectByArrow(key, true, byMeasure);
+  }
   const next = { ...position };
   if (vertical) {
-    const index = prepared.measures.find(bar => position.at >= bar.start && position.at < bar.end)?.index;
+    const time = Math.min(position.at, prepared.measures.at(-1)!.end - 1e-6);
+    const index = prepared.measures.find(bar => time >= bar.start && time < bar.end)?.index;
     const shown = systemAtIndex(index)?.visible;
-    const lanes = score.lanes.filter(lane => (!shown || shown.includes(lane.id)) && (!lane.parent || lane.start! <= position.at && position.at < lane.end!));
-    const target = lanes[lanes.findIndex(lane => lane.id === position.lane) + direction];
+    const lanes = passageLaneOrder().filter(id => {
+      const lane = score.lanes.find(lane => lane.id === id)!;
+      return (!shown || shown.includes(id)) && (!lane.parent || lane.start! <= time && time < lane.end!);
+    });
+    const order = passageLaneOrder();
+    const indexInOrder = order.indexOf(position.lane);
+    const target = direction > 0 ? lanes.find(id => order.indexOf(id) > indexInOrder) : lanes.reverse().find(id => order.indexOf(id) < indexInOrder);
     if (!target) return;
-    next.lane = target.id;
+    next.lane = target;
+    if (extend) passagePoint(next, passageInterval(position));
   } else {
-    const tokens = visibleTokens(position.lane);
-    const at = extend && byMeasure ? measureSelectionStep(tokens, position.at, (range ?? cursor).at, direction) :
-      stepAt(tokens.map(token => token.at), position.at, direction, byMeasure);
+    const tokens = visibleTokens(position.lane).filter(t=>extend||!repitch||isPitched(t.note)||t.note.placeholder);
+    const at = extend && byMeasure ? measureSelectionStep(position.at, direction,tokens) :
+      stepAt(tokens.flatMap(token => extend ? [token.at, ...token.tail] : [token.at]), position.at, direction, byMeasure);
     if (at === undefined) return;
     next.at = at;
+    if (extend && byMeasure) {
+      const anchor = range ?? cursor;
+      if (position.at < anchor.at && at > anchor.at || position.at > anchor.at && at < anchor.at) {
+        next.at = anchor.at;
+        passagePoint(next, passageInterval(anchor));
+      } else passagePoint(next, { start: at, end: at });
+    }
   }
   if (!extend) { select(next); return; }
-  range ??= cursor;
+  range ??= passagePoint(position);
   cursor = next;
   rangeTip = next;
   selection = null;
   selectedItems = rangeElements(range, cursor);
   controls(false);
 }
-const selectedPicks = () => selectedItems ?? (selection ? [selection] : []);
-type SimilarReference = { seed: ElementSelection; page?: string; system?: string; lane?: string; existing: ElementSelection[] };
+const rawSelectedPicks = () => selectedItems ?? (selection ? [selection] : []);
+const scopedTypes = () => typeScope && typeScope.items === selectedItems && typeScope.anchor === range ? typeScope : undefined;
+const selectedPicks = oncePerRead(() => {
+  const scope = scopedTypes();
+  return scope?.types.size ? scope.groups.filter(scope.types) : rawSelectedPicks();
+});
+function propertyPick() {
+  const picks = selectedPicks();
+  return picks.length === 1 ? picks[0] : undefined;
+}
+const pageObjectTypes: Record<PageObject['kind'], Partial<Record<PageObjectMode, string>>> = {
+  text: { page: '页面文本框', beat: '拍位文本框', row: '独占一行文本框' },
+  image: { page: '页面图片', beat: '拍位图片' }
+};
+const gapAxes = { horizontal: '横向', voice: '声部间', system: '谱组间' } as const;
+function gapName(gap: LayoutGap) {
+  const direction = gap.axis === 'horizontal' ? gap.reverse ? '左' : '右' : gap.reverse ? '上' : '下';
+  const mode = gap.exact ? '固定' : '最小';
+  return { direction, mode, axis: gapAxes[gap.axis],
+    title: (gap.axis === 'horizontal' ? '' : gapAxes[gap.axis]) + direction + mode + '间距符' };
+}
+function gapLocation(gap: LayoutGap, guide = gapGuide(gap)) {
+  if (gap.axis === 'horizontal') return {
+    'left-margin': '左页边', 'first-note': '谱组首音前', 'right-margin': '右页边', columns: '列间'
+  }[gap.edge ?? 'columns'];
+  const edge = guide?.dataset.gapPosition;
+  return edge === 'page-top' ? '页顶' : edge === 'page-bottom' ? '页底' : gapAxes[gap.axis];
+}
+function layoutGap(id: string) { return score.layoutGaps?.find(gap => gap.id === id); }
+function gapPosition(gap: LayoutGap) {
+  if (gap.axis === 'horizontal') return { lane: gap.lane, at: (gap.reverse ? gap.to : gap.from).at };
+  return { lane: gap.axis === 'voice' ? gap.reverse ? gap.lower : gap.upper : undefined, at: gap.at };
+}
+function selectionType(pick: ElementSelection) {
+  if(pick.kind==='lyric-hyphen'&&pick.part)return 'caption:'+pick.part;
+  if (pick.kind === 'page-object') {
+    const item = pageObject(pick.id);
+    if(item?.shape)return 'shape:'+item.shape;
+    return item ? 'page-object:' + item.kind + ':' + item.mode : 'page-object';
+  }
+  if (pick.kind === 'layout-gap') {
+    const item = layoutGap(pick.id);
+    return item ? ['layout-gap', item.axis, item.exact ? 'fixed' : 'min', item.reverse ? 'back' : 'forward'].join(':') : 'layout-gap';
+  }
+  if (pick.kind === 'rhythm-detail') return pick.field === 'dot' ? 'rhythm-dot' : 'rhythm-beam';
+  if (pick.kind === 'mark') return 'mark:' + pick.field;
+  if (pick.kind === 'span') return 'span:' + score.spans[pick.index]?.kind;
+  if (pick.kind === 'generated-tie') return 'span:tie';
+  const tech=selectedSymbol(pick)?.technique;
+  if(tech)return 'tech:'+tech;
+  if (pick.kind === 'custom-symbol') return folkCommand(customSymbolFor(pick)) ? 'folk' : 'custom-symbol';
+  if (pick.kind === 'time-mark') {
+    const mark = timeMark(pick.id);
+    return mark?.kind === 'dynamic' ? 'mark:dynamic' : mark?.kind === 'comment' ? mark.explanation?'explanation':'beat-comment' : 'custom-symbol';
+  }
+  if (pick.kind === 'signature') return 'signature:' + pick.field;
+  return pick.kind;
+}
+function selectionTypeLabel(type: string) {
+  const [family, subtype, mode, direction] = type.split(':');
+  if(family==='shape')return shapes[subtype]?.[1]??'形状';
+  if(family==='caption')return subtype==='prefix'?'歌词前缀':subtype==='open'?'歌词左花括号':'歌词右花括号';
+  if (family === 'page-object' && (subtype === 'text' || subtype === 'image'))
+    return pageObjectTypes[subtype][mode as PageObjectMode] ?? (subtype === 'image' ? '图片' : '文本框');
+  if (family === 'layout-gap' && subtype in gapAxes) {
+    const axis = subtype as LayoutGap['axis'];
+    const side = axis === 'horizontal' ? direction === 'back' ? '左' : '右' : direction === 'back' ? '上' : '下';
+    return (axis === 'horizontal' ? '' : gapAxes[axis]) + side + (mode === 'fixed' ? '固定' : '最小') + '间距符';
+  }
+  const labels: Record<string, string> = {
+    'rhythm-dot': '附点', 'rhythm-beam': '减时线', folk: '民乐符号',
+    'signature:key': '调号', 'signature:meter': '拍号', 'beat-comment': '拍位批注',explanation:'说明文字'
+  };
+  const [kind, field] = type.split(':');
+  return labels[type] ?? (kind==='tech'?builtinSymbols.get(field)?.name:undefined) ?? elementPolicy[type as ElementSelection['kind']]?.label ?? (kind === 'mark' ? markNames[field] ?? ({ ornament: '装饰音', 'lyric-extension': '歌词延长线' } as Record<string, string>)[field] :
+    kind === 'span' ? lineNames[field as Span['kind']] : undefined) ?? '其他元素';
+}
+function refreshTypeScope() {
+  const passage = passageBounds();
+  const actual = rawSelectedPicks();
+  if (!passage && actual.length < 2) { typeScope = undefined; return; }
+  const passageRows = passage ? displayedObjects().filter(item => inPassage(item, passage)) : [];
+  const available = passage ? uniquePicks([...actual, ...passageRows.map(item => item.pick)]) : actual;
+  const same = typeScope && (passage ? typeScope.anchor === range : typeScope.items === selectedItems && !typeScope.anchor);
+  const types = same ? typeScope!.types : new Set<string>();
+  const groups = groupPicks(available, selectionType);
+  for (const type of types) if (type !== '*' && !groups.counts.has(type)) types.delete(type);
+  typeScope = { anchor: range, items: selectedItems, available, groups, types, passageRows };
+}
+function renderSelectionTypes() {
+  const area = get('selection-types');
+  const scope = scopedTypes();
+  area.hidden = !scope;
+  const overall = rawSelectedPicks();
+  get('selection-common').hidden = !scope || !overall.length;
+  const appearance = overall.map(pick => appearanceOf(score, pick));
+  get('selection-layout-row').hidden = !overall.every(usesLayout);
+  get('selection-playback-row').hidden = !playbackTargets(overall).length;
+  selectionInk(overall);
+  displayCheck(field('selection-visible'), appearance.map(look => look?.visible !== false));
+  displayCheck(field('selection-layout'), appearance.map(look => look?.layout !== false));
+  displayCheck(field('selection-playback'), appearance.map(look => look?.playback !== false));
+  if (!scope) return;
+  const {counts} = scope.groups;
+  const buttons = get('selection-type-buttons');
+  const focused = (document.activeElement as HTMLElement | null)?.dataset.selectionType;
+  const selectType = (type: string, label: string) => {
+    const control = settingsButton(label, () => {
+      if (type === '*') {
+        const all = scope.types.has('*');
+        scope.types.clear();
+        if (!all) scope.types.add('*');
+      } else {
+        scope.types.delete('*');
+        if (scope.types.has(type)) scope.types.delete(type);
+        else scope.types.add(type);
+      }
+      controls(false);
+    });
+    control.dataset.selectionType = type;
+    control.setAttribute('aria-pressed', String(scope.types.has(type)));
+    return control;
+  };
+  const types = [...counts].map(([type, count]) => selectType(type, `${selectionTypeLabel(type)} ${count}`));
+  if (scope.available.length > rawSelectedPicks().length) types.push(selectType('*', '全部元素'));
+  buttons.replaceChildren(...types);
+  get('selection-type-scope').textContent = !scope.types.size ? '当前操作：全部已选' :
+    scope.types.has('*') ? `当前操作：框内全部 ${scope.available.length} 个对象` :
+    '当前操作：' + [...scope.types].map(type => selectionTypeLabel(type)).join('、');
+  if (focused) types.find(button => button.dataset.selectionType === focused)?.focus({ preventScroll: true });
+}
+type SimilarReference = { seed: ElementSelection; page?: string; system?: string; lane?: string; existing: ElementSelection[]; passage?: PassageBounds };
 let contextSimilar: SimilarReference | undefined;
 const systemStart = (system: Element | null) => system?.querySelector<SVGRectElement>('[data-play-measure]')?.dataset.playMeasure;
 function similarSelection(reference?: SimilarReference) {
@@ -6902,10 +9804,11 @@ function similarSelection(reference?: SimilarReference) {
   const dialog = get<HTMLDialogElement>('similar-dialog');
   const options = get('similar-options');
   const existing = reference?.existing ?? selectedPicks();
+  const passage = reference?.passage ?? passageBounds();
   const rows = displayedObjects();
   const occurrences = rows.filter(item => appearanceKey(item.pick) === appearanceKey(seed));
   const initial = reference ? occurrences.find(row => row.page === reference.page &&
-    systemStart(row.system) === reference.system && row.lane === reference.lane) ?? occurrences[0] : occurrences[0];
+    systemStart(row.system) === reference.system && row.lane === reference.lane) ?? occurrences[0] : occurrences.find(r=>r.node===pickedRegion)??occurrences.find(r=>r.lane===segmentLane)??occurrences[0];
   if (!initial) return;
   const notes = new Map(score.notes.map(note => [note.id, note]));
   const tokens = new Map(prepared.tokens.map(token => [JSON.stringify([token.note.id, token.at]), token]));
@@ -6914,11 +9817,11 @@ function similarSelection(reference?: SimilarReference) {
     if (pick.kind === 'pitch') {
       const token = tokens.get(JSON.stringify([pick.id, pick.at]));
       const pitch = token?.note.pitches[pick.index];
-      return { groups: ['音符数字', pitch ? '发声音符' : '休止'], token, pitch };
+      return { groups: ['音符数字', pitch ? '发声音符' : token?.note.placeholder ? '待填音' : token?.note.unpitched ? '节奏音符 X' : '休止'], token, pitch };
     }
     if (pick.kind === 'extension') return { groups: ['增时线'] };
     if (pick.kind === 'tempo-mark') { const mark = tempoMark(pick.id); return { groups: ['速度记号'], content: mark && tempoLabel(mark) }; }
-    if (pick.kind === 'tempo-line') { const line = tempoLine(pick.id); return { groups: ['线性记号', '渐变速度'], content: line?.label || line?.kind }; }
+    if (pick.kind === 'tempo-line') { const line = tempoLine(pick.id); return { groups: ['线性记号', '渐变速度', line?.kind ?? '渐变速度'],  content: line?.label || line?.kind }; }
     if (pick.kind === 'bar-fermata') return { groups: ['演奏记号', '延长记号', '小节线延长记号'] };
     if (pick.kind === 'header') return { groups: ['非音符数字文字', '标题区文字', markNames[pick.field]],
       content: pick.field === 'tempo' ? '♩=' + score.tempo : score[pick.field] };
@@ -6930,7 +9833,7 @@ function similarSelection(reference?: SimilarReference) {
     if (pick.kind === 'measure-number') return { groups: ['非音符数字文字', '小节号'], content: String(prepared.measures[pick.index].number) };
     if (pick.kind === 'staff-bracket') {
       const type = staffBracket(pick)?.type;
-      return { groups: ['连谱号', ...(type ? [{ bracket: '粗括号', brace: '花括号', square: '细方括号' }[type]] : [])] };
+      return { groups: ['连谱号', ...(type ? [{ bracket: '直连谱号', brace: '花连谱号', square: '辅助连谱号' }[type]] : [])] };
     }
     if (pick.kind === 'mark') {
       const note = notes.get(pick.id);
@@ -6950,10 +9853,12 @@ function similarSelection(reference?: SimilarReference) {
         const subtype = pitch && ({ '-2': '重降号', '-1': '降号', '0': '还原号', '1': '升号', '2': '重升号' } as Record<number, string>)[pitch.alter];
         return { groups: ['临时变音记号', ...(subtype ? [subtype] : [])] };
       }
+      if (pick.field === 'ornament' && pick.ornament)
+        return { groups: ['演奏记号', '装饰音', ORNAMENT_LABELS[ORNAMENT_KINDS.indexOf(pick.ornament)]] };
       return { groups: [pick.field === 'lyric-extension' ? '线性记号' : '演奏记号', markNames[pick.field]] };
     }
     if (pick.kind === 'generated-tie') return { groups: ['线性记号', '同音线'] };
-    if (pick.kind === 'span') return { groups: ['线性记号', lineNames[score.spans[pick.index].kind]] };
+    if (pick.kind === 'span') return { groups: ['线性记号', spanName(score.spans[pick.index])] };
     if (pick.kind === 'signature') return { groups: ['调拍记号', pick.field === 'key' ? '调号' : '拍号'],
       content: pick.field === 'key' ? keyName(prepared.measures[pick.index].key) :
         prepared.measures[pick.index].meter.numerator + '/' + prepared.measures[pick.index].meter.denominator };
@@ -6961,15 +9866,41 @@ function similarSelection(reference?: SimilarReference) {
     if (pick.kind === 'break') return { groups: ['断行记号', boundaryAt(score, pick.index).break === 'page' ? '换页记号' : '换行记号'] };
     if (pick.kind === 'ending') return { groups: ['线性记号', '房子'], content: score.endings?.[pick.index]?.passes.join(', ') };
     if (pick.kind === 'tuplet') return { groups: ['多连音'], content: String(score.tuplets?.find(group => group.id === pick.id)?.count ?? '') };
-    if (pick.kind === 'custom-symbol') return { groups: ['民乐与自定义符号'], content: customSymbolFor(pick)?.name };
+    if (pick.kind === 'custom-symbol') {
+      const mark = customSymbolFor(pick);
+      return { groups: [symbolPropertyName(mark)], content: mark?.name };
+    }
     if (pick.kind === 'chord-symbol') return { groups: ['和弦代号'], content: score.chordSymbols?.find(symbol => symbol.id === pick.id)?.text };
+    if (pick.kind === 'time-mark') {
+      const mark = timeMark(pick.id);
+      if (mark?.kind === 'dynamic') return { groups: ['非音符数字文字', '力度记号'], content: mark.text };
+      if (mark?.kind === 'symbol') return { groups: [...(mark.end === undefined ? [] : ['线性记号']), mark.symbol.technique?'八度线':'自定义符号'], content: mark.symbol.name };
+      return { groups: [mark?.explanation?'说明文字':'拍位批注'], content: mark?.text };
+    }
     if (pick.kind === 'route') {
       const mark = score.measures[pick.index].route?.find(mark => mark.id === pick.id);
-      return { groups: ['跳转与尾声', ...(mark ? [mark.kind] : [])], content: mark && routeCaption(mark) };
+      return { groups: ['跳转与尾声', ...(mark ? [routeCaption(mark)] : [])], content: mark && routeCaption(mark) };
     }
     if (pick.kind === 'grace') return { groups: ['倚音', pick.side === 'before' ? '前倚音' : '后倚音'] };
-    if (pick.kind === 'grace-line') return { groups: ['倚音连线'] };
-    if (pick.kind === 'staff-guide') return { groups: ['谱组纵线'] };
+    if (pick.kind === 'grace-line') return { groups: ['线性记号', '倚音连线', findGraceLine(pick)?.kind === 'tie' ? '倚音同音线' : '倚音连音线'] };
+    if (pick.kind === 'rhythm-detail' || pick.kind === 'lyric-hyphen' || pick.kind === 'grace-attach' || pick.kind === 'folio') return { groups: [selectionTypeLabel(selectionType(pick))] };
+    if (pick.kind === 'staff-guide') return { groups: ['连谱线'] };
+    if (pick.kind === 'page-object') {
+      const item = pageObject(pick.id);
+      if (!item) return { groups: ['图片与文本框'] };
+    if(item.shape)return {groups:['形状',item.endPin?'线形':'图形',item.pin?.mode==='attach'?'附着对象':item.mode==='page'?'页面对象':'拍位对象',selectionTypeLabel(selectionType(pick))]};
+      return { groups: ['图片与文本框', ...(item.kind === 'text' ? ['非音符数字文字', '文本框'] : ['图片']),
+        ...(item.pin?.mode==='attach'?['附着对象']:item.mode === 'beat' ? ['拍位对象'] : item.mode === 'page' ? ['页面对象'] : ['独占一行对象']),
+        selectionTypeLabel(selectionType(pick))],
+        content: item.kind === 'text' ? item.runs?.map(run => run.text).join('') : undefined };
+    }
+    if (pick.kind === 'layout-gap') {
+      const item = layoutGap(pick.id);
+      if (!item) return { groups: ['间距符'] };
+      const { mode, direction } = gapName(item);
+      return { groups: ['间距符', item.axis === 'horizontal' ? '横向间距符' : '纵向间距符',
+        gapLocation(item).replace(/间$/, '') + '间距符', mode + '间距符', direction + '向间距符'] };
+    }
     return { groups: ['临时分部花括号', pick.side === 'start' ? '分部起始花括号' : '分部结束花括号'] };
   };
   const identified = rows.map(row => ({ ...row, descriptor: describe(row.pick) }));
@@ -6977,9 +9908,64 @@ function similarSelection(reference?: SimilarReference) {
   type Rule = { title: string; test: (row: typeof identified[number]) => boolean; checked?: boolean };
   const term = content?.normalize().trim();
   const attributes: Rule[] = groups.filter((group, i) => group && groups.indexOf(group) === i).map((group, i, expanded) =>
-    ({ title: '同是' + group, test: row => row.descriptor.groups.includes(group), checked: i === expanded.length - 1 }));
+    ({ title: '同是' + group, test: row => row.descriptor.groups.includes(group), checked: seed.kind === 'layout-gap'
+      ? i === 0 || i === 2 : i === expanded.length - 1 }));
+  // Optional facets refine a musical type without broadening the default selection.
+  const facet = (label: string, getValue: (p: ElementSelection) => string | number | boolean | undefined) => {
+    const value = getValue(seed);
+    if (value !== undefined) attributes.push({ title: label, test: row => getValue(row.pick) === value });
+  };
+  facet('相同元素颜色',p=>appearanceOf(score,p)?.color??'auto');
+  if (seed.kind === 'rhythm-detail') {
+    facet(seed.side ? '同为倚音上的记号' : '同为主音上的记号', p => p.kind === 'rhythm-detail' ? !!p.side : undefined);
+    if (seed.field === 'dot') facet('相同附点数', p => p.kind === 'rhythm-detail' && p.field === 'dot' ? dotCount(p) : undefined);
+    else facet('相同减时线层数', p => {
+      if (p.kind !== 'rhythm-detail' || p.field !== 'beam') return;
+      const token = tokens.get(JSON.stringify([p.id, p.at]));
+      return detailGrace(p)?.value ?? (token && displayedDuration(token).value);
+    });
+  }
+  if (seed.kind === 'mark' && seed.field === 'lyric') {
+    const rhythm = (p: ElementSelection) => p.kind === 'mark' && p.field === 'lyric'
+      ? notes.get(p.id)?.verses?.find(v => v.number === (p.verse ?? 1))?.rhythm : undefined;
+    facet(rhythm(seed) ? '同为一音多字' : '同为普通歌词', p => p.kind === 'mark' && p.field === 'lyric' ? !!rhythm(p) : undefined);
+    facet('相同分字节奏', p => rhythm(p)?.weights.join(':'));
+  }
+  if (seed.kind === 'mark' || seed.kind === 'lyric-hyphen')
+    facet('同一歌词段', p => p.kind === 'lyric-hyphen' || p.kind === 'mark' && ['lyric','lyric-extension'].includes(p.field) ? p.verse ?? 1 : undefined);
+  if (seed.kind === 'folio') facet(seed.index % 2 ? '奇数页' : '偶数页', p => p.kind === 'folio' ? p.index % 2 : undefined);
+  if (seed.kind === 'signature') facet(seed.header ? '同在标题区' : '同在正文', p => p.kind === 'signature' ? !!p.header : undefined);
+  if(hasArcShape(seed)||seed.kind==='grace-attach')facet('相同线型',p=>hasArcShape(p)||p.kind==='grace-attach'?appearanceOf(score,p)?.arcLine??'solid':undefined);
+  if (seed.kind === 'span' && isDynamic(seed)) facet(score.spans[seed.index].dynamicText === undefined ? '楔形' : '文字型',
+    p => p.kind === 'span' && isDynamic(p) ? score.spans[p.index].dynamicText !== undefined : undefined);
+  if (seed.kind === 'time-mark' || seed.kind === 'custom-symbol' || seed.kind === 'mark' && seed.field === 'dynamic') {
+    const timed = new Map(score.timeMarks?.map(mark => [mark.id, mark]));
+    const attachment = (p: ElementSelection) => {
+      if (p.kind === 'custom-symbol' || p.kind === 'mark' && p.field === 'dynamic') return '音符';
+      if (p.kind !== 'time-mark') return;
+      const mark = timed.get(p.id);
+      return mark?.kind === 'symbol' && mark.end !== undefined ? '线性' :
+        mark?.kind === 'symbol' && mark.symbol.anchor === 'barline' ? '小节线' : '拍位';
+    };
+    const comment = (p: ElementSelection) => {
+      const mark = p.kind === 'time-mark' && timed.get(p.id);
+      return mark && mark.kind === 'comment' ? mark : undefined;
+    };
+    const current = comment(seed);
+    if(current?.explanation)facet('说明文字',p=>comment(p)?.explanation);
+    else if (current) {
+      facet(current.scope === 'score' ? '全谱批注' : '声部批注', p => comment(p)?.scope ?? (comment(p) ? 'lane' : undefined));
+      for (const [key, yes, no] of [['printable','可打印','不打印'],['resolved','已解决','未解决']] as const)
+        facet(current[key] ? yes : no, p => comment(p) ? !!comment(p)?.[key] : undefined);
+    } else facet('附着方式相同（' + attachment(seed) + '）', attachment);
+  }
   if (term) attributes.push({ title: `内容同为「${graphemes(term).slice(0, 28).join('')}${graphemes(term).length > 28 ? '…' : ''}」`,
     test: row => row.descriptor.content?.normalize().trim() === term });
+  if (seed.kind === 'layout-gap') {
+    const original = layoutGap(seed.id);
+    if (original) attributes.push({ title: '同一设定间距', test: row =>
+      row.pick.kind === 'layout-gap' && layoutGap(row.pick.id)?.value === original.value });
+  }
   if (token) attributes.push({ title: '同一显示时值', test: row => row.descriptor.token?.length === token.length });
   if (pitch && seed.kind === 'pitch') attributes.push(
     { title: '同一唱名数字', test: row => row.descriptor.pitch?.degree === pitch.degree },
@@ -7000,7 +9986,8 @@ function similarSelection(reference?: SimilarReference) {
   if (seed.kind === 'mark' && seed.field === 'lyric') locations.push({ title: '同一歌词段', test: row =>
     row.pick.kind === 'mark' && row.pick.field === 'lyric' && (row.pick.verse ?? 1) === (seed.verse ?? 1) });
   const previousKeys = new Set(existing.map(appearanceKey));
-  if (previousKeys.size) locations.push({ title: '限当前选区', test: row => previousKeys.has(appearanceKey(row.pick)) });
+  if (passage || previousKeys.size > 1) locations.push({ title: '限当前选区', checked: true,
+    test: row => passage ? inPassage(row, passage) : previousKeys.has(appearanceKey(row.pick)) });
   const filters: { rule: Rule; control: HTMLInputElement }[] = [];
   const column = (name: string, rules: Rule[]) => {
     const box = document.createElement('fieldset');
@@ -7034,19 +10021,28 @@ function similarSelection(reference?: SimilarReference) {
       action === 'subtract' ? existing.filter(item => !keys.has(appearanceKey(item))) : hits;
     selection = selectedItems.at(-1) ?? null;
     signSelection = selection?.kind === 'signature' && selectedItems.length === 1 ? { index: selection.index, kind: selection.field } : null;
-    range = lyricAnchor = lyricFocus = null;
+    const within = filters.some(({ rule, control }) => rule.title === '限当前选区' && control.checked);
+    if (!passage || !within) range = rangeTip = null;
+    lyricAnchor = lyricFocus = null;
+    typeScope = undefined;
     unfocused = !selection;
+    message='已在'+(within?'当前选区':'当前谱本')+'找到 '+hits.length+' 个匹配，现选中 '+selectedItems.length+' 个对象。';
     render();
     focus();
   };
   dialog.showModal();
 }
-type CopiedNote = { note: Note; tonalCenter: number; lane: number; rhythm?: { pick: RhythmPick; appearance: Appearance }[] };
-type CopiedMark = { pick: ElementSelection; lane: number; at: number; note?: Note; span?: Span; end?: number; tempo?: TempoLine; appearance?: Appearance; chord?: { text: string; actual?: string } };
+type CopiedNote = { note: Note; tonalCenter: number; lane: number; rhythm?: { pick: RhythmPick | RhythmDetailPick; appearance: Appearance }[];
+  attachedLooks?: { key: unknown[]; value: Appearance }[];
+  customLooks?: (Appearance | undefined)[]; detailLooks?: {pick: Extract<ElementSelection,{kind:'lyric-hyphen'|'grace-attach'}>;appearance:Appearance}[] };
+type CopiedMark = { caption?:string; rows?:number; pick: ElementSelection; lane: number; at: number; note?: Note; span?: Span; end?: number; tempo?: TempoLine;
+  tempoMark?: TempoMark; route?: RouteMark; boundary?: Boundary; ending?: Ending; gap?: LayoutGap;
+  grace?: GraceGroup; graceMarkLooks?:Record<string,Appearance|undefined>; graceLooks?: {pick:GracePick | GraceLinePick; look:Appearance}[]; graceLine?: {kind: 'tie' | 'slur'; from: number; to: number; fromPitch: number; toPitch: number};
+  detailDots?: number; graceIndex?: number; appearance?: Appearance; chord?: { text: string; actual?: string }; custom?: Omit<CustomMark, 'id'>; timeMark?: TimeMark };
 type CopiedStructure = { measures: Measure[]; boundaries: Boundary[]; endings: { ending: Ending; from: number; to: number }[];
   lanes: { main: number; temporary?: { start: number; end: number; name: string; octave: number; displayOctave?: number; splitStart?: boolean } }[] };
 let rhythmClipboard: RhythmClipboard | undefined;
-function rhythmRange() {
+const rhythmRange = oncePerRead(() => {
   const picks = effectivePicks();
   const tokens = picks.flatMap(pick => pick.kind === 'pitch' ? [pickToken(pick)] : pick.kind === 'extension' ? [extensionToken(pick)] : [])
     .filter((token): token is Token => token !== undefined);
@@ -7055,47 +10051,170 @@ function rhythmRange() {
     if (token) tokens.push(token);
   }
   if (!tokens.length || tokens.some(token => token.note.lane !== tokens[0].note.lane)) return undefined;
-  return { lane: tokens[0].note.lane, start: Math.min(...tokens.map(token => token.note.at)),
-    end: Math.max(...tokens.map(token => tickEnd(token.note))) };
-}
+  const lane = tokens[0].note.lane;
+  const events = tokens.map(token => token.note.pitches.length || token.note.unpitched || token.note.placeholder ? token.note : token);
+  const start = Math.min(...events.map(event => event.at));
+  const end = Math.max(...events.map(tickEnd));
+  const chains = rhythmUnits(score, lane, start, end).filter(unit => !unit.rest);
+  return { lane, start: Math.min(start, ...chains.map(unit => unit.at)), end: Math.max(end, ...chains.map(unit => unit.end)) };
+});
 function copySelectedRhythm() {
   const selected = rhythmRange();
   if (!selected) return;
   try {
     rhythmClipboard = copyRhythm(score, selected.lane, selected.start, selected.end);
+    rememberClipboard({ kind: 'rhythm', name: '节奏型', data: rhythmClipboard });
     message = '已复制节奏型。';
   } catch (error) { message = soundError(error); }
-  controls();
+  clipboardFeedback(message);
+}
+function prepareRhythmPaste(destination: typeof cursor, clip: NonNullable<typeof rhythmClipboard>) {
+  const draft = structuredClone(score);
+  pasteRhythm(draft, destination.lane, destination.at, clip);
+  openScore(JSON.stringify(draft));
+  return draft;
+}
+// Resolve the rectangle against the newly engraved page, including split notes and generated rests.
+function focusPastedPassage(lanes: Lane[], start: number, end: number) {
+  if (!lanes.length || !(end > start)) return;
+  const order = passageLaneOrder().filter(id => lanes.some(l => l.id === id));
+  if (!order.length) return;
+  range = passagePoint({ lane: order[0], at: start }, { start, end: start });
+  rangeTip = passagePoint({ lane: order.at(-1)!, at: end }, { start: end, end });
+  cursor = { ...range };
+  selection = selectedItems = lyricAnchor = lyricFocus = null;
+  unfocused = false;
 }
 function pasteSelectedRhythm() {
-  if (!rhythmClipboard) return;
-  const destination = { ...cursor };
-  commit(() => {
-    pasteRhythm(score, destination.lane, destination.at, rhythmClipboard!);
-    openScore(JSON.stringify(score));
+  if (!rhythmClipboard || atScoreEnd() && !hasBatchSelection()) return;
+  const width = rhythmClipboard.length;
+  let draft: Score;
+  const passage = passageBounds();
+  const destination = passage ? { lane: passage.lanes[0], at: passage.start } : cursor;
+  try { draft = prepareRhythmPaste(destination, rhythmClipboard); }
+  catch (error) { message = soundError(error); controls(); return; }
+  commitPaste(() => {
+    score = draft;
+    cursor = destination;
     range = rangeTip = selection = selectedItems = null;
-  }, '已粘贴节奏。');
+    repitchFinished = repitchSegment = false;
+    repitchIndex = topEntryIndex(noteAt(score, cursor));
+    const lane = score.lanes.find(l => l.id === destination.lane)!;
+    const end = tick(destination.at + width);
+    if (input && !repitch) advanceInput(lane, end);
+    else focusPastedPassage([lane], destination.at, end);
+  }, '已应用 '+rhythmClipboard.slots.length+' 个节奏单位。');
 }
-let lyricClipboard: { lane: number; verse: number; sourceVerse: number; cells: LyricCell[] }[] | undefined;
+function pasteRhythmTemplate() {
+  if (!rhythmClipboard || unfocused) return;
+  try {
+    const draft = structuredClone(score);
+    const scope = passageBounds();
+    const lane = scope?.lanes[0] ?? cursor.lane;
+    const at = scope?.start ?? (selection?.kind === 'extension' ? selection.at : cursor.at);
+    if (!draft.lanes.find(l => l.id === lane)?.parent) ensureDuration(draft, tick(at + rhythmClipboard.length));
+    const first = layRhythm(draft, lane, at, rhythmClipboard);
+    openScore(JSON.stringify(draft));
+    commitPaste(() => {
+      score = draft;
+      cursor = { lane, at: first };
+      input = repitch = true;
+      chord = repitchFinished = repitchSegment = false;
+      repitchIndex = octave = 0;
+      resetOneNoteSettings();
+      selection = selectedItems = range = lyricAnchor = lyricFocus = null;
+    }, '已铺设节奏。输入数字填写待填音。');
+  } catch (error) { message = soundError(error); controls(); }
+}
+function convertToPlaceholder(forced?:Token) {
+  if (unfocused) return;
+  const picks = forced || input && !repitch && !hasBatchSelection() ? [] : effectivePicks();
+  const digits = picks.filter(pick => pick.kind === 'pitch');
+  const tokens = [...new Set(digits.map(pickToken).filter((token): token is Token => !!token))];
+  if (!tokens.length && input) {
+    const token = forced ?? (repitch ? tokenAt() : (prepared.byLane.get(cursor.lane) ?? []).find(item => tickEnd(item) === cursor.at));
+    if (token) tokens.push(token);
+  }
+  if (!tokens.length) return;
+  if (!input && tokens.some(token => token.note.pitches.length > 1 && !range &&
+    digits.filter(pick => pick.id === token.note.id && pick.at === token.at).length !== token.note.pitches.length)) {
+    message = '请先选中整个叠音，再转为一个待填音。'; controls(); return;
+  }
+  const roots = new Set(tokens.map(token => token.note.id));
+  const units = [...new Set(tokens.map(token => token.note.lane))].flatMap(lane => rhythmUnits(score, lane)
+    .filter(unit => !unit.rest && unit.notes.some(note => roots.has(note.id)) && unit.notes.some(note => !note.placeholder)));
+  if (!units.length) return;
+  commit(() => {
+    const converted = new Set(units.flatMap(unit => unit.notes.map(note => note.id)));
+    for (const unit of units) {
+      for (const [i, note] of unit.notes.entries()) {
+        if (i && !score.spans.some(span => span.kind === 'tie' && span.from === unit.notes[i - 1].id && span.to === note.id))
+          score.spans.push({ kind: 'tie', from: unit.notes[i - 1].id, to: note.id, pitch: 0, targetPitch: 0 });
+        note.placeholder = true;
+        note.placeholderContinuation = i ? true : undefined;
+        note.pitches = [];
+        delete note.unpitched;
+        delete note.unpitchedContinuation;
+        delete note.grace;
+        delete note.ornaments;
+      }
+    }
+    const ties = new Set<string>();
+    score.spans = score.spans.filter(span => {
+      if (span.kind !== 'tie') return true;
+      if (converted.has(span.from)) span.pitch = 0;
+      if (converted.has(span.to)) span.targetPitch = 0;
+      const key = JSON.stringify([span.from, span.to, span.pitch, span.targetPitch]);
+      if (ties.has(key)) return false;
+      ties.add(key);
+      return true;
+    });
+    pruneTies(score);
+    if (input && (!repitch || forced)) cursor = { lane: units[0].notes[0].lane, at: units[0].at };
+    repitchFinished = repitchSegment = false;
+    selection = range = selectedItems = null;
+  }, '已转为待填音，保留节奏和歌词。');
+}
+type LyricRowCopy = { lane: number; verse: number; sourceVerse: number; cells: (LyricCell | null)[];
+  internal: { anchor: number; step: number; kind: 'tie' | 'slur'; cell: LyricCell }[] };
+let lyricClipboard: LyricRowCopy[] | undefined;
 const lyricClipboardType = 'application/x-shupu-lyrics';
 let lyricClipboardStamp = '';
-let scoreClipboard: { start: number; width: number; notes: CopiedNote[]; marks: CopiedMark[]; spans: Span[]; whole: boolean; voiceCount: number; tuplets: Tuplet[];
-  structure?: CopiedStructure } | undefined;
+type DirectCopy = { pick: ElementSelection; appearance: Appearance; key?: KeySignature; meter?: Meter; text?: string; tempo?: number };
+type ScoreClip = { direct?: DirectCopy; start: number; width: number; notes: CopiedNote[]; marks: CopiedMark[]; lyrics: LyricRowCopy[]; spans: Span[]; whole: boolean; voiceCount: number; tuplets: Tuplet[];
+  lanes: Lane[];
+  pageObjects?: PageObject[];
+  gaps?: LayoutGap[];
+  specialObjects?: PageObject[]; structure?: CopiedStructure; specialMarks?: CopiedMark[]; specialLyrics?: LyricRowCopy[]; keepTimeMarks?: boolean };
+let scoreClipboard: ScoreClip | undefined;
+type ClipEntry = { name: string; title: string } & ({ kind: 'score'; data: ScoreClip } |
+  { kind: 'lyrics'; data: LyricRowCopy[] } | { kind: 'rhythm'; data: RhythmClipboard });
+const clipboardHistory: ClipEntry[] = [];
+function rememberClipboard(entry: Pick<ClipEntry, 'name'> & (
+  { kind: 'score'; data: ScoreClip } | { kind: 'lyrics'; data: LyricRowCopy[] } | { kind: 'rhythm'; data: RhythmClipboard })) {
+  clipboardHistory.unshift({ ...entry, title: score.title || '未命名乐谱' });
+  if (clipboardHistory.length > 16) clipboardHistory.length = 16;
+  if (get<HTMLDialogElement>('clipboard-history').open) renderClipboard();
+}
+function clipboardFeedback(feedback: string) {
+  message = feedback;
+  get('status').textContent = feedback;
+  get('status').title = feedback;
+  workbench.sync();
+  focus();
+}
 
 let indexedNotation: typeof prepared | undefined;
-let tokensById = new Map<string, Map<number, Token>>();
-function noteTokens(id: string) {
+let tokenIndex: ReturnType<typeof indexTokens>;
+function ensureTokenIndex() {
   if (indexedNotation !== prepared) {
+    tokenIndex = indexTokens(prepared.byLane);
     indexedNotation = prepared;
-    tokensById = new Map();
-    for (const token of prepared.tokens) {
-      const tokens = tokensById.get(token.note.id) ?? new Map<number, Token>();
-      tokens.set(token.at, token);
-      tokensById.set(token.note.id, tokens);
-    }
   }
-  return tokensById.get(id);
+  return tokenIndex;
 }
+function noteTokens(id: string) { return ensureTokenIndex().byId.get(id); }
+function tokenAtTime(lane: string, at: number) { return ensureTokenIndex().byLane.get(lane)?.get(at); }
 function markedToken(id: string) {
   const token = noteTokens(id)?.values().next().value;
   return token?.continuation ? undefined : token;
@@ -7103,31 +10222,129 @@ function markedToken(id: string) {
 function pickToken(pick: Extract<ElementSelection, { kind: 'pitch' }>) {
   return noteTokens(pick.id)?.get(pick.at);
 }
-function effectivePicks(): ElementSelection[] {
+const effectivePicks = oncePerRead((): ElementSelection[] => {
   const explicit = selectedPicks();
-  if (explicit.length) return explicit;
+  if (explicit.length || scopedTypes()?.types.size) return explicit;
   const implicit = appearanceTarget();
   return implicit ? [implicit] : [];
-}
+});
 function copiedMarks(picks: ElementSelection[], lanes: string[]): CopiedMark[] {
-  const displays = displayedObjects();
+  if (!picks.length) return [];
+  const displays = new Map<string, DisplayedObject>();
+  for (const row of displayedObjects()) if (!displays.has(appearanceKey(row.pick))) displays.set(appearanceKey(row.pick), row);
   return picks.flatMap<CopiedMark>(pick => {
+    if (pick.kind === 'layout-gap') {
+      const gap = score.layoutGaps?.find(item => item.id === pick.id);
+      if (!gap) return [];
+      const at = gap.axis === 'horizontal' ? (gap.reverse ? gap.to.at : gap.from.at) : gap.at;
+      const lane = gap.axis === 'horizontal' ? gap.lane : gap.axis === 'voice' ? (gap.reverse ? gap.lower : gap.upper) : undefined;
+      return [{ pick, lane: Math.max(0, lanes.indexOf(lane ?? cursor.lane)), at, gap: structuredClone(gap), appearance: appearanceOf(score, pick) }];
+    }
+    if (pick.kind === 'break') {
+      const boundary = boundaryAt(score, pick.index);
+      const at = prepared.measures[pick.index]?.start;
+      return boundary.break && at !== undefined ? [{ pick, lane: Math.max(0, lanes.indexOf(cursor.lane)), at,
+        boundary: structuredClone(boundary), appearance: appearanceOf(score, pick) }] : [];
+    }
+    if (pick.kind === 'rhythm-detail' && pick.field==='dot') {
+      const token = detailToken(pick); if(!token) return [];
+      const graceIndex = pick.side ? graceHost(pick.id)?.grace?.[pick.side]?.notes.findIndex(n=>n.id===pick.note) : undefined;
+      return [{pick,lane:lanes.indexOf(token.note.lane),at:pick.at,detailDots:dotCount(pick),graceIndex,appearance:appearanceOf(score,pick)}];
+    }
+    if (pick.kind === 'time-mark') {
+      const mark = timeMark(pick.id);
+      return mark ? [{ pick, lane: lanes.indexOf(mark.lane), at: mark.at, end: timeMarkEnd(mark), timeMark: structuredClone(mark) }] : [];
+    }
+    if (pick.kind === 'custom-symbol') {
+      const host = score.notes.find(note => note.id === pick.note);
+      const mark = customSymbolFor(pick);
+      if (!host || !mark) return [];
+      const { id: _id, ...custom } = mark;
+      return [{ pick, lane: lanes.indexOf(host.lane), at: host.at, custom: structuredClone(custom),
+        appearance: structuredClone(appearanceOf(score, pick)) }];
+    }
     if (pick.kind === 'tempo-line') {
       const line = tempoLine(pick.id);
       if (!line) return [];
       const lane = lanes.indexOf(line.lane ?? cursor.lane);
       return [{ pick, lane: Math.max(0, lane), at: line.from, end: line.to, tempo: structuredClone(line) }];
     }
+    if (pick.kind === 'tempo-mark') {
+      const mark = tempoMark(pick.id);
+      const spot = displays.get(appearanceKey(pick));
+      return mark ? [{ pick, lane: Math.max(0, lanes.indexOf(spot?.lane ?? cursor.lane)), at: mark.at, tempoMark: structuredClone(mark) }] : [];
+    }
     if (pick.kind === 'chord-symbol') {
       const symbol = score.chordSymbols?.find(symbol => symbol.id === pick.id);
       return symbol ? [{ pick, lane: lanes.indexOf(symbol.lane), at: symbol.at,
         chord: { text: symbol.text, actual: symbol.actual }, appearance: appearanceOf(score, pick) }] : [];
     }
-    const item = displays.find(row => appearanceKey(row.pick) === appearanceKey(pick));
+    const item = displays.get(appearanceKey(pick));
     if (!item) return [];
     const appearance = appearanceOf(score, pick);
+    const lane = lanes.indexOf(item.lane ?? range?.lane ?? cursor.lane);
+    if (pick.kind === 'lyric-hyphen' && item.at !== undefined) {
+      const word=noteVerses(graceHost(pick.id)!).find(v=>v.number===pick.verse);
+      return [{pick,lane,at:item.at,appearance,caption:pick.part==='prefix'?word?.prefix:undefined,rows:pick.part==='open'||pick.part==='close'?word?.rows:undefined}];
+    }
+    if ((pick.kind === 'grace' || pick.kind === 'grace-line') && item.at !== undefined) {
+      const group = graceHost(pick.id)?.grace?.[pick.side];
+      if (!group) return [];
+      if (pick.kind === 'grace-line') {
+        const link = findGraceLine(pick);
+        if (!link) return [];
+        const from = group.notes.findIndex(n => n.id === link.from), to = group.notes.findIndex(n => n.id === link.to);
+        return [{pick, lane, at:item.at, appearance, graceLine:{...link, from, to}}];
+      }
+      const selected = picks.filter((p): p is GracePick => p.kind === 'grace' && p.id === pick.id && p.side === pick.side);
+      // One entry writes the group. The remaining picks still count as copied for cut and feedback.
+      const graceIndex = group.notes.findIndex(n => n.id === pick.note);
+      if (selected[0] !== pick) return [{pick, lane, at:item.at, appearance, graceIndex}];
+      const indices = (id: string) => selected.filter(p => p.note === id).map(p => p.index).sort((a,b)=>a-b);
+      const notes = group.notes.flatMap(event => {
+        const pitches = indices(event.id).map(i => event.pitches[i]);
+        return pitches.length ? [{...event, pitches}] : [];
+      });
+      const links = group.links?.flatMap(link => {
+        const fromPitch = indices(link.from).indexOf(link.fromPitch), toPitch = indices(link.to).indexOf(link.toPitch);
+        return fromPitch >= 0 && toPitch >= 0 ? [{...link, fromPitch, toPitch}] : [];
+      });
+      const graceLooks = notes.flatMap(event => indices(event.id).flatMap((index, slot) => {
+        const original = {...pick, note:event.id, index};
+        const look = appearanceOf(score,original);
+        return look ? [{pick:{...original,index:slot},look}] : [];
+      }));
+      const lineLooks = links?.flatMap(link => {
+        const original = {kind:'grace-line',id:pick.id,side:pick.side,link:link.id} as const;
+        const look = appearanceOf(score,original);
+        return look ? [{pick:original,look}] : [];
+      }) ?? [];
+      return [{pick, lane, at:item.at, appearance, graceIndex, grace:{notes, links, borrow:group.borrow}, graceMarkLooks:Object.fromEntries(notes.flatMap(n=>n.customMarks?.map(m=>[m.id,structuredClone(appearanceOf(score,{kind:'custom-symbol',id:m.id,note:pick.id}))])??[])),graceLooks:[...graceLooks,...lineLooks]}];
+    }
+    if (pick.kind === 'route') {
+      const route = score.measures[pick.index]?.route?.find(mark => mark.id === pick.id);
+      return route ? [{ pick, lane, at: routeAtStart(route) ? prepared.measures[pick.index].start : prepared.measures[pick.index].end,
+        route: structuredClone(route), appearance }] : [];
+    }
+    if ((pick.kind === 'barline' || pick.kind === 'bar-fermata') && item.at !== undefined)
+      return [{ pick, lane, at: item.at, boundary: structuredClone(boundaryAt(score, pick.index)), appearance }];
+    if (pick.kind === 'ending') {
+      const ending = score.endings?.[pick.index];
+      if (!ending) return [];
+      const { from: at, to: end } = endingRange(ending, prepared.measures);
+      return [{ pick, lane, at, end, ending: structuredClone(ending) }];
+    }
     if (pick.kind === 'mark' && item.lane && item.at !== undefined) {
-      return [{ pick, lane: lanes.indexOf(item.lane), at: item.at, note: score.notes.find(note => note.id === pick.id), appearance }];
+      const note = score.notes.find(note => note.id === pick.id);
+      let end: number | undefined;
+      if (pick.field === 'lyric-extension' && note) {
+        for (const candidate of score.notes.filter(candidate => candidate.lane === note.lane && candidate.at >= note.at).sort((a, b) => a.at - b.at)) {
+          const style = noteVerses(candidate).find(verse => verse.number === (pick.verse ?? 1))?.extend;
+          if (candidate !== note && style === 'start') break;
+          if (style === 'stop') { end = candidate.at; break; }
+        }
+      }
+      return [{ pick, lane, at: item.at, end, note, appearance }];
     }
     if (pick.kind === 'span' || pick.kind === 'generated-tie') {
       const link = prepared.links.find(link => pick.kind === 'span' ? link.source === pick.index :
@@ -7137,7 +10354,7 @@ function copiedMarks(picks: ElementSelection[], lanes: string[]): CopiedMark[] {
       const source = link.source === undefined ? undefined : score.spans[link.source];
       return [{ pick, lane: lanes.indexOf(link.from.note.lane), at: link.fromAt ?? link.from.at, end: link.toAt ?? link.to.at,
         span: { kind, pitch, targetPitch, from: link.from.note.id, to: link.to.note.id,
-          dynamicText: source?.dynamicText, dynamicTarget: source?.dynamicTarget, strokes: source?.strokes, lyricFlow: source?.lyricFlow }, appearance }];
+          use:source?.use, dynamicText: source?.dynamicText, dynamicTarget: source?.dynamicTarget, strokes: source?.strokes, lyricFlow: source?.lyricFlow }, appearance }];
     }
     return [];
   });
@@ -7156,7 +10373,7 @@ function removePickedMark(pick: ElementSelection, edited = new Set<Pitch>()) {
   }
   if (pick.field === 'lyric' || pick.field === 'lyric-extension') {
     const verse = verseFor(note, pick.verse ?? 1);
-    if (pick.field === 'lyric') { delete verse.text; delete verse.syllabicNext; }
+    if (pick.field === 'lyric') { delete verse.text; delete verse.syllabicNext; delete verse.rhythm; delete verse.align;delete verse.prefix;delete verse.brace;delete verse.rows; }
     else {
       const events = score.notes.filter(event => event.lane === note.lane && event.at >= note.at).sort((a, b) => a.at - b.at);
       for (const event of events) {
@@ -7172,25 +10389,47 @@ function removePickedMark(pick: ElementSelection, edited = new Set<Pitch>()) {
   } else if (pick.field === 'accidental') {
     const pitch = note.pitches[pick.pitch ?? 0];
     if (pitch?.courtesy && !pitch.signStyle) delete pitch.courtesy;
-    else editTiedPitch(score, note, pick.pitch ?? 0, pitch => accidentalEdit(0, pitch, inheritedAlter({ lane: note.lane, at: note.at }, pitch.degree)), edited);
+    else editTiedPitch(score, note, pick.pitch ?? 0, pitch => accidentalEdit(0, pitch, inheritedAlter({ lane: note.lane, at: note.at }, pitch.degree,pitch.octave)), edited);
   } else delete note[pick.field];
 }
 function removeElements(picks: ElementSelection[]) {
+  for(const pick of picks)if(pick.kind==='generated-tie'){
+    const link=prepared.links.find(l=>l.source===undefined && l.from.note.id===pick.id && l.from.at===pick.at && l.pitch===pick.pitch);
+    if(link)detachTie(score,link.from.note.lane,link.to.at,pick.pitch);
+  }
   const spans = new Set<number>();
   const endings = new Set<number>();
   const edited = new Set<Pitch>();
-  for (const pick of picks) {
-    if (pick.kind === 'break') setBoundaryBreak(score, pick.index);
+  for (const pick of [...picks].sort((a,b) => (b.kind === 'grace' ? b.index : -1) - (a.kind === 'grace' ? a.index : -1))) {
+    if (pick.kind === 'page-object') score.pageObjects = score.pageObjects?.filter(item => item.id !== pick.id);
+    else if (pick.kind === 'layout-gap') {
+      score.layoutGaps = score.layoutGaps?.filter(item => item.id !== pick.id);
+      if (score.appearance) delete score.appearance[appearanceKey(pick)];
+    }
+    else if (pick.kind === 'rhythm-detail') {
+      if(pick.field==='dot' && !picks.some(other=>other.kind==='pitch' && !pick.side && other.id===pick.id && other.at===pick.at || other.kind==='grace' && pick.side===other.side && pick.note===other.note && pick.id===other.id)) dotDestination(pick,0);
+    } else if (pick.kind === 'lyric-hyphen') { const note=score.notes.find(n=>n.id===pick.id); if(note){const v=verseFor(note,pick.verse);
+      if(!pick.part)delete v.syllabicNext;
+      else if(pick.part==='prefix')delete v.prefix;
+      else v.brace=v.brace==='both'?(pick.part==='open'?'close':'open'):undefined;
+      if(score.appearance)delete score.appearance[appearanceKey(pick)];
+    } }
+    else if (pick.kind === 'folio' || pick.kind === 'staff-guide' || pick.kind === 'grace-attach') updateAppearance(pick,{...appearanceOf(score,pick),visible:false});
+    else if (pick.kind === 'break') setBoundaryBreak(score, pick.index);
     else if (pick.kind === 'route') {
       const bar = score.measures[pick.index];
       bar.route = bar.route?.filter(mark => mark.id !== pick.id);
       if (!bar.route?.length) delete bar.route;
       if (score.appearance) delete score.appearance[appearanceKey(pick)];
     } else if (pick.kind === 'custom-symbol') {
-      const host = score.notes.find(item => item.id === pick.note);
-      if (host) host.customMarks = host.customMarks?.filter(mark => mark.id !== pick.id);
+      const host = customOwner(pick);
+      if (host?.customMarks) {
+        host.customMarks = host.customMarks.filter(mark => mark.id !== pick.id);
+        if (!host.customMarks.length) delete host.customMarks;
+      }
       if (score.appearance) delete score.appearance[appearanceKey(pick)];
-    } else if (pick.kind === 'chord-symbol') {
+    } else if (pick.kind === 'time-mark') score.timeMarks = score.timeMarks?.filter(mark => mark.id !== pick.id);
+    else if (pick.kind === 'chord-symbol') {
       score.chordSymbols = score.chordSymbols?.filter(symbol => symbol.id !== pick.id);
       if (score.appearance) delete score.appearance[appearanceKey(pick)];
     }
@@ -7217,11 +10456,11 @@ function removeElements(picks: ElementSelection[]) {
     else if (pick.kind === 'staff-bracket') writeStaffBracket(pick, null);
     else if (pick.kind === 'measure-number') score.measures[pick.index].numberDisplay = 'hide';
     else if (pick.kind === 'signature' && canDeleteSignature(pick)) removeSignature(pick.index, pick.field);
-    else if (pick.kind === 'lane-name' || pick.kind === 'divisi-brace') updateAppearance(pick, { ...appearanceOf(score, pick), visible: false });
+    else if (pick.kind === 'lane-name' || pick.kind === 'divisi-brace') updateAppearance(pick, { ...appearanceOf(score, pick), visible: false, layout:false });
     else if (pick.kind === 'header' && pick.field !== 'title' && pick.field !== 'tempo') score[pick.field] = '';
     else if (pick.kind === 'mark') removePickedMark(pick, edited);
   }
-  score.spans = score.spans.filter((_, index) => !spans.has(index));
+  deleteSpans(spans);
   if (endings.size) score.endings = score.endings?.filter((_, index) => !endings.has(index));
   const digits = picks.filter((pick): pick is Extract<ElementSelection, { kind: 'pitch' }> => pick.kind === 'pitch');
   for (const pick of digits.sort((a, b) => b.at - a.at || b.index - a.index)) {
@@ -7231,19 +10470,146 @@ function removeElements(picks: ElementSelection[]) {
   clearExtensions(picks.filter((pick): pick is ExtensionPick => pick.kind === 'extension'));
   pruneTies(score);
 }
-function selectedMeasureBlock() {
-  if (unfocused || input || inline || !range && selection?.kind !== 'pitch' && selection?.kind !== 'extension') return;
-  const a = range?.at ?? cursor.at;
-  const b = rangeTip?.at ?? cursor.at;
-  const first = prepared.measures.findIndex(bar => bar.start <= Math.min(a, b) && Math.min(a, b) < bar.end);
-  const last = prepared.measures.findIndex(bar => bar.start <= Math.max(a, b) && Math.max(a, b) < bar.end);
-  if (first >= 0 && last >= first) return { first, last, start: prepared.measures[first].start, end: prepared.measures[last].end };
+function removePassageElements(picks: ElementSelection[], scope: PassageBounds) {
+  removeElements(picks.filter(pick => pick.kind !== 'pitch' && pick.kind !== 'extension'));
+  const intervals = new Map<string, { start: number; end: number }[]>();
+  for (const pick of picks) {
+    const span = rhythmPickInterval(pick);
+    const lane = pick.kind === 'pitch' ? pickToken(pick)?.note.lane : pick.kind === 'extension' ? extensionToken(pick)?.note.lane : undefined;
+    if (!span || !lane) continue;
+    const items = intervals.get(lane) ?? [];
+    items.push({ start: Math.max(span.start, scope.start), end: Math.min(span.end, scope.end) });
+    intervals.set(lane, items);
+  }
+  for (const [lane, parts] of intervals) {
+    const merged: typeof parts = [];
+    for (const part of parts.sort((a, b) => a.start - b.start)) {
+      const last = merged.at(-1);
+      if (last && part.start <= last.end) last.end = Math.max(last.end, part.end);
+      else if (part.start < part.end) merged.push(part);
+    }
+    for (const part of merged) eraseInterval(score, lane, part.start, part.end);
+  }
 }
-function copySelection(cut: boolean, withStructure = false) {
+function deleteSpans(indices: Set<number>) {
+  if (!indices.size) return;
+  const detached = new Set([...indices].flatMap(index => {
+    const span = score.spans[index];
+    return span?.kind === 'tie' ? [span.to] : [];
+  }));
+  score.spans = score.spans.filter((_, index) => !indices.has(index));
+  for (const note of score.notes) if (note.placeholderContinuation && detached.has(note.id) &&
+    !score.spans.some(span => span.kind === 'tie' && span.to === note.id)) delete note.placeholderContinuation;
+}
+const selectedMeasureBlock = oncePerRead(() => {
+  if (unfocused || input || inline || !range && selection?.kind !== 'pitch' && selection?.kind !== 'extension') return;
+  const bounds = passageBounds();
+  const start = bounds?.start ?? cursor.at;
+  const first = prepared.measures.findIndex(bar => bar.start <= start && start < bar.end);
+  const last = bounds ? prepared.measures.reduce((index, bar) => bar.start < bounds.end ? bar.index : index, -1) : first;
+  if (first >= 0 && last >= first) return { first, last, start: prepared.measures[first].start, end: prepared.measures[last].end };
+});
+function stripCopiedNoteMarks(note: Note) {
+  for (const key of ['lyric', 'verses', 'dynamic', 'text', 'interNoteText', 'rehearsal', 'staccato', 'accent',
+    'tenuto', 'fermata', 'breath', 'customMarks', 'ornaments', 'extensionText', 'grace'] as const) delete note[key];
+}
+function copyDirect(pick: ElementSelection, captureOnly: boolean) {
+  const direct: DirectCopy = { pick, appearance: appearanceOf(score, pick) ?? {} };
+  if (pick.kind === 'signature') {
+    const bar = prepared.measures[pick.index];
+    if (pick.field === 'key') direct.key = bar.key;
+    else direct.meter = bar.meter;
+  }
+  if (pick.kind === 'header') {
+    if (pick.field === 'tempo') direct.tempo = score.tempo;
+    else direct.text = score[pick.field] ?? '';
+  }
+  const clip: ScoreClip = { direct: structuredClone(direct), start: 0, width: 0, notes: [], marks: [], lyrics: [], spans: [],
+    whole: false, voiceCount: 0, tuplets: [], lanes: [] };
+  if (!captureOnly) {
+    scoreClipboard = clip;
+    lyricClipboard = undefined;
+    const name = (pick.kind === 'header' ? markNames[pick.field] : selectionTypeLabel(selectionType(pick))) +
+      (copyPolicy(pick) === 'appearance' ? '外观' : '');
+    rememberClipboard({ kind: 'score', name, data: clip });
+    clipboardFeedback('已复制' + name + '。');
+  }
+  return clip;
+}
+
+function pasteDirect(data: DirectCopy, onlyAppearance = false) {
+  const targets = effectivePicks();
+  const source = data.pick;
+  if (!onlyAppearance && source.kind === 'signature') {
+    const index = targetMeasure();
+    if (data.key) { openKey(data.key.degree, index); fillKeys(data.key.fifths,data.key); }
+    if (data.meter) {
+      openMeter(index, true);
+      setMeterFields('meter', data.meter);
+      previewMeter();
+    }
+    return;
+  }
+  const same = targets.filter(p => selectionType(p) === selectionType(source) &&
+    (source.kind !== 'header' || p.kind === 'header' && source.field === p.field));
+  if (!onlyAppearance && source.kind === 'header') {
+    commitPaste(() => {
+      selection = source;
+      selectedItems = range = rangeTip = lyricAnchor = lyricFocus = null;
+      unfocused = false;
+      if (source.field === 'tempo') {
+        score.tempo = data.tempo!;
+        const marks = score.tempoMarks ??= [];
+        const index = marks.findIndex(mark => !mark.at && !isSwing(mark));
+        if (index >= 0) {
+          marks[index] = { id: marks[index].id, kind: 'metronome', at: 0, unit: QUARTER, dots: 0,
+            bpm: score.tempo, appearance: structuredClone(data.appearance) };
+          return;
+        }
+      } else score[source.field] = data.text!;
+      updateAppearance(source, structuredClone(data.appearance));
+    }, '已粘贴到标题区。');
+    return;
+  }
+  if (!same.length || same.length !== targets.length) { clipboardFeedback('请先选中同类元素，再粘贴外观。'); return; }
+  commitPaste(() => {
+    for (const pick of same) {
+      const look = structuredClone(data.appearance);
+      if (pick.kind === 'lane-name') setTextAppearance(pick, look.text);
+      updateAppearance(pick, look);
+    }
+  }, '已应用同类元素的外观。');
+}
+
+function copySelection(cut: boolean, withStructure = false, captureOnly = false): ScoreClip | undefined {
   if (unfocused) return;
   const picks = effectivePicks();
+  if (!withStructure && !captureOnly && picks.length === 1 && copyPolicy(picks[0]) !== 'content') {
+    if (cut) { clipboardFeedback('结构元素不能单独剪切，可复制后粘贴。'); return; }
+    return copyDirect(picks[0], captureOnly);
+  }
+  const copiedObjects = structuredClone(picks.flatMap(pick => pick.kind === 'page-object' ? pageObject(pick.id) ?? [] : []));
+  if (!withStructure && picks.length && picks.every(pick => pick.kind === 'page-object')) {
+    const copied = copiedObjects;
+    if (!copied.length) return;
+    const clip: ScoreClip = { start: 0, width: 0, notes: [], marks: [], lyrics: [], spans: [], whole: false,
+      voiceCount: 0, tuplets: [], lanes: [], pageObjects: copied };
+    if (!captureOnly) {
+      scoreClipboard = clip;
+      lyricClipboard = undefined;
+      rememberClipboard({kind: 'score', data: clip, name: copied.length + ' 个页面对象'});
+      if (cut) commit(() => { removeElements(picks); selection = selectedItems = null; }, '', true, undefined, cursor, true);
+      clipboardFeedback(cut ? '已剪切。' : '已复制。');
+    }
+    return clip;
+  }
+  // Ctrl+A includes individual glyphs. Copy the underlying events once, so that
+  // ties, nested tuplets and their lyrics keep the same note identities.
+  const all = !withStructure && !!selectedItems && picks === selectedItems &&
+    selectedItems === fullSelections.get(indexedElements()) && !scopedTypes()?.types.size;
+  const passage = all ? {start:0,end:prepared.measures.at(-1)!.end,lanes:passageLaneOrder()} : passageBounds();
   if (!withStructure && picks.length && picks.every(pick => pick.kind === 'mark' && pick.field === 'lyric')) {
-    copyLyricSelection(picks, cut);
+    if (!captureOnly) copyLyricSelection(picks, cut);
     return;
   }
   const block = withStructure ? selectedMeasureBlock() : undefined;
@@ -7257,19 +10623,17 @@ function copySelection(cut: boolean, withStructure = false) {
   const notes: CopiedNote[] = [];
   const ranges = new Map<string, { start: number; end: number }>();
   const singleGroup = picks.length === 1 && picks[0].kind === 'tuplet' ? score.tuplets?.find(group => group.id === (picks[0] as { id: string }).id) : undefined;
-  const whole = !!block || !!singleGroup || !!range && (selectedItems?.every(item => item.kind === 'pitch') ?? true);
+  const mode = scopedTypes();
+  const coversRhythm = all || !!passage && !!selectedItems && passageRhythmSelections.has(selectedItems);
+  const whole = !!block || !!singleGroup || coversRhythm && (!mode?.types.size || mode.types.has('*'));
   if (whole) {
     if (block) for (const lane of sources) ranges.set(lane.id, { start: Math.max(block.start, lane.start ?? 0),
       end: Math.min(block.end, lane.end ?? Infinity) });
     else if (singleGroup) ranges.set(singleGroup.lane, { start: singleGroup.at, end: tickEnd(singleGroup) });
-    else {
-      const tip = rangeTip ?? cursor;
-      const [a, b] = [lanes.indexOf(range!.lane), lanes.indexOf(tip.lane)].sort((a, b) => a - b);
-      const start = Math.min(range!.at, tip.at);
-      const last = Math.max(range!.at, tip.at);
-      const end = Math.max(last + 1e-8, ...prepared.tokens.filter(token => token.at === last &&
-        lanes.indexOf(token.note.lane) >= a && lanes.indexOf(token.note.lane) <= b).map(tickEnd));
-      for (const lane of lanes.slice(a, b + 1)) ranges.set(lane, { start, end });
+    else if (passage) for (const lane of sources.filter(lane => passage.lanes.includes(lane.id))) {
+      const start = Math.max(passage.start, lane.start ?? 0);
+      const end = Math.min(passage.end, lane.end ?? Infinity);
+      if (start < end) ranges.set(lane.id, { start, end });
     }
     for (const note of score.notes) {
       const interval = ranges.get(note.lane);
@@ -7280,49 +10644,93 @@ function copySelection(cut: boolean, withStructure = false) {
       if (copy.length !== note.length) { delete copy.value; delete copy.dots; }
       if (copy.at !== note.at) {
         for (const key of ['lyric', 'verses', 'dynamic', 'text', 'interNoteText', 'rehearsal', 'staccato', 'accent', 'tenuto', 'fermata', 'breath'] as const) delete copy[key];
+        delete copy.customMarks;
       }
       if (copy.grace) {
         if (copy.at !== note.at) delete copy.grace.before;
         if (tickEnd(copy) !== tickEnd(note)) delete copy.grace.after;
       }
       if (note.extensionText) sliceExtensionText(note, copy);
-      notes.push({ note: copy, tonalCenter: tonicAt(score, note.at), lane: lanes.indexOf(note.lane) });
+      notes.push({ note: copy, tonalCenter: tonicAt(score, note.at, prepared.measures), lane: lanes.indexOf(note.lane),
+        customLooks: copiedCustomLooks(copy, note.id) });
     }
   } else {
-    const byPosition = new Map<string, { token: Token; pitches: Set<number> }>();
-    for (const pick of picks) if (pick.kind === 'pitch') {
-      const token = pickToken(pick);
+    const byPosition = new Map<string, { token: Token; pitches: Set<number>; at: number; end: number }>();
+    const selectedExtensions = new Set(picks.flatMap(pick => pick.kind === 'extension' ? [extensionToken(pick)?.id] : []));
+    for (const pick of picks) if (pick.kind === 'pitch' || pick.kind === 'extension') {
+      const token = pick.kind === 'pitch' ? pickToken(pick) : extensionToken(pick);
       if (!token) continue;
-      const item = byPosition.get(token.id) ?? { token, pitches: new Set() };
-      item.pitches.add(pick.index);
-      byPosition.set(token.id, item);
+      const start = pick.at;
+      const segmented = !!passage || pick.kind === 'extension' || selectedExtensions.has(token.id);
+      const end = Math.min(segmented ? segmentInterval(token, start).end : tickEnd(token), passage?.end ?? Infinity);
+      const key = JSON.stringify([token.id, start]);
+      const item = byPosition.get(key) ?? { token, pitches: new Set(), at: Math.max(start, passage?.start ?? 0), end };
+      if (pick.kind === 'pitch') item.pitches.add(pick.index);
+      else token.note.pitches.forEach((_, index) => item.pitches.add(index));
+      byPosition.set(key, item);
     }
-    for (const { token, pitches } of byPosition.values()) {
+    for (const { token, pitches, at, end } of byPosition.values()) {
       const copy = structuredClone(token.note);
-      copy.id = token.id;
-      copy.at = token.at;
-      copy.length = token.length;
+      copy.id = at === token.at ? token.id : uid();
+      copy.at = at;
+      copy.length = tick(end - at);
       copy.pitches = copy.pitches.filter((_, index) => pitches.has(index));
       if (copy.length !== token.note.length) { delete copy.value; delete copy.dots; }
-      if (token.continuation) { delete copy.lyric; delete copy.verses; delete copy.dynamic; delete copy.text; delete copy.interNoteText; delete copy.rehearsal; }
+      if (token.continuation) { delete copy.lyric; delete copy.verses; delete copy.dynamic; delete copy.text; delete copy.interNoteText; delete copy.rehearsal; delete copy.customMarks; }
       if (copy.grace) {
         if (token.continuation) delete copy.grace.before;
         if (tickEnd(token) !== tickEnd(token.note)) delete copy.grace.after;
       }
       if (token.note.extensionText) sliceExtensionText(token.note, copy);
-      notes.push({ note: copy, tonalCenter: tonicAt(score, token.note.at), lane: lanes.indexOf(token.note.lane) });
+      if (mode?.types.size || at !== token.at) stripCopiedNoteMarks(copy);
+      notes.push({ note: copy, tonalCenter: tonicAt(score, token.note.at, prepared.measures), lane: lanes.indexOf(token.note.lane),
+        customLooks: copiedCustomLooks(copy, token.note.id) });
     }
   }
-  const marks = copiedMarks(whole ? (score.chordSymbols ?? []).flatMap(symbol => {
+  const includedCustomMarks = new Set(notes.flatMap(({ note }) =>
+    allMarks(note).map(mark => JSON.stringify([note.lane, note.at, mark.id])) ?? []));
+  const lyricPicks = whole ? [] : picks.filter(pick => pick.kind === 'mark' && pick.field === 'lyric');
+  const lyricRows = collectLyricRows(lyricPicks);
+  const timedPicks = (score.timeMarks ?? []).flatMap(mark => {
+    const interval = ranges.get(mark.lane);
+    return interval && mark.at >= interval.start && mark.at < interval.end && (timeMarkEnd(mark) ?? mark.at) <= interval.end ?
+      [{ kind: 'time-mark', id: mark.id } as const] : [];
+  });
+  // A complete voice-local ramp belongs to the music. Global tempo and page layout remain opt-in.
+  const ramps = (score.tempoLines ?? []).flatMap(line => {
+    const interval = line.lane && ranges.get(line.lane);
+    return interval && line.from >= interval.start && line.to <= interval.end ? [{kind:'tempo-line',id:line.id} as const] : [];
+  });
+  const foundMarks = copiedMarks(whole ? [...timedPicks, ...ramps, ...(score.chordSymbols ?? []).flatMap(symbol => {
     const interval = ranges.get(symbol.lane);
     return interval && symbol.at >= interval.start && symbol.at < interval.end ? [{ kind: 'chord-symbol', id: symbol.id } as const] : [];
-  }) : picks, lanes);
-  if (!notes.length && !marks.length && !ranges.size) return;
-  const firstLane = Math.min(...notes.map(entry => entry.lane), ...marks.map(entry => entry.lane), ...[...ranges.keys()].map(lane => lanes.indexOf(lane)));
+  })] : picks.filter(pick => !lyricPicks.includes(pick)), lanes);
+  const marks = foundMarks.filter(entry => {
+    const p = entry.pick;
+    if(p.kind==='custom-symbol'&&foundMarks.some(m=>m.grace?.notes.some(n=>n.customMarks?.some(mark=>mark.id===p.id))))return false;
+    if (p.kind === 'grace' || p.kind === 'grace-line' || p.kind === 'lyric-hyphen') {
+      if (notes.some(n => n.note.id === p.id || n.note.lane === lanes[entry.lane] && n.note.at === entry.at)) return false;
+      if (p.kind === 'grace') return !!entry.grace;
+      if (p.kind === 'grace-line' && foundMarks.some(m => m.grace?.links?.some(l => l.id === p.link))) return false;
+    }
+    return true;
+  }).filter(entry => !(entry.pick.kind==='rhythm-detail' && notes.some(n=>n.lane===entry.lane&&n.note.at===entry.at))).filter(entry => entry.pick.kind !== 'custom-symbol' ||
+    !includedCustomMarks.has(JSON.stringify([lanes[entry.lane], entry.at, entry.pick.id])));
+  const copiedMarkKeys = new Set(foundMarks.map(mark => appearanceKey(mark.pick)));
+  const unsupported = !whole ? picks.filter(pick => pick.kind !== 'pitch' && pick.kind !== 'extension' &&
+    !lyricPicks.includes(pick) && pick.kind !== 'page-object' && !copiedMarkKeys.has(appearanceKey(pick))) : [];
+  const skipped = unsupported.length ? `有 ${unsupported.length} 个对象未复制（${[...new Set(unsupported.map(pick =>
+    selectionTypeLabel(selectionType(pick))))].join('、')}）。` : '';
+  if (!notes.length && !marks.length && !ranges.size && !lyricRows.length) {
+    if (skipped) { message = skipped; controls(); }
+    return;
+  }
+  const firstLane = Math.min(...notes.map(entry => entry.lane), ...marks.map(entry => entry.lane), ...[...ranges.keys()].map(lane => lanes.indexOf(lane)),
+    ...lyricRows.map(row => row.lane), ...(passage && !whole ? passage.lanes.map(lane => lanes.indexOf(lane)) : []));
   const positions = [...notes.map(entry => entry.note.at), ...marks.map(mark => mark.at), ...[...ranges.values()].map(item => item.start)];
-  const start = block?.start ?? Math.min(...positions);
+  const start = block?.start ?? passage?.start ?? Math.min(...positions);
   const width = block ? tick(block.end - block.start) : Math.max(...notes.map(entry => entry.note.at + entry.note.length),
-    ...marks.map(mark => mark.end ?? mark.at + 1), ...[...ranges.values()].map(item => item.end)) - start;
+    ...marks.map(mark => mark.end ?? mark.at + 1), ...[...ranges.values()].map(item => item.end), passage?.end ?? start) - start;
   const ids = new Map(notes.map(({ note }) => [note.id, note]));
   const tuplets = (score.tuplets ?? []).filter(group => {
     const interval = ranges.get(group.lane);
@@ -7336,17 +10744,53 @@ function copySelection(cut: boolean, withStructure = false) {
     notes.some(({ note }) => note.lane === group.lane && note.at < tickEnd(group) && tickEnd(note) > group.at))) {
     message = '请选中完整多连音组后再复制或剪切。'; controls(); return;
   }
+  // Index once per copy, including hidden marks that are absent from the rendered page.
+  const looks = new Map<string, NonNullable<CopiedNote['attachedLooks']>>();
+  for (const [raw, value] of Object.entries(score.appearance ?? {})) {
+    const key = JSON.parse(raw);
+    if (!['mark','grace','grace-line'].includes(key[0])) continue;
+    const items = looks.get(key[1]) ?? [];
+    items.push({key, value});
+    looks.set(key[1], items);
+  }
   for (const entry of notes) {
     const copy = entry.note;
-    entry.rhythm = prepared.tokens.filter(token => token.note.lane === copy.lane && token.at >= copy.at && token.at < tickEnd(copy))
+    const sourceToken = tokenAtTime(copy.lane, copy.at);
+    if ((whole || !mode?.types.size) && sourceToken && !sourceToken.continuation)
+      entry.attachedLooks = structuredClone(looks.get(sourceToken.note.id));
+    if(sourceToken){
+      const source=sourceToken.note;
+      const attached: Extract<ElementSelection,{kind:'lyric-hyphen'|'grace-attach'}>[]=[
+        ...noteVerses(copy).flatMap(v=>{
+          const pick={kind:'lyric-hyphen',id:source.id,verse:v.number} as const;
+          return [...v.syllabicNext?[pick]:[],...v.prefix?[{...pick,part:'prefix' as const}]:[],
+            ...(['open','close'] as const).filter(side=>v.brace==='both'||v.brace===side).map(part=>({...pick,part}))];
+        }),
+        ...(['before','after'] as const).filter(side=>copy.grace?.[side]).map(side=>({kind:'grace-attach',id:source.id,side} as const))];
+      entry.detailLooks=attached.flatMap(pick=>{const appearance=appearanceOf(score,pick);return appearance?[{pick,appearance}]:[]});
+    }
+    const laneTokens = prepared.byLane.get(copy.lane) ?? [];
+    let low = 0;
+    let high = laneTokens.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (laneTokens[middle].at < copy.at) low = middle + 1; else high = middle;
+    }
+    let end = low;
+    while (end < laneTokens.length && laneTokens[end].at < tickEnd(copy)) end++;
+    entry.rhythm = laneTokens.slice(low, end)
       .flatMap(token => [token.at, ...token.tail].filter(at => at < tickEnd(copy)).flatMap(at => {
         const pick = rhythmPick(token, at);
-        const look = appearanceOf(score, pick);
-        return look ? [{ pick, appearance: look }] : [];
+        const pitches:RhythmPick[]=pick.kind==='pitch'?token.note.pitches.slice(1).map((_,i)=>({...pick,index:i+1})):[];
+        const related: (RhythmPick | RhythmDetailPick)[] = at===token.at ? [pick,...pitches,rhythmDetailPick(token,'dot'),rhythmDetailPick(token,'beam'), ...(['before','after'] as const).flatMap(side=>(copy.grace?.[side]?.notes??[]).flatMap(event=>[rhythmDetailPick(token,'dot',side,event.id),rhythmDetailPick(token,'beam',side,event.id)]))] : [pick];
+        return related.flatMap(pick=>{const look=appearanceOf(score,pick);return look?[{pick,appearance:look}]:[];});
       }));
   }
-  const spans = structuredClone(score.spans.filter(span => ids.has(span.from) && ids.has(span.to)));
-  const voiceCount = whole ? ranges.size : Math.max(...notes.map(entry => entry.lane), ...marks.map(entry => entry.lane)) - firstLane + 1;
+  const spans = structuredClone(score.spans.filter(span => ids.has(span.from) && ids.has(span.to) && (!passage || block ||
+    ((span.fromAt ?? ids.get(span.from)!.at) >= passage.start &&
+      (span.toAt === undefined ? ids.get(span.to)!.at < passage.end : span.toAt <= passage.end)))));
+  const voiceCount = Math.max(...notes.map(entry => entry.lane), ...marks.map(entry => entry.lane), ...lyricRows.map(row => row.lane),
+    ...[...ranges.keys()].map(lane => lanes.indexOf(lane)), ...(passage && !whole ? passage.lanes.map(lane => lanes.indexOf(lane)) : [])) - firstLane + 1;
   let structure: CopiedStructure | undefined;
   if (block) {
     const { first, last, end } = block;
@@ -7365,44 +10809,527 @@ function copySelection(cut: boolean, withStructure = false) {
       endings: (score.endings ?? []).map(ending => ({ ending, ...endingRange(ending, prepared.measures) }))
         .filter(ending => ending.from >= start && ending.to <= end) });
   }
-  scoreClipboard = { start, width, notes: notes.map(entry => ({ ...entry, lane: entry.lane - firstLane })),
+  const related = !captureOnly && whole ? (all ? picks : scopedTypes()?.available ?? (passage ?
+    uniquePicks(displayedObjects().filter(item => inPassage(item, passage)).map(item => item.pick)) : [])) : [];
+  const specialObjects = related.flatMap(p => p.kind === 'page-object' ? pageObject(p.id) ?? [] : []);
+  const specialPicks = related.filter(pick => !['pitch', 'extension', 'tuplet', 'generated-tie'].includes(pick.kind));
+  const extraLyrics = specialPicks.filter(pick => pick.kind === 'mark' && pick.field === 'lyric');
+  const captured: ScoreClip = { start, width, lanes: structuredClone(sources.slice(firstLane, firstLane + voiceCount)), notes: notes.map(entry => ({ ...entry, lane: entry.lane - firstLane })),
     marks: structuredClone(marks.map(entry => ({ ...entry, lane: entry.lane - firstLane }))), spans, whole, voiceCount, structure,
+    lyrics: lyricRows.map(row => ({ ...row, lane: row.lane - firstLane })),
+    pageObjects: copiedObjects.length ? copiedObjects : undefined,
+    specialObjects: specialObjects.length ? structuredClone(specialObjects) : undefined,
+    specialMarks: specialPicks.length ? structuredClone(copiedMarks(specialPicks.filter(pick => !extraLyrics.includes(pick)), lanes)
+      .filter(mark => mark.lane >= firstLane && mark.lane < firstLane + voiceCount).map(mark => ({ ...mark, lane: mark.lane - firstLane }))) : undefined,
+    specialLyrics: extraLyrics.length ? collectLyricRows(extraLyrics).map(row => ({ ...row, lane: row.lane - firstLane })) : undefined,
     tuplets: structuredClone(tuplets.map(group => ({ ...group, lane: String(lanes.indexOf(group.lane) - firstLane) }))) };
-  lyricClipboard = undefined;
-  lyricClipboardStamp = '';
-  if (!cut) {
-    message = structure ? `已复制 ${structure.measures.length} 个整小节及调拍、反复。请选择目标小节起点粘贴。` : '已复制到谱面剪贴板。';
-    controls();
-    return;
+  if (all && score.layoutGaps?.length) captured.gaps = structuredClone(score.layoutGaps);
+  // A temporary staff can be between the selected rows but outside their time span.
+  // Keep the clipboard's lane indexes dense for both normal and selective paste.
+  if (!structure && captured.lanes.some(l=>l.parent && (l.end!<=start || l.start!>=start+width))) {
+    const indices = new Map<number,number>();
+    captured.lanes = captured.lanes.filter((lane,i)=>{
+      if(lane.parent && (lane.end!<=start || lane.start!>=start+width)) return false;
+      indices.set(i,indices.size);
+      return true;
+    });
+    captured.voiceCount=indices.size;
+    const remap=<T extends {lane:number}>(items:T[])=>items.filter(item=>indices.has(item.lane))
+      .map(item=>({...item,lane:indices.get(item.lane)!}));
+    captured.notes=remap(captured.notes);
+    captured.marks=remap(captured.marks);
+    captured.lyrics=remap(captured.lyrics);
+    if(captured.specialMarks)captured.specialMarks=remap(captured.specialMarks);
+    if(captured.specialLyrics)captured.specialLyrics=remap(captured.specialLyrics);
+    for(const group of captured.tuplets)group.lane=String(indices.get(Number(group.lane)));
   }
-  commit(() => {
+  if (captureOnly) return captured;
+  const copied = () => {
+    scoreClipboard = captured;
+    lyricClipboard = undefined;
+    lyricClipboardStamp = '';
+    rememberClipboard({ kind: 'score', name: withStructure ? '整小节及调拍反复' : whole ? '谱面选段' : '谱面元素', data: captured });
+  };
+  if (!cut) {
+    copied();
+    clipboardFeedback(structure ? `已复制 ${structure.measures.length} 个整小节及调拍、反复。请选择目标小节起点粘贴。` : '已复制到谱面剪贴板。' + skipped);
+    return captured;
+  }
+  if (commit(() => {
     if (score.tuplets && tuplets.length) score.tuplets = score.tuplets.filter(group => !tuplets.includes(group));
     if (whole) {
       for (const [lane, interval] of ranges) eraseInterval(score, lane, interval.start, interval.end);
-      removeElements(marks.map(mark => mark.pick));
+      removeElements([...marks.map(mark => mark.pick), ...picks.filter(pick => pick.kind === 'page-object' || all && pick.kind === 'layout-gap')]);
     }
+    else if (passage) removePassageElements(picks.filter(pick => !unsupported.includes(pick)), passage);
     else {
-      removeElements(picks.filter(pick => ['pitch', 'mark', 'span', 'extension', 'chord-symbol', 'tempo-line'].includes(pick.kind)));
+      removeElements(picks.filter(pick => !unsupported.includes(pick)));
     }
     pruneTies(score);
     selection = range = selectedItems = lyricAnchor = lyricFocus = null;
-  }, '已剪切到谱面剪贴板。');
+  }, '已剪切到谱面剪贴板。' + skipped)) { copied(); workbench.sync(); }
+  return captured;
 }
-function pasteSelection() {
-  if (lyricClipboard) { pasteLyricSelection(); return; }
-  const clip = scoreClipboard;
-  if (!clip || unfocused) return;
-  commit(() => {
-    const first = score.lanes.findIndex(lane => lane.id === cursor.lane);
-    const at = selection?.kind === 'extension' ? selection.at : cursor.at;
+function pasteLocation(lane: Lane, at: number) {
+  return [lane.name || lane.id, describePosition(at)].filter(Boolean).join(' · ');
+}
+function applyPastePlan(plan: PastePlan, after: (picks: ElementSelection[]) => void, reopen?: () => void, onlyTimedMarks = false) {
+  const apply = () => {
+    const applied = commitPaste(() => {
+      const picks = runSteps(plan);
+      if (!onlyTimedMarks) {
+        score.notes.sort((a, b) => a.at - b.at);
+        pruneTies(score);
+        openScore(JSON.stringify(score));
+      }
+      after(picks);
+    }, plan.issues.length ? `已粘贴 ${plan.steps.length} 项，跳过 ${plan.issues.length} 项。` : '已粘贴。',
+    true, undefined, cursor, onlyTimedMarks);
+    if (applied) reopen?.();
+  };
+  if (!plan.issues.length) { if (plan.steps.length) apply(); return; }
+  const dialog = get<HTMLDialogElement>('paste-missing');
+  get('paste-missing-summary').textContent = `${plan.issues.length} 项无法匹配，${plan.steps.length} 项可粘贴。`;
+  get('paste-missing-list').replaceChildren(...plan.issues.slice(0, 40).map(issue => {
+    const item = document.createElement('li');
+    item.textContent = issue;
+    return item;
+  }));
+  if (plan.issues.length > 40) {
+    const rest = document.createElement('li');
+    rest.textContent = `另有 ${plan.issues.length - 40} 项。`;
+    get('paste-missing-list').append(rest);
+  }
+  button('paste-matching').disabled = !plan.steps.length;
+  const project = score;
+  dialog.returnValue = '';
+  dialog.onclose = () => { if (dialog.returnValue === 'apply' && plan.steps.length && score === project) apply(); };
+  dialog.showModal();
+}
+
+function markPasteLanes(sources: Lane[], start: Cursor, shift: number) {
+  if (sources.length === 1) return [score.lanes.find(lane => lane.id === start.lane)];
+  const roots = primaryLanes();
+  const first = score.lanes.find(lane => lane.id === start.lane);
+  const head = roots.findIndex(lane => lane.id === (first?.parent ?? first?.id));
+  const sourceRoots = [...new Set(sources.map(lane => lane.parent ?? lane.id))];
+  const used = new Set<string>();
+  return sources.map(lane => {
+    const target = roots[head + sourceRoots.indexOf(lane.parent ?? lane.id)];
+    if (!target || head < 0) return undefined;
+    if (!lane.parent) return target;
+    const match = score.lanes.find(child => child.parent === target.id && !used.has(child.id) &&
+      child.start! < lane.end! + shift && child.end! > lane.start! + shift);
+    if (match) used.add(match.id);
+    return match;
+  });
+}
+
+function planCopiedMarks(plan: PastePlan, entries: CopiedMark[], target: (Lane | undefined)[], shift: number, layout = prepared) {
+  const bars = measureTable(score);
+  const customCounts = new Map<string, number>();
+  const newChords = new Set<string>();
+  const indexed = new Map<string, Note[]>();
+  const candidateNote = (lane: string, at: number) => {
+    let notes = indexed.get(lane);
+    if (!notes) {
+      notes = score.notes.filter(note => note.lane === lane).sort((a, b) => a.at - b.at);
+      indexed.set(lane, notes);
+    }
+    let low = 0, high = notes.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (notes[mid].at <= at) low = mid + 1; else high = mid;
+    }
+    const note = notes[low - 1];
+    return note && tickEnd(note) > at ? note : undefined;
+  };
+  for (const entry of entries) {
+    if (entry.pick.kind === 'grace' && !entry.grace) continue;
+    const lane = target[entry.lane];
+    const at = tick(entry.at + shift);
+    const label = selectionTypeLabel(copiedType(entry));
+    planStep(plan, (lane ? pasteLocation(lane, at) : '目标声部') + ' · ' + label, () => {
+      if (entry.gap) {
+        const source = entry.gap;
+        const chosen = entries.length === 1 && layout === prepared ? propertyPick() : undefined;
+        const existing = chosen?.kind === 'layout-gap' ? score.layoutGaps?.find(item => item.id === chosen.id) : undefined;
+        const direction: Direction = source.axis === 'horizontal' ? source.reverse ? 'left' : 'right' : source.reverse ? 'up' : 'down';
+        const anchorKind = source.axis === 'horizontal' && (source.reverse ? source.to : source.from).kind === 'bar' ? 'barline' : 'pitch';
+        const spot = chosen ?? displayedObjects().find(item => item.at === at &&
+          (anchorKind === 'barline' ? item.pick.kind === 'barline' : item.lane === lane?.id &&
+            (item.pick.kind === 'pitch' || item.pick.kind === 'extension')))?.pick;
+        const compatible = (target: LayoutGap) => (source.axis === 'horizontal') === (target.axis === 'horizontal');
+        const candidate = existing && compatible(existing) ? existing : spot ? directionalGap(spot, direction) : undefined;
+        if (!candidate || !compatible(candidate)) throw Error('该方向没有可设置间距的相邻位置');
+        return () => {
+          const gaps = score.layoutGaps ??= [];
+          const id = uid();
+          gaps.push({ ...candidate, id, value: source.value, exact: source.exact });
+          const placed = { kind: 'layout-gap', id } as const;
+          if (entry.appearance) updateAppearance(placed, entry.appearance);
+          return placed;
+        };
+      }
+      if (entry.pick.kind === 'break' && entry.boundary?.break) {
+        const index = bars.findIndex(bar => bar.start === at);
+        if (index <= 0) throw Error('请粘贴到乐曲中间的小节边界');
+        const mode = entry.boundary.break;
+        return () => {
+          const placed = { kind: 'break', index } as const;
+          setBoundaryBreak(score, index, mode);
+          if (entry.appearance) updateAppearance(placed, entry.appearance);
+          return placed;
+        };
+      }
+      if (!lane) throw Error('没有可用的目标声部');
+      const laneEnd = lane.end ?? bars.at(-1)!.end;
+      if (at < (lane.start ?? 0) || at > laneEnd) throw Error('拍位超出声部范围');
+      const pick = entry.pick;
+      const end = entry.end === undefined ? undefined : tick(entry.end + shift);
+      if (end !== undefined && (end <= at || end > laneEnd)) throw Error('终点超出目标范围');
+      if (pick.kind === 'grace' || pick.kind === 'grace-line' || pick.kind === 'lyric-hyphen') {
+        const host = candidateNote(lane.id, at);
+        if (!host || host.at !== at || !(host.pitches.length || host.unpitched || pick.kind==='lyric-hyphen'&&host.placeholder)) throw Error('此处需要一个主音');
+      if (pick.kind === 'lyric-hyphen') {
+          const verse = selection?.kind==='mark'&&selection.field==='lyric'?selection.verse??1:lyricFocus?.verse ?? pick.verse;
+          if (!noteVerses(host).some(v => v.number === verse && v.text)) throw Error('此处缺少对应段的歌词');
+          return () => {
+            const v=verseFor(host,verse);
+          if(!pick.part)v.syllabicNext=true;
+          else if(pick.part==='prefix')v.prefix=entry.caption;
+          else {v.brace=v.brace&&v.brace!==pick.part?'both':pick.part;v.rows=entry.rows??2;}
+            const placed = {...pick,id:host.id,verse};
+            if (entry.appearance) updateAppearance(placed,structuredClone(entry.appearance));
+            return placed;
+          };
+        }
+        const side = pick.side;
+        const current = host.grace?.[side];
+        if (pick.kind === 'grace' && entry.grace) {
+          const copied = structuredClone(entry.grace);
+          if ((current?.notes.length ?? 0) + copied.notes.length > 64) throw Error('每组最多 64 个倚音');
+          return () => {
+            const group: GraceGroup = (host.grace ??= {})[side] ??= {notes:[],borrow:copied.borrow};
+            const ids = new Map(copied.notes.map(n => [n.id,uid()]));
+            for (const n of copied.notes) {
+            const child={...n,id:ids.get(n.id)!,customMarks:n.customMarks?.map(m=>{
+              const id=uid(), look=entry.graceMarkLooks?.[m.id];
+              if(look)updateAppearance({kind:'custom-symbol',note:host.id,id},structuredClone(look));
+              return {...m,id};
+            })};
+            group.notes.push(child);
+          }
+            const linkIds = new Map<string,string>();
+            for (const link of copied.links ?? []) {
+              const id = uid();
+              linkIds.set(link.id,id);
+              (group.links ??= []).push({...link,id,from:ids.get(link.from)!,to:ids.get(link.to)!});
+            }
+            for (const {pick:source,look} of entry.graceLooks ?? []) {
+              const target: ElementSelection = source.kind === 'grace'
+                ? {...source,id:host.id,note:ids.get(source.note)!}
+                : {...source,id:host.id,link:linkIds.get(source.link)!};
+              updateAppearance(target,structuredClone(look));
+            }
+            return {...pick,id:host.id,note:ids.get(pick.note)!,index:0};
+          };
+        }
+        if (pick.kind === 'grace-line' && entry.graceLine && current) {
+          const line = entry.graceLine;
+          const from = current.notes[line.from], to = current.notes[line.to];
+          const a = from?.pitches[line.fromPitch], b = to?.pitches[line.toPitch];
+          if (!a || !b || line.kind === 'tie' && sound(a,0)!==sound(b,0)) throw Error('目标倚音端点或音高不匹配');
+          return () => {
+            const links = current.links ??= [];
+            const existing = links.find(l=>l.kind===line.kind && l.from===from.id && l.to===to.id &&
+              l.fromPitch===line.fromPitch && l.toPitch===line.toPitch);
+            const id = existing?.id ?? uid();
+            if (!existing) links.push({...line, id, from:from.id, to:to.id});
+            const placed = {...pick,id:host.id,link:id};
+            if (entry.appearance) updateAppearance(placed,structuredClone(entry.appearance));
+            return placed;
+          };
+        }
+        throw Error('目标缺少对应的倚音组');
+      }
+      if (pick.kind==='rhythm-detail' && pick.field==='dot' && entry.detailDots!==undefined) {
+        const token=layout.byLane.get(lane.id)?.find(t=>t.at===at);
+        if(!token) throw Error('此处没有对应的音符或休止符');
+        const direct=entries.length===1 && selection && (selection.kind==='grace'||selection.kind==='rhythm-detail'&&selection.side) && selection.id===token.note.id ? selection:undefined;
+        const side=direct?.side ?? (entries.length>1?pick.side:undefined);
+        const event=side ? token.note.grace?.[side]?.notes.find(n=>n.id===direct?.note) ?? token.note.grace?.[side]?.notes[entry.graceIndex??0] : undefined;
+        if(side && !event) throw Error('目标缺少对应的倚音');
+        const targetPick=rhythmDetailPick(token,'dot',side,event?.id);
+        return ()=>{const placed=dotDestination(targetPick,entry.detailDots!,false,token); if(entry.appearance && placed.kind==='rhythm-detail') updateAppearance(placed,entry.appearance);return placed;};
+      }
+      if (entry.timeMark) {
+        const value = entry.timeMark;
+        const barline = value.kind === 'symbol' && value.symbol.anchor === 'barline';
+        if (barline ? !bars.some(bar => bar.start === at || bar.end === at) : at >= laneEnd)
+          throw Error(barline ? '此拍位没有小节线' : '此拍位已到声部末端');
+        return () => {
+          if (value.kind === 'dynamic') return upsertDynamicAt(lane.id, at, value.text, value.appearance);
+          const item = { ...structuredClone(value), id: uid(), lane: lane.id, at };
+          if (item.kind === 'symbol') item.end = end;
+          appendTimeMark(item);
+          return { kind: 'time-mark', id: item.id };
+        };
+      }
+      if (pick.kind === 'mark' && pick.field === 'dynamic' && entry.note?.dynamic) {
+        const name = entry.note.dynamic;
+        if (at >= laneEnd) throw Error('此拍位已到声部末端');
+        return () => upsertDynamicAt(lane.id, at, name, entry.appearance);
+      }
+      if (entry.boundary) {
+        const index = at === bars.at(-1)!.end ? bars.length : bars.findIndex(bar => bar.start === at);
+        if (index < 0) throw Error('此处正好需要一条小节线');
+        const source = entry.boundary;
+        const style = source.style ?? 'normal';
+        if (pick.kind === 'barline' && !legalBoundaryStyle(index, style) ||
+            pick.kind === 'break' && (index === 0 || index === bars.length)) throw Error('此小节线不支持该记号');
+        return () => {
+          if (pick.kind === 'barline') {
+            setBoundaryStyle(score, index, style);
+            if (endsRepeat(style)) (score.boundaries ??= {})[index].repeats = source.repeats;
+          } else if (pick.kind === 'break') setBoundaryBreak(score, index, source.break);
+          else {
+            ((score.boundaries ??= {})[index] ??= {}).fermata = true;
+          }
+          const placed = { ...pick, index } as ElementSelection;
+          if (entry.appearance) updateAppearance(placed, entry.appearance);
+          return placed;
+        };
+      }
+      if (entry.route) {
+        const source = entry.route;
+        const bar = bars.find(bar => (routeAtStart(source) ? bar.start : bar.end) === at);
+        if (!bar) throw Error('跳转记号需要对应的小节起线或止线');
+        return () => {
+          const list = score.measures[bar.index].route ??= [];
+          const found = list.find(mark => mark.kind === source.kind && mark.target === source.target);
+          const id = found?.id ?? uid();
+          if (!found) list.push({ ...structuredClone(source), id });
+          const placed = { kind: 'route', id, index: bar.index } as const;
+          if (entry.appearance) updateAppearance(placed, structuredClone(entry.appearance));
+          return placed;
+        };
+      }
+      if (entry.ending && end !== undefined) {
+        const source = entry.ending;
+        const first = bars.find(bar => bar.start <= at && at < bar.end);
+        const last = bars.find(bar => bar.start < end && end <= bar.end);
+        if (!first || !last || (score.endings ?? []).some(ending => {
+          const interval = endingRange(ending, bars);
+          return at < interval.to && end > interval.from;
+        })) throw Error('房子超出谱面或覆盖已有房子');
+        return () => {
+          const ending: Ending = { ...structuredClone(source), id: uid(), start: first.index, end: last.index,
+            fromAt: at === first.start ? undefined : at, toAt: end === last.end ? undefined : end };
+          (score.endings ??= []).push(ending);
+          return { kind: 'ending', index: score.endings!.length - 1 };
+        };
+      }
+      if (at >= laneEnd) throw Error('此拍位已到声部末端');
+      if (entry.tempo) {
+        const source = entry.tempo;
+        return () => {
+          const line = { ...structuredClone(source), id: uid(), lane: lane.id, from: at, to: end! };
+          placeTempoLine(score, line);
+          return { kind: 'tempo-line', id: line.id };
+        };
+      }
+      if (entry.tempoMark) {
+        const mark = entry.tempoMark;
+        return () => {
+          const marks = score.tempoMarks ??= [];
+          const old = marks.findIndex(item => item.at === at && isSwing(item) === isSwing(mark));
+          const id = marks[old]?.id ?? uid();
+          const placed = { ...structuredClone(mark), id, at };
+          if (old < 0) marks.push(placed);
+          else marks[old] = placed;
+          return { kind: 'tempo-mark', id };
+        };
+      }
+      if (entry.chord) {
+        const key = JSON.stringify([lane.id, at]);
+        if (!score.chordSymbols?.some(symbol => symbol.lane === lane.id && symbol.at === at) && !newChords.has(key)) {
+          newChords.add(key);
+        }
+        return () => {
+          const symbols = score.chordSymbols ??= [];
+          const existing = symbols.find(symbol => symbol.lane === lane.id && symbol.at === at);
+          const id = existing?.id ?? uid();
+          if (existing) Object.assign(existing, entry.chord);
+          else symbols.push({ id, lane: lane.id, at, ...entry.chord! });
+          const placed = { kind: 'chord-symbol', id } as const;
+          if (entry.appearance) updateAppearance(placed, entry.appearance);
+          return placed;
+        };
+      }
+      const current = candidateNote(lane.id, at);
+      const exact = current?.at === at ? current : undefined;
+      const implicitRest = !current ? layout.byLane.get(lane.id)?.find(token => token.at === at && !token.note.pitches.length) : undefined;
+      if (entry.custom) {
+        if (!exact && !implicitRest) throw Error('没有同拍位的音符或休止数字');
+        const grace=entries.length===1 && selection?.kind==='grace' && selection.id===exact?.id ? selectedGrace(selection):undefined;
+        const key = JSON.stringify([lane.id, at,grace?.id]);
+        if(entry.custom.technique?.startsWith('roll-')&&((grace??exact)?.pitches.length??0)<2)throw Error('琶音需要叠音');
+        const count = customCounts.get(key) ?? (grace??exact)?.customMarks?.length ?? 0;
+        if (count >= 30) throw Error('此音符上的自定义符号已达上限');
+        customCounts.set(key, count + 1);
+        return () => {
+          const note = exact ?? noteAt(score, { lane: lane.id, at }) ?? fragment(implicitRest!);
+          const placed = attachCustomSymbol(grace??note, entry.custom!,note.id);
+          if (entry.appearance) updateAppearance(placed, entry.appearance);
+          return placed;
+        };
+      }
+      if (entry.span) {
+        const source = entry.span;
+        if (source.kind === 'crescendo' || source.kind === 'diminuendo') {
+          const from = current ?? score.notes.find(note => note.lane === lane.id);
+          const rest = !from && layout.byLane.get(lane.id)?.find(token => token.at <= at && at < tickEnd(token));
+          if (!from && !rest) throw Error('目标声部没有可用的线条锚点');
+          return () => {
+            const first = from || noteAt(score, { lane: lane.id, at }) || fragment(rest as Token);
+            const last = noteAt(score, { lane: lane.id, at: end! }) ?? first;
+            score.spans.push({ ...structuredClone(source), appearance: entry.appearance, from: first.id, to: last.id, fromAt: at, toAt: end });
+            return { kind: 'span', index: score.spans.length - 1 };
+          };
+        }
+        const to = noteAt(score, { lane: lane.id, at: end! });
+        if (!exact?.pitches.length || !to?.pitches.length || to.at !== end) throw Error('起止拍位需要两个发声音符');
+        const fromPitch = source.pitch === undefined ? undefined : exact.pitches[source.pitch];
+        const toPitch = source.targetPitch === undefined ? undefined : to.pitches[source.targetPitch];
+        if (source.pitch !== undefined && !fromPitch || source.targetPitch !== undefined && !toPitch)
+          throw Error('叠音中没有对应音符');
+        if (source.kind === 'tie' && (!fromPitch || !toPitch || tickEnd(exact) !== to.at ||
+          sound(fromPitch, tonicAt(score, at)) !== sound(toPitch, tonicAt(score, to.at))))
+          throw Error('同音线需要相邻且实际音高相同的音符');
+        return () => {
+          const index = score.spans.findIndex(span => span.kind === source.kind && span.from === exact.id && span.to === to.id &&
+            span.pitch === source.pitch && span.targetPitch === source.targetPitch);
+          const placed = { ...structuredClone(source), appearance: entry.appearance, from: exact.id, to: to.id };
+          if (index < 0) score.spans.push(placed);
+          else score.spans[index] = placed;
+          return { kind: 'span', index: index < 0 ? score.spans.length - 1 : index };
+        };
+      }
+      if (pick.kind !== 'mark' || !entry.note) throw Error('此记号没有可用的粘贴规则');
+      const source = entry.note;
+      const field = pick.field;
+      if (pick.extension !== undefined && isExtensionText(field)) {
+        if (!current || !layout.byLane.get(lane.id)?.some(item => item.note.id === current.id && item.tail.includes(at)))
+          throw Error('此拍位没有可用的增时线');
+        return () => {
+          const extension = at - current.at;
+          writeNoteText(current, field, noteTextValue(source, field, pick.extension) ?? '', extension);
+          const placed = { ...pick, id: current.id, extension };
+          if (entry.appearance) updateAppearance(placed, entry.appearance);
+          return placed;
+        };
+      }
+      if (['lyric-extension','accent','staccato','tenuto'].includes(field) && !(exact?.pitches.length || exact?.placeholder || exact?.unpitched))
+        throw Error('此拍位没有音符、待填音或 X');
+      const requiresPitch = ['ornament', 'accidental'].includes(field);
+      if (requiresPitch ? !exact?.pitches.length : !exact && !implicitRest)
+        throw Error(requiresPitch ? '此拍位没有发声音符的起点' : '此拍位没有可用的音符或休止数字');
+      if (field === 'accidental' && !exact?.pitches[pick.pitch ?? 0]) throw Error('叠音中没有对应音符');
+      const lyricEnd = field === 'lyric-extension' && end !== undefined ? noteAt(score, { lane: lane.id, at: end }) : undefined;
+      if (field === 'lyric-extension' && (!lyricEnd || !(lyricEnd.pitches.length || lyricEnd.placeholder || lyricEnd.unpitched) || lyricEnd.at !== end)) throw Error('歌词延长线缺少对应的末音');
+      return () => {
+        const note = exact ?? noteAt(score, { lane: lane.id, at }) ?? fragment(implicitRest!);
+        const placed = { ...pick, id: note.id };
+        if (field === 'lyric-extension') {
+          verseFor(note, pick.verse ?? 1).extend = 'start';
+          verseFor(lyricEnd!, pick.verse ?? 1).extend = 'stop';
+        } else if (field === 'accidental') {
+          const index = pick.pitch ?? 0;
+          const pitch = source.pitches[index];
+          if (pitch) editTiedPitch(score, note, index, target => Object.assign(target,
+            { alter: pitch.alter, natural: pitch.natural, courtesy: pitch.courtesy, signStyle: pitch.signStyle }));
+        } else if (field === 'ornament' && pick.ornament) {
+          const ornament = source.ornaments?.[pick.ornament];
+          if (ornament) (note.ornaments ??= {})[pick.ornament] = structuredClone(ornament);
+        } else if (field !== 'ornament' && field !== 'lyric') Object.assign(note, { [field]: source[field] });
+        if (entry.appearance) updateAppearance(placed, entry.appearance);
+        return placed;
+      };
+    });
+  }
+}
+
+function pasteMarkSelection(clip: NonNullable<typeof scoreClipboard>) {
+  const passage = passageBounds();
+  const picked = propertyPick();
+  const breaksOnly = clip.marks.length > 0 && clip.marks.every(mark => mark.pick.kind === 'break') && !clip.lyrics.length;
+  let at = passage?.start ?? (picked?.kind === 'extension' ? picked.at : cursor.at);
+  if (!passage && picked && (picked.kind === 'barline' || picked.kind === 'break' || picked.kind === 'bar-fermata')) {
+    at = prepared.measures[picked.index]?.start ?? prepared.measures.at(-1)!.end;
+  } else if (breaksOnly) {
+    const bar = measureAt(prepared.measures, picked?.kind === 'pitch' ? picked.at : at);
+    if (bar) at = bar.end;
+  }
+  const start = { lane: passage?.lanes[0] ?? cursor.lane, at };
+  const shift = tick(start.at - clip.start);
+  const lanes = markPasteLanes(clip.lanes, start, shift);
+  const plan: PastePlan = { steps: [], issues: [] };
+  planCopiedMarks(plan, clip.marks, lanes, shift);
+  planLyricRows(plan, clip.lyrics, start, index => lanes[index], lyricFocus?.verse);
+  const objectAnchor = selection ? objectBeat(selection) : undefined;
+  const objectPage = resolvedObjectPage();
+  const onlyTimedMarks = !clip.lyrics.length && clip.marks.every(mark => !!mark.timeMark || mark.pick.kind === 'mark' && mark.pick.field === 'dynamic');
+  applyPastePlan(plan, picks => {
+    if (clip.pageObjects?.length) picks.push(...writePastedPageObjects(score, cursor, clip.pageObjects, objectPage, objectAnchor, clip.start,
+      new Map(clip.lanes.map((lane, i) => [lane.id, lanes[i]?.id]))).map(item => ({ kind: 'page-object', id: item.id } as const)));
+    selection = picks.length === 1 ? picks[0] : null;
+    selectedItems = picks.length > 1 ? uniquePicks(picks) : null;
+    range = rangeTip = lyricAnchor = lyricFocus = null;
+  }, undefined, onlyTimedMarks);
+}
+
+function pasteSelection(clip = lyricClipboard ? undefined : scoreClipboard, exchange = false) {
+  if(!exchange&&clip)planRepeat({label:"粘贴",run:()=>pasteSelection(clip)});
+  else if(!exchange&&lyricClipboard){const rows=lyricClipboard;planRepeat({label:'粘贴歌词',run:()=>{const keep=lyricClipboard;try{lyricClipboard=rows;pasteLyricSelection();}finally{lyricClipboard=keep;}}});}
+  if (!clip && lyricClipboard) { pasteLyricSelection(); return; }
+  if (!clip) return;
+  if (clip.direct) { pasteDirect(clip.direct); return; }
+  if (clip.pageObjects?.length && !clip.notes.length && !clip.marks.length && !clip.lyrics.length && !clip.structure && !clip.whole) {
+    pastePageObjects(clip.pageObjects);
+    return;
+  }
+  if (unfocused) return;
+  if (!clip.whole && !clip.notes.length && !clip.structure) {
+    pasteMarkSelection(clip);
+    return;
+  }
+  return commitPaste(() => {
+    const passage = passageBounds();
+    if (passage) cursor = { lane: passage.lanes[0], at: passage.start };
+    const at = !passage && selection?.kind === 'extension' ? selection.at : cursor.at;
     const shift = tick(at - clip.start);
-    const target = clip.structure ? pasteStructure(clip.structure, at, shift) : score.lanes.slice(first, first + clip.voiceCount);
-    if (!clip.structure && (first < 0 || target.length < clip.voiceCount)) throw Error('目标下方没有足够的声部可粘贴。');
+    const page = resolvedObjectPage();
+    if (!clip.structure && (clip.notes.length || clip.whole) && !score.lanes.find(l => l.id === cursor.lane)?.parent)
+      ensureDuration(score, tick(at + clip.width));
+    const target = clip.structure ? pasteStructure(clip.structure, at, shift) : pasteLaneTargets(clip.lanes, clip.start, at, clip.width);
+    const destinations=new Map(clip.lanes.map((lane,i)=>[lane.id,target[i]?.id]));
+    for (const gap of shiftedGaps(clip.gaps ?? [],destinations,shift)) {
+      const old=relatedGaps(gap).find(item=>sameGapPosition(item,gap));
+      if(old)Object.assign(old,{value:gap.value,exact:gap.exact});
+      else (score.layoutGaps??=[]).push(gap);
+    }
     if (clip.whole) for (const lane of target) {
       const start = Math.max(at, lane.start ?? 0);
       const end = Math.min(tick(at + clip.width), lane.end ?? Infinity);
-      if (!clip.structure && (start > at || end < tick(at + clip.width))) throw Error('选段超出目标临时副线的范围。');
       eraseInterval(score, lane.id, start, end);
+      if (!clip.keepTimeMarks) {
+        score.timeMarks = score.timeMarks?.filter(mark => mark.lane !== lane.id || mark.at < start || mark.at >= end || (timeMarkEnd(mark) ?? mark.at) > end);
+        if (exchange) {
+          score.chordSymbols = score.chordSymbols?.filter(m => m.lane !== lane.id || m.at < start || m.at >= end);
+          score.tempoLines = score.tempoLines?.filter(line => line.lane !== lane.id || line.from < start || line.to > end);
+        }
+      }
     }
     const ids = new Map<string, string>();
     const newGroups = new Map(clip.tuplets.map(group => [group.id, uid()]));
@@ -7427,100 +11354,382 @@ function pasteSelection() {
       }
     }
     if (copiedGroups.length || replacedGroups.size) score.tuplets = [...(score.tuplets ?? []).filter(group => !replacedGroups.has(group)), ...copiedGroups];
-    for (const { note: source, tonalCenter, lane, rhythm } of clip.notes) {
+    const incoming: Note[] = [];
+    for (const { note: source, tonalCenter, lane, rhythm, customLooks, detailLooks, attachedLooks } of clip.notes) {
       const note = structuredClone(source);
       ids.set(note.id, note.id = uid());
       note.lane = target[lane].id;
       note.at = tick(note.at + shift);
-      const destination = tonicAt(score, note.at);
+      const destination = tonicAt(score, note.at, bars);
       if (destination !== tonalCenter) respellNote(note, tonalCenter, destination);
       if (note.beams) note.beams = Object.fromEntries(Object.entries(note.beams).map(([at, mode]) => [Number(at) + shift, mode]));
       if (note.xmlBeams) note.xmlBeams = Object.fromEntries(Object.entries(note.xmlBeams).map(([at, mode]) => [Number(at) + shift, mode]));
-      insertCopiedNote(score, note);
+      allMarks(note).forEach(mark => { mark.id = uid(); });
+      incoming.push(note);
+      allMarks(note).forEach((mark, index) => {
+        const look = customLooks?.[index];
+        if (look) updateAppearance({ kind: 'custom-symbol', id: mark.id, note: note.id }, look);
+      });
+      for (const {key, value} of attachedLooks ?? []) {
+        const targetKey = [...key];
+        targetKey[1] = note.id;
+        (score.appearance ??= {})[JSON.stringify(targetKey)] = structuredClone(value);
+      }
+      for(const {pick,appearance} of detailLooks??[]) updateAppearance({...pick,id:note.id},appearance);
       for (const { pick, appearance } of rhythm ?? []) updateAppearance({ ...pick, id: note.id, at: tick(pick.at + shift) }, appearance);
     }
+    insertCopiedNotes(score, incoming);
+    if (clip.pageObjects?.length) writePastedPageObjects(score, cursor, clip.pageObjects, page, { at, lane: cursor.lane },
+      clip.start, destinations, ids);
     for (const source of clip.spans) score.spans.push({ ...source,
-      id: clip.structure && source.id ? uid() : source.id, from: ids.get(source.from)!, to: ids.get(source.to)!,
+      id: source.id ? uid() : undefined, from: ids.get(source.from)!, to: ids.get(source.to)!,
       fromAt: source.fromAt === undefined ? undefined : source.fromAt + shift, toAt: source.toAt === undefined ? undefined : source.toAt + shift });
-    for (const entry of clip.marks) {
-      const lane = target[entry.lane].id;
-      const at = entry.at + shift;
-      if (entry.tempo) {
-        const destination = target[entry.lane];
-        const line = { ...entry.tempo, id: uid(), lane, from: at, to: tick(entry.end! + shift) };
-        if (at < (destination.start ?? 0) || line.to > (destination.end ?? bars.at(-1)!.end))
-          throw Error('速度线超出目标声部。');
-        placeTempoLine(score, line);
-        continue;
-      }
-      if (entry.chord) {
-        const destination = target[entry.lane];
-        if (at < (destination.start ?? 0) || at >= (destination.end ?? bars.at(-1)!.end)) throw Error('和弦代号超出目标声部。');
-        const symbols = score.chordSymbols ??= [];
-        const existing = symbols.find(symbol => symbol.lane === lane && symbol.at === at);
-        if (!existing && symbols.length >= 5000) throw Error('已达到 5000 个和弦代号。');
-        const id = existing?.id ?? uid();
-        if (existing) Object.assign(existing, entry.chord);
-        else symbols.push({ id, lane, at, ...entry.chord });
-        if (entry.appearance) updateAppearance({ kind: 'chord-symbol', id }, entry.appearance);
-        continue;
-      }
-      const token = tokenAt({ lane, at });
-      const note = noteAt(score, { lane, at }) ?? (token ? fragment(token) : undefined);
-      const pick = entry.pick;
-      if (pick.kind === 'mark' && pick.extension !== undefined && entry.note && isExtensionText(pick.field)) {
-        const source = noteTextValue(entry.note, pick.field, pick.extension);
-        if (!note || !prepared.tokens.some(item => item.note.id === note.id && item.tail.includes(at)))
-          throw Error('此文字要粘贴到已有的增时线。');
-        const extension = at - note.at;
-        if (source) writeNoteText(note, pick.field, source, extension);
-        if (entry.appearance) updateAppearance({ ...pick, id: note.id, extension }, entry.appearance);
-        continue;
-      }
-      if (entry.span && (entry.span.kind === 'crescendo' || entry.span.kind === 'diminuendo')) {
-        const endAt = tick(entry.end! + shift);
-        const destination = target[entry.lane];
-        if (at < (destination.start ?? 0) || endAt > (destination.end ?? bars.at(-1)!.end) || endAt <= at)
-          throw Error('线条超出目标声部。');
-        const startToken = prepared.byLane.get(lane)?.find(item => item.at <= at && at < tickEnd(item));
-        if (!startToken) throw Error('目标声部没有可用的线条锚点。');
-        const endToken = prepared.byLane.get(lane)?.find(item => item.at <= endAt && endAt < tickEnd(item)) ?? startToken;
-        const from = score.notes.find(item => item.id === startToken.note.id) ?? fragment(startToken);
-        const to = score.notes.find(item => item.id === endToken.note.id) ??
-          (endToken === startToken ? from : fragment(endToken));
-        score.spans.push({ ...entry.span, appearance: entry.appearance, from: from.id, to: to.id, fromAt: at, toAt: endAt });
-        continue;
-      }
-      if (!note || note.at !== at) throw Error('记号要粘贴到已有的音符或休止数字。');
-      if (entry.span) {
-        const to = noteAt(score, { lane, at: entry.end! + shift });
-        if (!to || to.at !== entry.end! + shift || to.at <= note.at) throw Error('线条目标位置缺少对应端点。');
-        score.spans.push({ ...entry.span, appearance: entry.appearance, from: note.id, to: to.id });
-      } else if (pick.kind === 'mark' && entry.note) {
-        if (pick.field === 'lyric' || pick.field === 'lyric-extension') {
-          const source = noteVerses(entry.note).find(verse => verse.number === (pick.verse ?? 1));
-          const verse = verseFor(note, lyricFocus && clip.voiceCount === 1 ? lyricFocus.verse : pick.verse ?? 1);
-          if (source) {
-            if (pick.field === 'lyric') { verse.text = source.text; verse.syllabicNext = source.syllabicNext; }
-            else verse.extend = source.extend;
-          }
-        } else if (pick.field === 'accidental') {
-          const degree = entry.note.pitches[pick.pitch ?? 0];
-          const target = note.pitches[pick.pitch ?? 0];
-          if (degree && target) Object.assign(target, { alter: degree.alter, natural: degree.natural, courtesy: degree.courtesy });
-        } else if (pick.field === 'ornament' && pick.ornament) {
-          const ornament = entry.note.ornaments?.[pick.ornament];
-          if (ornament) (note.ornaments ??= {})[pick.ornament] = structuredClone(ornament);
-        } else if (pick.field !== 'ornament') Object.assign(note, { [pick.field]: entry.note[pick.field] });
-        if (entry.appearance) updateAppearance({ ...pick, id: note.id }, entry.appearance);
-      }
+    const plan: PastePlan = { steps: [], issues: [] };
+    if (clip.marks.length || clip.lyrics.length) {
+      const layout = notation(score);
+      planCopiedMarks(plan, clip.marks, target, shift, layout);
+      planLyricRows(plan, clip.lyrics, { lane: cursor.lane, at }, index => target[index], lyricFocus?.verse, layout);
+      if (plan.issues.length) throw Error(plan.issues.join('；'));
+      for (const step of plan.steps) step.run();
     }
     score.notes.sort((a, b) => a.at - b.at);
     pruneTies(score);
-    selection = range = selectedItems = lyricAnchor = lyricFocus = null;
-  }, '已粘贴。');
+    openScore(JSON.stringify(score));
+    if (input && (clip.notes.length || clip.whole)) {
+      const lane = score.lanes.find(lane => lane.id === cursor.lane)!;
+      const end = Math.min(tick(at + clip.width), lane.end ?? Infinity);
+      if (repitch) {
+        const next = score.notes.find(note => note.lane === lane.id && note.at >= end && (isPitched(note) || note.placeholder));
+        cursor.at = next?.at ?? (lane.parent ? score.notes.filter(note => note.lane === lane.id && note.at < end).at(-1)?.at ?? at : measureTable(score).at(-1)!.end);
+        repitchFinished = !next;
+        repitchSegment = false;
+        repitchIndex = topEntryIndex(next);
+      } else {
+        advanceInput(lane, end);
+        repitchIndex = topEntryIndex(noteAt(score, cursor));
+      }
+    }
+    selection = range = rangeTip = selectedItems = lyricAnchor = lyricFocus = null;
+    if (!input && (clip.notes.length || clip.whole)) focusPastedPassage(target, at, tick(at + clip.width));
+  }, exchange ? '已交换选区与剪贴板。' : '已粘贴。');
 }
-function copyLyricSelection(picks: ElementSelection[], cut: boolean) {
+function swapWithClipboard() {
+  const bounds = passageBounds();
+  const incoming = lyricClipboard ? undefined : scoreClipboard;
+  if (!bounds || !incoming?.whole || incoming.structure) {
+    clipboardFeedback('交换需要谱面剪贴板中的连续选段和一个目标选区。');
+    return;
+  }
+  const outgoing = copySelection(false, false, true);
+  if (!outgoing?.whole || Math.abs(incoming.width - outgoing.width) > 1e-6 || incoming.lanes.length !== outgoing.lanes.length ||
+      incoming.lanes.some((lane, index) => !!lane.parent !== !!outgoing.lanes[index].parent ||
+        lane.parent && (Math.max(0, lane.start! - incoming.start) !== Math.max(0, outgoing.lanes[index].start! - outgoing.start) ||
+          Math.min(incoming.width, lane.end! - incoming.start) !== Math.min(outgoing.width, outgoing.lanes[index].end! - outgoing.start)))) {
+    clipboardFeedback('交换需要两个时值相同、声部结构一致的连续选段。');
+    return;
+  }
+  if (pasteSelection(incoming, true)) {
+    scoreClipboard = outgoing;
+    rememberClipboard({ kind: 'score', name: '交换取出的谱面选段', data: outgoing });
+    workbench.sync();
+  }
+}
+function activateClipboardEntry(entry: ClipEntry) {
+  if (entry.kind === 'rhythm') rhythmClipboard = entry.data;
+  else if (entry.kind === 'lyrics') { lyricClipboard = entry.data; lyricClipboardStamp = ''; }
+  else { scoreClipboard = entry.data; lyricClipboard = undefined; lyricClipboardStamp = ''; }
+  refreshClipboardSelection();
+  clipboardFeedback('已将「' + entry.name + '」设为当前剪贴板内容。');
+}
+function refreshClipboardSelection() {
+  const history = get('clipboard-history-list');
+  for (const [index, control] of Array.from(history.querySelectorAll<HTMLButtonElement>('button')).entries()) {
+    const entry = clipboardHistory[index];
+    if (!entry) continue;
+    const current = entry.kind === 'rhythm' ? rhythmClipboard === entry.data :
+      entry.kind === 'lyrics' ? lyricClipboard === entry.data : !lyricClipboard && scoreClipboard === entry.data;
+    control.setAttribute('aria-pressed', String(current));
+  }
+}
+function renderClipboard() {
+  const history = get('clipboard-history-list');
+  history.replaceChildren(...clipboardHistory.map(entry => {
+    const control = document.createElement('button');
+    control.type = 'button';
+    const preview = document.createElement('strong');
+    const caption = document.createElement('span');
+    const excerpt = (words: string[]) => words.slice(0, 16).join(' ') + (words.length > 16 ? ' …' : '');
+    if (entry.kind === 'rhythm') {
+      const names: Record<number, string> = { 384: '𝅝', 192: '𝅗𝅥', 96: '♩', 48: '♪', 24: '𝅘𝅥𝅯', 12: '𝅘𝅥𝅰' };
+      preview.textContent = excerpt(entry.data.slots.map(slot => {
+        if (slot.rest) return '0';
+        const value = slot.value ?? slot.length;
+        return (names[value] ?? '♪') + '·'.repeat(slot.dots ?? 0);
+      }));
+      caption.textContent = '节奏 · ' + entry.data.slots.length + ' 个位置';
+    } else if (entry.kind === 'lyrics') {
+      preview.textContent = excerpt(entry.data.flatMap(row => row.cells.map(cell => cell?.text || '□')));
+      caption.textContent = '歌词 · ' + entry.data.length + ' 行';
+    }
+    else {
+      const notes = entry.data.notes;
+      const marks = entry.data.specialMarks ?? entry.data.marks;
+      const figures = notes.slice(0, 17).map(({ note }) => note.placeholder ? '□' : note.unpitched ? 'X' : note.pitches.map(pitch => pitch.degree).join('/') || '0');
+      const captions = [...new Set(marks.map(mark => selectionTypeLabel(copiedType(mark))))];
+      preview.textContent = figures.length ? excerpt(figures) : captions.join('、') || entry.name;
+      caption.textContent = [entry.name, entry.data.voiceCount ? entry.data.voiceCount + ' 声部' : '', notes.length ? notes.length + ' 个音符' : '',
+        entry.data.structure ? entry.data.structure.measures.length + ' 小节' : '',
+        entry.data.lyrics.length || entry.data.specialLyrics?.length ? '含歌词' : ''].filter(Boolean).join(' · ');
+    }
+    control.title = entry.title + ' · 单击选用，双击粘贴';
+    control.append(preview, caption);
+    control.onclick = () => activateClipboardEntry(entry);
+    control.ondblclick = () => {
+      activateClipboardEntry(entry);
+      if (unfocused) { clipboardFeedback('请先选择要粘贴的位置。'); return; }
+      if (entry.kind === 'rhythm') pasteSelectedRhythm();
+      else pasteSelection();
+    };
+    return control;
+  }));
+  if (!history.childElementCount) history.textContent = '暂无复制记录';
+  refreshClipboardSelection();
+}
+function openClipboardHistory() {
+  const dialog = get<HTMLDialogElement>('clipboard-history');
+  if (dialog.open) { dialog.close(); focus(); return; }
+  renderClipboard();
+  dialog.show();
+  focus();
+}
+type PasteFamily = 'notes' | 'lyrics' | 'marks' | 'lines' | 'image' | 'text' | 'layout' | 'structure' | 'appearance' | 'rhythm';
+const pasteFamilyLabels: Record<PasteFamily, string> = {
+  notes: '音符与休止', lyrics: '歌词', marks: '普通记号与批注', lines: '线性记号', structure: '小节结构',
+  image: '图片', text: '文本框', layout: '间距与换行换页', appearance: '对应元素的外观', rhythm: '节奏'
+};
+const layoutCopied = (mark: CopiedMark) => mark.pick.kind === 'layout-gap' || mark.pick.kind === 'break';
+const copiedAppearance = (mark: CopiedMark) => mark.appearance ?? mark.timeMark?.appearance ?? mark.tempo?.appearance ?? mark.tempoMark?.appearance ?? mark.ending?.appearance;
+const lineCopied = (mark: CopiedMark) => !!(mark.pick.kind === 'grace-line' || mark.pick.kind === 'grace-attach' ||
+  mark.pick.kind === 'mark' && mark.pick.field === 'lyric-extension' || mark.span || mark.tempo || mark.ending || mark.end !== undefined && mark.timeMark);
+function availablePasteFamilies(): PasteFamily[] {
+  if (unfocused) return [];
+  const result: PasteFamily[] = [];
+  const clip = lyricClipboard ? undefined : scoreClipboard;
+  const marks = clip?.specialMarks ?? clip?.marks ?? [];
+  if (clip?.notes.length) result.push('notes');
+  if (lyricClipboard?.length || (clip?.specialLyrics ?? clip?.lyrics)?.length) result.push('lyrics');
+  if (marks.some(mark => !lineCopied(mark) && !layoutCopied(mark))) result.push('marks');
+  if (marks.some(layoutCopied)) result.push('layout');
+  for (const kind of ['image', 'text'] as const) if ((clip?.specialObjects ?? clip?.pageObjects)?.some(item => item.kind === kind)) result.push(kind);
+  if (marks.some(lineCopied) || clip?.spans.length) result.push('lines');
+  if (clip?.structure) result.push('structure');
+  if (clip?.direct || marks.some(copiedAppearance) || clip?.notes.some(note => note.rhythm?.length))
+    result.push('appearance');
+  if (rhythmClipboard) result.push('rhythm');
+  return result;
+}
+function sameAppearanceTarget(source: ElementSelection, target: ElementSelection, entry: {pick: ElementSelection}) {
+  const data = entry as Partial<CopiedMark>;
+  if (source.kind === 'pitch') return target.kind === 'pitch' && target.index === source.index;
+  if (source.kind === 'lyric-hyphen') return target.kind === 'lyric-hyphen' && target.part===source.part && target.verse === source.verse;
+  if (source.kind === 'grace') return target.kind === 'grace' && target.side === source.side &&
+    target.index === source.index && data.graceIndex === graceHost(target.id)?.grace?.[target.side]?.notes.findIndex(n => n.id === target.note);
+  if (source.kind === 'grace-line') {
+    if (target.kind !== 'grace-line' || target.side !== source.side || !data.graceLine) return false;
+    const link = findGraceLine(target), group = graceHost(target.id)?.grace?.[target.side];
+    const line = data.graceLine;
+    return !!link && link.kind === line.kind && link.fromPitch === line.fromPitch && link.toPitch === line.toPitch &&
+      link.from === group?.notes[line.from]?.id && link.to === group?.notes[line.to]?.id;
+  }
+  if (data.tempo) return target.kind === 'tempo-line' && tempoLine(target.id)?.kind === data.tempo.kind;
+  if (data.span && target.kind === 'span') {
+    const span = score.spans[target.index];
+    return span?.pitch === data.span.pitch && !!span?.dynamicText === !!data.span.dynamicText;
+  }
+  if (source.kind === 'mark' && target.kind === 'mark')
+    return source.ornament === target.ornament && source.pitch === target.pitch && (source.verse ?? 1) === (target.verse ?? 1);
+  if (source.kind === 'rhythm-detail') return target.kind === 'rhythm-detail' && source.side === target.side &&
+    (!target.side || data.graceIndex === graceHost(target.id)?.grace?.[target.side]?.notes.findIndex(n => n.id === target.note));
+  if (source.kind === 'custom-symbol') return target.kind === 'custom-symbol' && customSymbolFor(target)?.name === data.custom?.name;
+  if (data.timeMark?.kind === 'symbol') {
+    const mark = target.kind === 'time-mark' && timeMark(target.id);
+    return mark && mark.kind === 'symbol' && mark.symbol.anchor === data.timeMark.symbol.anchor && mark.symbol.name === data.timeMark.symbol.name;
+  }
+  if (source.kind === 'route') return target.kind === 'route' && score.measures[target.index].route?.find(m=>m.id===target.id)?.kind === data.route?.kind;
+  return true;
+}
+function pasteAppearance(clip: ScoreClip) {
+  const scope = passageBounds();
+  const start = scope?.start ?? cursor.at;
+  const lanes = markPasteLanes(clip.lanes, { lane: scope?.lanes[0] ?? cursor.lane, at: start }, start - clip.start);
+  const byBeat = new Map<number, DisplayedObject[]>();
+  for (const row of displayedObjects()) if (row.at !== undefined) {
+    const rows = byBeat.get(row.at);
+    if (rows) rows.push(row);
+    else byBeat.set(row.at, [row]);
+  }
+  const used = new Set<string>();
+  const preferred = !scope && selection ? appearanceKey(selection) : undefined;
+  const changes = [
+    ...(clip.specialMarks ?? clip.marks).map(mark => ({ ...mark, type: copiedType(mark), appearance: copiedAppearance(mark) })),
+    ...clip.notes.flatMap(note => (note.rhythm ?? []).map(mark => ({ ...mark, lane: note.lane, at: mark.pick.at, type: selectionType(mark.pick) })))
+  ].flatMap(mark => {
+    if (!mark.appearance) return [];
+    const source = mark.pick;
+    const at = tick(start + mark.at - clip.start);
+    const matches = (byBeat.get(at) ?? []).filter(item => item.lane === lanes[mark.lane]?.id &&
+      selectionType(item.pick) === mark.type && !used.has(appearanceKey(item.pick)) && sameAppearanceTarget(source,item.pick,mark));
+    const match = (preferred && matches.find(item => appearanceKey(item.pick) === preferred)) ||
+      matches.find(item => item.pick.kind === source.kind) || matches[0];
+    if (!match) return [];
+    used.add(appearanceKey(match.pick));
+    return [{ pick: match.pick, appearance: mark.appearance }];
+  });
+  if (!changes.length) { clipboardFeedback('目标拍位没有外观可应用的同类元素。'); return; }
+  commitPaste(() => changes.forEach(({ pick, appearance }) => updateAppearance(pick, structuredClone(appearance))), '已应用对应元素的外观。');
+}
+function copiedType(entry: CopiedMark) {
+  return entry.custom ? folkCommand(entry.custom as CustomMark) ? 'folk' : 'custom-symbol' :
+    entry.timeMark?.kind === 'dynamic' ? 'mark:dynamic' : entry.timeMark?.kind === 'comment' ? entry.timeMark.explanation?'explanation':'beat-comment' :
+    entry.timeMark?.kind === 'symbol' ? 'custom-symbol' : entry.span ? 'span:' + entry.span.kind : selectionType(entry.pick);
+}
+function pasteFamilies(families: Set<PasteFamily>) {
+  if (families.has('rhythm')) { pasteSelectedRhythm(); return; }
+  if (lyricClipboard && families.has('lyrics')) { pasteLyricSelection(); return; }
+  const clip = scoreClipboard;
+  if (!clip) return;
+  if (families.has('appearance')) { if (clip.direct) pasteDirect(clip.direct, true); else pasteAppearance(clip); return; }
+  const notes = families.has('notes');
+  const lines = families.has('lines');
+  const marks = families.has('marks');
+  const structure = families.has('structure');
+  const extras = clip.specialMarks ?? clip.marks;
+  const entries = extras.filter(mark => !(notes && mark.pick.kind==='rhythm-detail') &&
+    !(mark.pick.kind === 'grace' && !mark.grace) &&
+    !(marks && mark.pick.kind === 'grace-line' && extras.some(other => other.grace?.links?.some(link => link.id === (mark.pick as GraceLinePick).link)))).filter(mark => layoutCopied(mark) ? families.has('layout') : lineCopied(mark) ? lines && !(notes && !!mark.span &&
+    clip.spans.some(span => span.kind === mark.span!.kind && span.from === mark.span!.from && span.to === mark.span!.to &&
+      (span.fromAt ?? mark.at) === mark.at && (span.toAt ?? mark.end) === mark.end)) : marks);
+  pasteSelection({ ...clip, whole: notes && clip.whole, keepTimeMarks: true,
+    gaps: undefined, // Layout-only paste resolves each selected mark at its target.
+    pageObjects: (clip.specialObjects ?? clip.pageObjects)?.filter(item => families.has(item.kind)),
+    structure: structure ? clip.structure : undefined,
+    notes: notes ? clip.notes.map(entry => {
+      const note = structuredClone(entry.note);
+      stripCopiedNoteMarks(note);
+      return { ...entry, note, rhythm: undefined, customLooks: undefined, detailLooks: undefined, attachedLooks: undefined };
+    }) : [], spans: lines && notes ? clip.spans : [], tuplets: notes ? clip.tuplets : [],
+    marks: entries, lyrics: families.has('lyrics') ? clip.specialLyrics ?? clip.lyrics : [] });
+}
+function openPasteSpecial() {
+  const dialog = get<HTMLDialogElement>('paste-special');
+  const fields = get('paste-special-fields');
+  const options = availablePasteFamilies();
+  fields.replaceChildren(...options.map(family => {
+    const label = document.createElement('label');
+    label.className = 'check-option';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.value = family;
+    label.append(check, pasteFamilyLabels[family]);
+    return label;
+  }));
+  const apply = dialog.querySelector<HTMLButtonElement>('button[value=apply]')!;
+  apply.disabled = true;
+  fields.onchange = event => {
+    const changed = event.target as HTMLInputElement;
+    const exclusive = ['rhythm', 'appearance'];
+    for (const other of fields.querySelectorAll<HTMLInputElement>('input:checked')) if (other !== changed && changed.checked &&
+      (exclusive.includes(changed.value) || exclusive.includes(other.value))) other.checked = false;
+    apply.disabled = !fields.querySelector('input:checked');
+  };
+  dialog.onclose = () => {
+    if (dialog.returnValue === 'apply')
+      pasteFamilies(new Set([...fields.querySelectorAll<HTMLInputElement>('input:checked')].map(input => input.value as PasteFamily)));
+  };
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+function pasteMenuItems() {
+  const families = availablePasteFamilies();
+  return [
+    ...families.map(family => ({ label: pasteFamilyLabels[family], run: () => pasteFamilies(new Set([family])) })),
+    ...(families.length > 1 ? [{ label: '选择多个类型…', run: openPasteSpecial }] : [])
+  ];
+}
+const pasteSpecialTrigger = button('paste-special-menu');
+function fillPasteSubmenu() {
+  const submenu = get('paste-special-submenu');
+  if (submenu.contains(document.activeElement)) return;
+  const items = pasteMenuItems();
+  submenu.replaceChildren(...items.map(item => {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.setAttribute('role', 'menuitem');
+    control.textContent = item.label;
+    control.onclick = () => { const details = control.closest('details'); if (details) details.open = false; item.run(); };
+    return control;
+  }));
+  submenu.hidden = !items.length;
+  pasteSpecialTrigger.disabled = !items.length;
+}
+pasteSpecialTrigger.closest('details')?.addEventListener('toggle', fillPasteSubmenu);
+pasteSpecialTrigger.onpointerenter = fillPasteSubmenu;
+pasteSpecialTrigger.onclick = () => get('paste-special-submenu').querySelector('button')?.focus();
+pasteSpecialTrigger.onkeydown = event => {
+  if (event.key === 'ArrowRight') { event.preventDefault(); pasteSpecialTrigger.click(); }
+};
+function shiftedGaps(gaps:LayoutGap[], lanes:Map<string,string|undefined>, shift:number){
+  return structuredClone(gaps).filter(gap=>{
+    gap.id=uid();
+    if(gap.axis==='horizontal'){
+      for(const a of [gap.from,gap.to]){
+        a.at=tick(a.at+shift);
+        if(a.lane)a.lane=lanes.get(a.lane);
+      }
+      if(gap.lane)gap.lane=lanes.get(gap.lane);
+      if(gap.staff)gap.staff=lanes.get(gap.staff);
+    }else{
+      gap.at=tick(gap.at+shift);
+      if(gap.axis==='voice'){
+        const upper=lanes.get(gap.upper),lower=lanes.get(gap.lower);
+        if(!upper||!lower)return false;
+        gap.upper=upper;gap.lower=lower;
+      }
+    }
+    return true;
+  });
+}
+function pasteLaneTargets(sources: Lane[], sourceAt: number, at: number, width: number) {
+  const target = score.lanes.find(lane => lane.id === cursor.lane);
+  if (!target) throw Error('请先选择粘贴声部。');
+  if (sources.length === 1) {
+    if (at < (target.start ?? 0) || tick(at + width) > (target.end ?? Infinity)) throw Error('选段超出目标临时声部范围。');
+    return [target];
+  }
+  const roots = score.lanes.filter(lane => !lane.parent);
+  if (target.parent) throw Error('多个声部的片段请从常设声部粘贴。');
+  const sourceRoots = sources.filter(lane => !lane.parent);
+  const mains = new Map(sourceRoots.map((lane, i) => [lane.id, roots[roots.indexOf(target) + i]]));
+  if ([...mains.values()].some(lane => !lane)) throw Error('目标下方没有足够的常设声部。');
+  const stop = tick(at + width);
+  const used = new Set<string>();
+  return sources.map(source => {
+    if (!source.parent) return mains.get(source.id)!;
+    const main = mains.get(source.parent);
+    if (!main) throw Error('复制临时多声部片段时，请同时选中它所属的常设声部。');
+    const start = tick(at + Math.max(0, source.start! - sourceAt));
+    const end = tick(at + Math.min(width, source.end! - sourceAt));
+    if (start >= end) throw Error('临时声部与所复制的拍位没有交集。');
+    const overlapping = score.lanes.filter(lane => lane.parent === main.id && lane.start! < stop && lane.end! > at && !used.has(lane.id));
+    const existing = overlapping.find(lane => Math.max(lane.start!, at) === start && Math.min(lane.end!, stop) === end);
+    if (!existing && overlapping.length) throw Error('目标已有不同范围的临时声部，请调整目标后再粘贴。');
+    const lane = existing ?? addSideLane(score, main.id, start, end);
+    if (!existing) Object.assign(lane, { name: source.name, octave: source.octave, displayOctave: source.displayOctave, splitStart: source.splitStart });
+    used.add(lane.id);
+    return lane;
+  });
+}
+function collectLyricRows(picks: ElementSelection[]): LyricRowCopy[] {
   const rows = new Map<string, { lane: string; verse: number; times: Set<number> }>();
   for (const pick of picks) {
     if (pick.kind !== 'mark' || pick.field !== 'lyric') continue;
@@ -7533,28 +11742,49 @@ function copyLyricSelection(picks: ElementSelection[], cut: boolean) {
     rows.set(key, row);
   }
   const ids = score.lanes.map(lane => lane.id);
-  const firstLane = Math.min(...[...rows.values()].map(row => ids.indexOf(row.lane)));
   const firstVerse = Math.min(...[...rows.values()].map(row => row.verse));
-  const start = lyricAnchor && lyricFocus ? Math.min(lyricAnchor.at, lyricFocus.at) : undefined;
-  const end = lyricAnchor && lyricFocus ? Math.max(lyricAnchor.at, lyricFocus.at) : undefined;
-  lyricClipboard = [...rows.values()].flatMap(({ lane, verse, times }) => {
+  const passage = passageBounds();
+  const phrase = lyricAnchor && lyricFocus;
+  return [...rows.values()].flatMap(({ lane, verse, times }) => {
     const tokens = prepared.byLane.get(lane) ?? [];
-    const stops = new Set(lyricStops(tokens, lyricGroups(score, prepared, lane),
-      new Map(tokens.map(token => [token.at, lyricValue(token, verse)]))));
-    const cells = tokens.filter(token => start === undefined || end === undefined ? times.has(token.at) :
-      token.at >= start && token.at <= end && (stops.has(token.at) || times.has(token.at)))
-      .map(token => times.has(token.at) ? lyricCell(token, verse) : { text: '' });
-    return cells.length ? [{ lane: ids.indexOf(lane) - firstLane, verse: verse - firstVerse, sourceVerse: verse, cells: structuredClone(cells) }] : [];
+    const groups = lyricGroups(score, prepared, lane);
+    const start = phrase ? Math.min(lyricAnchor!.at, lyricFocus!.at) : passage?.start ?? Math.min(...times);
+    const end = phrase ? Math.max(lyricAnchor!.at, lyricFocus!.at) : Math.max(...times);
+    const within = (at: number) => at >= start && (passage ? at < passage.end : at <= end);
+    const ordinary = new Set(lyricStops(tokens, groups, new Map(), times.has(start) ? start : undefined));
+    const stops = tokens.filter(token => ordinary.has(token.at) && within(token.at));
+    const indices = new Map(stops.map((token, index) => [token.at, index]));
+    const cells = stops.map(token => times.has(token.at) ? lyricCell(token, verse) :
+      (phrase || passage) && !lyricValue(token, verse) ? { text: '' } : null);
+    const internal = tokens.flatMap(token => {
+      if (!times.has(token.at) || ordinary.has(token.at)) return [];
+      const group = groups.find(group => group.flow !== 'each' && group.first !== token.at && group.positions.includes(token.at));
+      return group ? [{ anchor: indices.get(group.first) ?? -1, step: group.positions.indexOf(token.at), kind: group.kind,
+        cell: lyricCell(token, verse) }] : [];
+    });
+    return cells.length || internal.length ? [{ lane: ids.indexOf(lane), verse: verse - firstVerse, sourceVerse: verse,
+      cells: structuredClone(cells), internal: structuredClone(internal) }] : [];
   }).sort((a, b) => a.lane - b.lane || a.verse - b.verse);
+}
+function copyLyricSelection(picks: ElementSelection[], cut: boolean) {
+  const rows = collectLyricRows(picks);
+  const passage = passageBounds();
+  const firstLane = Math.min(...(passage ? passage.lanes.map(id => score.lanes.findIndex(lane => lane.id === id)) : rows.map(row => row.lane)));
+  lyricClipboard = rows.map(row => ({ ...row, lane: row.lane - firstLane }));
   if (!lyricClipboard.length) return;
+  rememberClipboard({ kind: 'lyrics', name: '歌词', data: lyricClipboard });
   lyricClipboardStamp = uid();
-  const text = lyricClipboard.map(row => lyricPlainText(row.cells.map(cell => ({ text: cell.text, syllabicNext: cell.join })))).join('\n');
+  const text = lyricClipboard.map(row => {
+    const inserts = (index: number) => row.internal.filter(item => item.anchor === index).map(item => item.cell);
+    return lyricPlainText([...inserts(-1), ...row.cells.flatMap((cell, index) => [cell, ...inserts(index)])]
+      .map(cell => ({ text: cell?.text ?? '', syllabicNext: cell?.join })));
+  }).join('\n');
   void writeLyricClipboard(text, lyricClipboardStamp);
   if (cut) commit(() => {
     for (const pick of picks) removePickedMark(pick);
     selection = range = selectedItems = lyricAnchor = lyricFocus = null;
   }, '已剪切歌词。');
-  else { message = '已复制歌词，可直接粘贴到谱面或文本框。'; controls(); }
+  else clipboardFeedback('已复制歌词，可直接粘贴到谱面或文本框。');
 }
 async function writeLyricClipboard(text: string, stamp: string) {
   const previous = document.activeElement as HTMLElement | null;
@@ -7580,37 +11810,80 @@ async function writeLyricClipboard(text: string, stamp: string) {
   }
   if (!copied) try { await navigator.clipboard.writeText(text); } catch { /* The score clipboard is available in the editor. */ }
 }
-function pasteLyricSelection(position?: LyricPosition) {
-  if (!lyricClipboard?.length || unfocused) return;
-  const lyricTarget = position ?? lyricFocus ?? (selection?.kind === 'mark' && selection.field === 'lyric' ?
-    { ...cursor, verse: selection.verse ?? 1 } : undefined);
-  const start = lyricTarget ?? cursor;
-  const first = score.lanes.findIndex(lane => lane.id === start.lane);
-  commit(() => {
-    for (const row of lyricClipboard!) {
-      const lane = score.lanes[first + row.lane];
-      const number = lyricTarget ? lyricTarget.verse + row.verse : row.sourceVerse;
-      if (!lane || number > 20) throw Error('目标没有足够的声部或歌词行。');
-      const tokens = prepared.byLane.get(lane.id) ?? [];
-      const stops = new Set(lyricStops(tokens, lyricGroups(score, prepared, lane.id),
-        new Map(tokens.map(token => [token.at, lyricValue(token, number)])), lyricTarget ? start.at : undefined));
-      const targets = tokens.filter(token => token.at >= start.at && stops.has(token.at)).slice(0, row.cells.length);
-      if (targets.length < row.cells.length) throw Error(`此行还缺 ${row.cells.length - targets.length} 个可填词的音符。`);
-      for (const [i, token] of targets.entries()) {
-        const entry = row.cells[i];
-        const note = fragment(token);
-        setVerseText(note, number, entry.text);
-        if (entry.text) verseFor(note, number).syllabicNext = entry.join || undefined;
-        setTextAppearance({ kind: 'mark', id: note.id, field: 'lyric', verse: number }, entry.format);
-      }
+function planLyricRows(plan: PastePlan, rows: LyricRowCopy[], start: Cursor, laneAt: (index: number) => Lane | undefined,
+  verse?: number, layout = prepared) {
+  for (const row of rows) {
+    const lane = laneAt(row.lane);
+    const number = verse === undefined ? row.sourceVerse : verse + row.verse;
+    if (!lane || number > MAX_LYRIC_VERSE) {
+      plan.issues.push(`歌词第 ${number} 段：目标没有对应声部或歌词行`);
+      continue;
     }
-    selection = range = selectedItems = lyricAnchor = lyricFocus = null;
-  }, '已按歌词位置粘贴。');
+    const tokens = layout.byLane.get(lane.id) ?? [];
+    if (layout === prepared && lane.id === start.lane && !canSing(tokens.find(t => t.at === start.at))) {
+      plan.issues.push('歌词第 ' + number + ' 段的起点没有独立唱位');
+      continue;
+    }
+    const groups = lyricGroups(score, layout, lane.id);
+    const words = new Map(tokens.map(t => [t.at, lyricValue(t, number)]));
+    // Interior exceptions carry their own anchor. Do not consume that same slot twice on repeat paste.
+    const stops = new Set(lyricStops(tokens, groups, row.internal.length ? new Map() : words, start.at));
+    const targets = tokens.filter(token => token.at >= start.at && stops.has(token.at));
+    const addCell = (token: Token | undefined, cell: LyricCell, detail: string) => {
+      planStep(plan, pasteLocation(lane, token?.at ?? start.at) + ` · 歌词第 ${number} 段`, () => {
+        if (!token || !canSing(token)) throw Error(detail);
+        return () => {
+          const note = fragment(token);
+          setVerseText(note, number, cell.text);
+          if (cell.text) {
+            verseFor(note, number).syllabicNext = cell.join || undefined;
+            verseFor(note, number).rhythm = structuredClone(cell.rhythm);
+            Object.assign(verseFor(note,number),{align:cell.align,prefix:cell.prefix,brace:cell.brace,rows:cell.rows});
+          }
+          const pick = { kind: 'mark', id: note.id, field: 'lyric', verse: number } as const;
+          setTextAppearance(pick, cell.format);
+          return cell.text ? pick : undefined;
+        };
+      });
+    };
+    for (const [index, cell] of row.cells.entries()) {
+      if (cell) addCell(targets[index], cell, `没有第 ${index + 1} 个唱位${cell.text ? `，无法放置「${cell.text}」` : ''}`);
+    }
+    for (const item of row.internal) {
+      const anchor = item.anchor >= 0 ? targets[item.anchor]?.at : start.at;
+      const group = anchor === undefined ? undefined : groups.find(group => group.kind === item.kind &&
+        (item.anchor >= 0 ? group.first === anchor : group.positions.includes(anchor)));
+      const target = group ? tokens.find(token => token.at === group.positions[item.step]) : undefined;
+      addCell(target && target.at >= start.at ? target : undefined, item.cell, `没有对应的组内音符，无法放置「${item.cell.text}」`);
+    }
+  }
+}
+function pasteLyricSelection(position?: LyricPosition, reopen?: () => void) {
+  if (!lyricClipboard?.length || unfocused) return;
+  const focused = propertyPick();
+  const lyricTarget = position ?? lyricFocus ?? (focused?.kind === 'mark' && focused.field === 'lyric' ?
+    { ...cursor, verse: focused.verse ?? 1 } : undefined);
+  const passage = passageBounds();
+  const start = lyricTarget ?? (passage ? { lane: passage.lanes[0], at: passage.start } : cursor);
+  const first = score.lanes.findIndex(lane => lane.id === start.lane);
+  const plan: PastePlan = { steps: [], issues: [] };
+  if ((!position && focused?.kind === 'extension') || !canSing(prepared.byLane.get(start.lane)?.find(t => t.at === start.at)))
+    return clipboardFeedback('此处没有独立唱位。请选中音符、待填音或 X 后粘贴歌词。');
+  planLyricRows(plan, lyricClipboard, start, index => score.lanes[first + index], lyricTarget?.verse);
+  applyPastePlan(plan, picks => {
+    range = rangeTip = lyricAnchor = lyricFocus = null;
+    selection = picks.length === 1 ? picks[0] : null;
+    selectedItems = picks.length > 1 ? uniquePicks(picks) : null;
+  }, reopen);
 }
 function pasteStructure(structure: CopiedStructure, at: number, shift: number) {
-  const measures = measureTable(score);
-  const from = measures.findIndex(measure => measure.start === at);
+  let measures = measureTable(score);
+  const from = at === measures.at(-1)!.end ? measures.length : measures.findIndex(measure => measure.start === at);
   const end = from + structure.measures.length;
+  if (input && from >= 0 && end > measures.length) {
+    for (const bar of structure.measures.slice(measures.length - from)) score.measures.push({ length: bar.length });
+    measures = measureTable(score);
+  }
   if (from < 0) throw Error('请点选目标小节起点的音符或休止符，再粘贴整小节。');
   if (end > measures.length) throw Error('目标剩余小节不足，请先添加所需小节。');
   if (structure.measures.some((measure, index) => measures[from + index].length !== measure.length))
@@ -7702,14 +11975,39 @@ button('lyric-text-copy').onclick = async () => {
   catch { preview.focus(); preview.select(); document.execCommand('copy'); }
 };
 function moveCursor(direction: number, extend: boolean) {
-  if (input && repitch) { skipPitchInput(pitchInputTarget(), direction); controls(false); return; }
+  writtenFocus=undefined;
+  if(input&&hasBatchSelection()){
+    const bounds=passageBounds();
+    if(bounds){
+      const tokens=visibleTokens(cursor.lane);
+      const next=direction>0?tokens.find(t=>t.at>=bounds.end):tokens.filter(t=>t.at<bounds.start).at(-1);
+      if(next){ select({lane:cursor.lane,at:next.at});return; }
+      select(cursor);return;
+    }
+  }
+  if (input && repitch) {
+    if(repitchFinished&&!atScoreEnd()){
+      if(direction<0)select(cursor);
+      return;
+    }
+    const here = noteAt(score, cursor);
+    if (here && (isPitched(here) || here.placeholder)) skipPitchInput(pitchInputTarget(), direction);
+    else {
+      const candidates = visibleTokens(cursor.lane).map(t=>t.note).filter(note=>note.placeholder||isPitched(note));
+      const next = direction > 0 ? candidates.find(note => note.at > cursor.at) : candidates.filter(note => note.at < cursor.at).at(-1);
+      if (next) { select({ lane: next.lane, at: next.at }); return; }
+    }
+    controls(false); return;
+  }
   const tokens = visibleTokens(cursor.lane);
-  const index = tokens.findIndex(token => token.at === cursor.at);
-  const token = tokens[index + direction];
+  const index = atScoreEnd() ? tokens.length : tokens.findIndex(token => token.at === cursor.at);
+  const token = index<0 ? (direction>0 ? tokens.find(t=>t.at>cursor.at) : tokens.filter(t=>t.at<cursor.at).at(-1)) : tokens[index + direction];
   if (token) select({ ...cursor, at: token.at }, extend && !input);
+  else if (input && direction > 0 && tokens[index] && tickEnd(tokens[index]) === prepared.measures.at(-1)!.end)
+    select({ ...cursor, at: tickEnd(tokens[index]) });
 }
 function moveVoice(direction: number) {
-  const index = prepared.measures.find(bar => cursor.at < bar.end)?.index;
+  const index = (prepared.measures.find(bar => cursor.at < bar.end) ?? prepared.measures.at(-1))?.index;
   const shown = systemAtIndex(index)?.visible;
   const voices = score.lanes.filter(lane => (!shown || shown.includes(lane.id)) &&
     (!lane.parent || lane.start! <= cursor.at && cursor.at < lane.end!));
@@ -7722,12 +12020,15 @@ function moveGrace(direction: number) {
   graceEdit.gap = Math.max(0, Math.min(length, graceEdit.gap + direction));
   controls();
 }
+const fullSelections = new WeakMap<ReturnType<typeof indexedElements>, ElementSelection[]>();
 function selectAllElements() {
-  selectedItems = uniquePicks(displayedObjects().map(item => item.pick));
+  const index = indexedElements();
+  selectedItems = fullSelections.get(index) ?? Array.from(index.values(), nodes => elementFrom(nodes.at(-1)!)!);
+  fullSelections.set(index, selectedItems);
   selection = selectedItems.at(-1) ?? null;
   range = lyricAnchor = lyricFocus = signSelection = null;
   unfocused = false;
-  controls();
+  controls(false);
 }
 type AccidentalKey = { id: string; family: string; direction: number };
 let heldAccidental: AccidentalKey | undefined;
@@ -7755,9 +12056,54 @@ function holdAccidental(key: AccidentalKey) {
   }
 }
 let shortcutRepeating = false;
+let fillTabHeld=false, tabUsed=false;
+function fillInputBeat(key:string){
+  chord=false;
+  enter(key==='X'?0:Number(key),key==='X',false,undefined,true);
+}
+window.addEventListener('blur',()=>{fillTabHeld=false;});
+document.addEventListener('keyup',event=>{
+  if(event.key==='Tab'&&fillTabHeld){
+    fillTabHeld=false;
+    if(!tabUsed&&input&&!repitch&&shortcuts.keys('stop-playback').includes('Tab'))stopOrSeek();
+  }
+});
+// Native focus traversal and button activation must never consume a score key.
+// Reserve them even in editors that stop propagation; leave actual text input
+// and composition alone. The target can still handle its own score shortcuts.
+const reservedKeys = new WeakSet<KeyboardEvent>();
+window.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+      (event.key !== 'Tab' && event.key !== ' ') || !(event.target instanceof HTMLElement)) return;
+  const el = event.target;
+  if (event.key === ' ' && (el.isContentEditable || el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLInputElement && /^(text|search|email|url|tel|password)$/.test(el.type))) return;
+  reservedKeys.add(event);
+  event.preventDefault();
+},true);
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || !(event.target instanceof Element)) return;
-  if (event.target.closest('input, select, textarea, dialog, #context-menu')) {
+  if ((event.defaultPrevented && !reservedKeys.has(event)) || !(event.target instanceof Element)) return;
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.target.closest('#mix-panel') && shortcuts.find(event,'edit')?.id==='mixer') {
+    event.preventDefault();
+    if(!event.repeat){mixPanel.close();focus();}
+    return;
+  }
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='c'){
+    const range=window.getSelection();
+    if(range&&!range.isCollapsed&&range.anchorNode?.parentElement?.closest('#status,#stats-info,#statistics,#play-status,#page-count,.help-prose,.query-rules'))return;
+  }
+  if (event.target.closest('#clipboard-history')) {
+    const command = shortcuts.find(event, input ? 'input' : 'edit');
+    if (command?.id === 'clipboard-history' || event.key === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) openClipboardHistory();
+    }
+    return;
+  }
+  const playbackKey = reservedKeys.has(event) && event.target.matches('button,summary,input[type=checkbox],input[type=radio],input[type=range]') &&
+    !event.target.closest('dialog:not(#mix-panel), #context-menu');
+  if (!playbackKey && event.target.closest('input, select, textarea, [contenteditable=true], dialog, #context-menu')) {
     const dialog = event.target.closest('dialog');
     const settingsScope = dialog?.id === 'format-dialog' ? 'style' : dialog?.id === 'shortcut-settings' ? 'bindings' : undefined;
     if (settingsScope && !event.isComposing && (event.ctrlKey || event.altKey || event.metaKey || /^F\d+$/.test(event.key))) {
@@ -7775,6 +12121,18 @@ document.addEventListener('keydown', event => {
     return;
   }
   const key = event.key.toLowerCase();
+  if(!event.isComposing && input&&!repitch&&!graceEdit&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){
+    if(key==='tab'){
+      event.preventDefault();
+      if(!event.repeat){fillTabHeld=true;tabUsed=false;}
+      return;
+    }
+    if(fillTabHeld){
+      tabUsed=true;
+      const dest=[...'01234567X'].find(k=>shortcuts.keys('beat-fill-'+k).includes('Tab+'+key.toUpperCase()));
+      if(dest){event.preventDefault();if(!event.repeat&&!unfocused&&!hasBatchSelection())fillInputBeat(dest);return;}
+    }
+  }
   const candidates = shortcutKeys(event);
   // The Chinese IME can report the physical backquote key as "Process".
   const lowKeys = lowerOctaveSlots.flatMap(shortcuts.keys);
@@ -7796,7 +12154,7 @@ document.addEventListener('keydown', event => {
     }
   }
   if (event.isComposing || event.keyCode === 229) return;
-  if (['enter', ' '].includes(key) && event.target.closest('button, summary')) return;
+  if (key==='enter' && event.target.closest('button, summary')) return;
   if (!input && event.altKey) get('score').classList.add('positioning');
   if (staffDrag || visualDrag || drag) {
     if (key === 'escape') {
@@ -7823,17 +12181,12 @@ document.addEventListener('keydown', event => {
   }
   if (key === 'escape' && tupletPrefix) { tupletPrefix = false; event.preventDefault(); message = ''; render(); return; }
   const scope = graceEdit ? 'grace' : input ? 'input' : 'edit';
-  const entry = shortcuts.find(event, scope);
+  const entry = scope==='edit' && rhythmDetails('beam').length ? shortcuts.find(event,'beam') ?? shortcuts.find(event,scope) : shortcuts.find(event, scope);
   if (!entry) return;
-  const deletingCustomSymbol = ['delete', 'erase-backward'].includes(entry.id) && customSymbolSelected();
-  if (input && repitch && !deletingCustomSymbol && (/^(?:tuplet[:\-]|erase-|duration-|dots-)/.test(entry.id) ||
-      ['delete', 'tie-key', 'slur-key', 'slur-close', 'chord-mode', 'rhythm-note'].includes(entry.id))) {
+  if (blockedByInputMode(entry.id)) {
     event.preventDefault();
     return;
   }
-  if ((entry.id === 'transport' || entry.id === 'stop-playback') &&
-      (key === ' ' || key === 'tab') && event.target !== get('desk')) return;
-  if (key === 'tab' && event.target !== get('desk')) return;
   event.preventDefault();
   shortcuts.observed(event);
   if (!event.repeat || repeatingShortcuts.has(entry.id)) {
@@ -7868,7 +12221,8 @@ function describePosition(at: number) {
 }
 
 function selectionSummary(picks: ElementSelection[], token: Token | undefined, cursorLane: string | undefined) {
-  if (input || inline) return { title: input ? '录入点' : describeSelection(token),
+  if (atScoreEnd() && !hasBatchSelection() && !inline) return { title: '曲末录入点', location: cursorLane ?? '' };
+  if (input && !hasBatchSelection() && !customSymbolSelected() || inline) return { title: input ? token?.note.placeholder ? '录入点 · 待填音' : '录入点' : describeSelection(token),
     location: [cursorLane, describePosition(cursor.at)].filter(Boolean).join(' · ') };
   const items: ElementSelection[] = picks.length ? picks : signSelection ?
     [{ kind: 'signature', index: signSelection.index, field: signSelection.kind }] : [];
@@ -7892,13 +12246,20 @@ function selectionSummary(picks: ElementSelection[], token: Token | undefined, c
     switch (pick.kind) {
       case 'pitch': {
         const note = pickToken(pick)?.note ?? noteFor(pick.id);
-        type = note?.unpitched ? '节奏音符' : note?.pitches.length ? '音符' : '休止符';
+        type = note?.placeholder ? '待填音' : note?.unpitched ? '节奏音符' : note?.pitches.length ? '音符' : '休止符';
         const key = JSON.stringify([pick.id, pick.at]);
         if (soundEvents.has(key)) continue;
         soundEvents.add(key);
         record(note?.lane, pick.at);
         break;
       }
+      case 'rhythm-detail':
+      case 'lyric-hyphen':
+      case 'grace-attach':
+        type = selectionTypeLabel(selectionType(pick));
+        record(noteFor(pick.id)?.lane ?? (pick.kind==='rhythm-detail' ? detailToken(pick)?.note.lane : undefined), pick.kind==='rhythm-detail' ? pick.at : noteFor(pick.id)?.at);
+        break;
+      case 'folio': type='页码'; break;
       case 'extension':
       case 'generated-tie':
         type = pick.kind === 'extension' ? '增时线' : '同音线';
@@ -7914,12 +12275,12 @@ function selectionSummary(picks: ElementSelection[], token: Token | undefined, c
         record(noteFor(pick.id)?.lane, noteFor(pick.id)?.at);
         break;
       case 'custom-symbol':
-        type = '民乐或自定义符号';
+        type = symbolPropertyName(customSymbolFor(pick));
         record(noteFor(pick.note)?.lane, noteFor(pick.note)?.at);
         break;
       case 'span': {
         const line = score.spans[pick.index];
-        type = line ? lineNames[line.kind] : '线条';
+        type = line ? spanName(line) : '线条';
         if (line) {
           const from = noteFor(line.from), to = noteFor(line.to);
           record(from?.lane, line.fromAt ?? from?.at, line.toAt ?? to?.at);
@@ -7954,10 +12315,31 @@ function selectionSummary(picks: ElementSelection[], token: Token | undefined, c
         record(chord?.lane, chord?.at);
         break;
       }
+      case 'time-mark': {
+        type = selectionTypeLabel(selectionType(pick));
+        const mark = timeMark(pick.id);
+        record(mark?.lane, mark?.at, timeMarkEnd(mark));
+        break;
+      }
       case 'tuplet': {
         type = '多连音';
         const group = score.tuplets?.find(group => group.id === pick.id);
         record(group?.lane, group?.at);
+        break;
+      }
+      case 'page-object': {
+        const item = pageObject(pick.id);
+        type = selectionTypeLabel(selectionType(pick));
+        if (item && item.mode !== 'page') record(item.lane, item.at);
+        break;
+      }
+      case 'layout-gap': {
+        const gap = layoutGap(pick.id);
+        type = selectionTypeLabel(selectionType(pick));
+        if (gap) {
+          const point = gapPosition(gap);
+          record(point.lane, point.at);
+        }
         break;
       }
       case 'header':
@@ -7975,8 +12357,12 @@ function selectionSummary(picks: ElementSelection[], token: Token | undefined, c
         break;
       default:
         type = { barline: '小节线', 'bar-fermata': '小节线延长记号', break: '换行或换页记号', signature: '调拍记号',
-          'measure-number': '小节号', 'staff-guide': '谱组纵线', route: '跳转与尾声记号' }[pick.kind];
+          'measure-number': '小节号', 'staff-guide': '连谱线', route: '跳转与尾声记号' }[pick.kind];
         if (pick.kind === 'signature' && pick.header) inHeader = true;
+        else if (pick.kind === 'route') {
+          const mark = score.measures[pick.index].route?.find(item => item.id === pick.id);
+          record(undefined, mark && routeAtStart(mark) ? prepared.measures[pick.index].start : prepared.measures[pick.index].end);
+        }
         else record(undefined, prepared.measures[pick.index]?.start ?? prepared.measures.at(-1)?.end);
         break;
     }
@@ -7986,18 +12372,24 @@ function selectionSummary(picks: ElementSelection[], token: Token | undefined, c
   const pick = items[0];
   const title = items.length === 1 ?
     (pick.kind === 'signature' ? pick.field === 'key' ? '调号' : '拍号'
-      : ['chord-symbol', 'custom-symbol', 'route', 'tuplet', 'staff-guide'].includes(pick.kind) ? [...counts.keys()][0]
+      : ['chord-symbol', 'custom-symbol', 'route', 'tuplet', 'staff-guide', 'page-object', 'layout-gap', 'time-mark'].includes(pick.kind) ? [...counts.keys()][0]
       : describeSelection(token) || [...counts.keys()][0]) :
     '已选 ' + [...counts].map(([type, count]) => `${count} 个${type}`).join('、');
   const laneNames = score.lanes.filter(lane => lanes.has(lane.id)).map(lane => lane.name || lane.id);
   const where = first === Infinity ? '' : first === last ? describePosition(first) :
     [describePosition(first), describePosition(last)].map(text => text.replace(' · ', '')).join('—');
-  return { title, location: [laneNames.join('、'), inHeader ? '标题区' : '', where].filter(Boolean).join(' · ') };
+  const pageObjectPage = items.length === 1 && pick.kind === 'page-object'
+    ? elementFor(pick)?.closest<SVGSVGElement>('svg.sheet')?.dataset.page ?? pageObject(pick.id)?.page : undefined;
+  const page = items.length === 1 && pick.kind === 'folio' ? pick.index : pageObjectPage;
+  return { title, location: [laneNames.join('、'), page ? '第 ' + page + ' 页' : inHeader ? '标题区' : '', where].filter(Boolean).join(' · ') };
 }
 
+function spanName(span:Pick<Span,"use"|"kind">) {
+  return span.kind==='slur' && span.use?({syllable:'音节线',legato:'连音线',bow:'弓法连线',phrase:'分句线'})[span.use]:lineNames[span.kind];
+}
 const lineNames: Record<Span['kind'], string> = { tie: '同音线', slur: '连音线', crescendo: '渐强线', diminuendo: '渐弱线', slide: '滑音', tremolo: '双音震音' };
 const markNames: Record<string, string> = {
-  lyric: '歌词', dynamic: '力度', text: '表情文字', interNoteText: '音符间文字', rehearsal: '排练标记', staccato: '顿音', accent: '重音',
+  lyric: '歌词', 'lyric-extension': '歌词延长线', ornament: '装饰音', dynamic: '力度', text: '表情文字', interNoteText: '音符间文字', rehearsal: '排练标记', staccato: '顿音', accent: '重音',
   fermata: '延长记号', tenuto: '保持音', breath: '换气', accidental: '升降还原',
   title: '标题', subtitle: '副标题', credit: '署名', lyricist: '作词', composer: '作曲', arranger: '改编', copyright: '版权', tempo: '速度'
 };
@@ -8010,12 +12402,18 @@ function selectedLink() {
 }
 
 function describeSelection(token?: Token) {
+  if(selection?.kind==='pitch'||token){
+    const origin=selection?.kind==='pitch'?selection:token?{kind:'pitch' as const,id:token.note.id,at:token.at,index:0}:undefined;
+    const fold=origin&&elementFor(origin)?.querySelector('.multi-rest');
+    if(fold)return fold.getAttribute('aria-label')??'多小节休止';
+  }
   if (selection?.kind === 'tempo-mark') { const mark = tempoMark(selection.id); return mark ? tempoLabel(mark) : '速度记号'; }
   if (selection?.kind === 'tempo-line') return tempoLine(selection.id)?.label || tempoLine(selection.id)?.kind || '渐变速度';
   if (selection?.kind === 'bar-fermata') return '小节线延长记号';
   if (selection?.kind === 'measure-number') return '小节号 ' + prepared.measures[selection.index]?.number;
-  if (selection?.kind === 'staff-bracket') return { bracket: '粗括号', brace: '花括号', square: '细方括号' }[staffBracket(selection)?.type ?? 'bracket'];
+  if (selection?.kind === 'staff-bracket') return { bracket: '直连谱号', brace: '花连谱号', square: '辅助连谱号' }[staffBracket(selection)?.type ?? 'bracket'];
   if (selection?.kind === 'extension') return '增时线';
+  if (selection && ['rhythm-detail','lyric-hyphen','grace-attach','folio'].includes(selection.kind)) return selectionTypeLabel(selectionType(selection));
   if (selection?.kind === 'grace') return selection.side === 'before' ? '前倚音' : '后倚音';
   if (selection?.kind === 'grace-line') return findGraceLine(selection)?.kind === 'tie' ? '倚音同音线' : '倚音连音线';
   if (selection?.kind === 'signature') return selection.field === 'key' ? '调号' : '拍号';
@@ -8027,14 +12425,14 @@ function describeSelection(token?: Token) {
   if (selection?.kind === 'mark' && selection.ornament) return ORNAMENT_LABELS[ORNAMENT_KINDS.indexOf(selection.ornament)];
   if (selection?.kind === 'header' || selection?.kind === 'mark') return markNames[selection.field];
   const link = selectedLink();
-  if (link) return lineNames[link.kind];
+  if (link) return spanName(link);
   if (range && range.lane === cursor.lane && range.at !== cursor.at) return '选段';
   if (!token) return '';
   const base = displayedDuration(token);
   const name = names[VALUES.findIndex(value => value === base.value)] ??
     (base.value === 6 ? '六十四分' : base.value === 3 ? '一百二十八分' : '');
-  return [name + (base.dots === 2 ? '双附点' : base.dots ? '附点' : ''),
-    token.note.unpitched ? '节奏音符' : token.note.pitches.length ? '音符' : '休止'].join('');
+  return [name + (base.dots === 3 ? '三附点' : base.dots === 2 ? '双附点' : base.dots ? '附点' : ''),
+    token.note.placeholder ? '待填音' : token.note.unpitched ? '节奏音符' : token.note.pitches.length ? '音符' : '休止'].join('');
 }
 
 function renderSpanPositions() {
@@ -8064,14 +12462,14 @@ const tempoMark = (id: string) => score.tempoMarks?.find(mark => mark.id === id)
 const tempoLine = (id: string) => score.tempoLines?.find(line => line.id === id);
 const tempoMarkTargets = () => {
   const selected = effectivePicks().flatMap(pick => pick.kind === 'tempo-mark' ? tempoMark(pick.id) ?? [] : []);
-  if (selected.length || !inTitleProperties()) return selected;
+  if (selected.length || !(selection?.kind==='header' && selection.field==='tempo')) return selected;
   return [score.tempoMarks?.find(mark => !mark.at && !isSwing(mark)) ??
     { id: '', at: 0, kind: 'metronome', unit: QUARTER, dots: 0, bpm: score.tempo } as TempoMark];
 };
 const tempoLineTargets = () => effectivePicks().flatMap(pick => pick.kind === 'tempo-line' ? tempoLine(pick.id) ?? [] : []);
 const displayBpm = (rate: number) => Math.round(rate * 100) / 100;
-function tempoAnchors() {
-  if (input || unfocused) return [];
+const tempoAnchors = oncePerRead(() => {
+  if (input && !hasBatchSelection() || unfocused) return [];
   const end = prepared.measures.at(-1)!.end;
   return [...new Set(effectivePicks().flatMap(pick => {
     const at = pick.kind === 'pitch' || pick.kind === 'extension' ? pick.at :
@@ -8079,7 +12477,7 @@ function tempoAnchors() {
         pick.kind === 'tempo-mark' ? tempoMark(pick.id)?.at : pick.kind === 'header' && pick.field === 'tempo' ? 0 : undefined;
     return at !== undefined && at < end ? [at] : [];
   }))].sort((a, b) => a - b);
-}
+});
 function selectTempo(picks: ElementSelection[]) {
   selection = picks.at(-1) ?? null;
   selectedItems = picks.length > 1 ? picks : null;
@@ -8181,25 +12579,249 @@ function renderTempoProperties() {
     displayCheck(field('tempo-line-playback'), lines.map(line => line.playback !== false));
   }
 }
-function playbackTargets() {
-  const picks = effectivePicks();
+function playbackTargets(picks = effectivePicks()) {
   return picks.length && picks.every(pick =>
-    pick.kind === 'tempo-mark' || pick.kind === 'route' || pick.kind === 'ending' ||
+    pick.kind === 'grace-line' && findGraceLine(pick)?.kind === 'tie' ||
+    pick.kind === 'grace' && (!!selectedGrace(pick)?.accent || !!selectedGrace(pick)?.staccato) ||
+    policyFor(pick).playback === 'switch' ||
+    ['ottava','bassa','double-up','double-down','roll-up','roll-down','marcato'].includes(selectedSymbol(pick)?.technique??'') ||
+    pick.kind === 'time-mark' && timeMark(pick.id)?.kind === 'dynamic' ||
     pick.kind === 'barline' && boundaryAt(score, pick.index).style.includes('repeat') || pick.kind === 'span' && ['crescendo', 'diminuendo', 'tie', 'slide', 'tremolo'].includes(score.spans[pick.index]?.kind) ||
-    pick.kind === 'mark' && ['dynamic', 'ornament', 'staccato', 'accent'].includes(pick.field)) ? picks : [];
+    pick.kind === 'mark' && ['dynamic', 'ornament', 'staccato', 'accent','fermata','breath'].includes(pick.field)) ? picks : [];
+}
+function renderMarkValues(picks:ElementSelection[]){
+  const host=get('mark-play-values');
+  host.replaceChildren();
+  host.hidden=true;
+  if(!picks.length)return;
+  function row(key:'accentPercent'|'gatePercent'|'holdPercent'|'breathPercent',title:string,defaults:number[],min:number,max:number){
+    const values=picks.map(p=>appearanceOf(score,p)?.[key]);
+    const input=numberInput(min,min,max);
+    input.required=false;
+    input.value=String(commonValue(values)??'');
+    const fallback=commonValue(defaults);
+    input.placeholder=values.some(v=>v!==undefined)?'多个值':fallback===undefined?'跟随各自默认':'默认 '+fallback;
+    input.title='范围 '+min+'–'+max+'%，清空后跟随偏好设置';
+    const save=(value?:number)=>commit(()=>picks.forEach(p=>updateAppearance(p,{...appearanceOf(score,p),[key]:value})),'',false);
+    input.onchange=()=>{
+      if(!input.reportValidity())return;
+      save(input.value===''?undefined:input.valueAsNumber);
+    };
+    const label=document.createElement('label'),line=document.createElement('div');
+    line.className='row';
+    label.append(title+'（%）',input);
+    const reset=settingsButton('默认',()=>save(),values.every(v=>v===undefined));
+    reset.title='恢复跟随偏好设置';
+    line.style.alignItems='end';
+    line.append(label,reset);
+    host.append(line);
+    host.hidden=false;
+  }
+  if(picks.every(p=>p.kind==='bar-fermata'||p.kind==='mark'&&p.field==='fermata'))
+    row('holdPercent','延长后时值',[expression.holdPercent],100,300);
+  if(picks.every(p=>p.kind==='mark'&&p.field==='breath'))
+    row('breathPercent','换气留白',[expression.breathPercent],0,40);
+  if(picks.every(p=>p.kind==='mark'&&p.field==='accent'||p.kind==='grace'&&selectedGrace(p)?.accent||selectedSymbol(p)?.technique==='marcato'))
+    row('accentPercent','重音强度',[expression.accents],0,150);
+  if(picks.every(p=>p.kind==='mark'&&p.field==='staccato'||p.kind==='grace'&&selectedGrace(p)?.staccato)){
+    const soft=softAttackNotes(score);
+    row('gatePercent','断音时值',picks.map(p=>p.kind==='mark'&&soft.has(p.id)?expression.softPercent:expression.staccatoPercent),1,100);
+  }
 }
 function renderPlaybackProperty() {
   const picks = playbackTargets();
-  get('playback-property').hidden = !picks.length;
+  renderMarkValues(picks);
+  get('playback-property').hidden = !picks.length || sameAsFullSelection() && playbackTargets(rawSelectedPicks()).length > 0;
   if (picks.length) displayCheck(field('mark-playback'), picks.map(pick => appearanceOf(score, pick)?.playback !== false));
 }
 field('mark-playback').onchange = () => {
   const picks = playbackTargets();
   const enabled = field('mark-playback').checked;
-  commit(() => picks.forEach(pick => updateAppearance(pick, { ...appearanceOf(score, pick), playback: enabled ? undefined : false })), '', false);
+  commit(() => picks.forEach(pick => updateAppearance(pick, { ...appearanceOf(score, pick), playback: enabled ? undefined : false })), propertyFeedback(picks), false);
+};
+function timeMark(id: string) { return score.timeMarks?.find(mark => mark.id === id); }
+function timeMarkEnd(mark: TimeMark | undefined) { return mark?.kind === 'symbol' ? mark.end : undefined; }
+function appendTimeMark(mark: TimeMark) {
+  const list = score.timeMarks ??= [];
+  if (mark.kind === 'comment' && mark.scope === 'score') mark.lane = rootOfTimeMark(mark.lane);
+  list.push(mark);
+}
+function rootOfTimeMark(lane: string) { return score.lanes.find(item => item.id === lane)?.parent ?? lane; }
+function upsertDynamicAt(lane: string, at: number, text: string, appearance?: Appearance): ElementSelection {
+  const old = score.notes.find(note => note.lane === lane && note.at === at && note.dynamic);
+  if (old) {
+    const key = appearanceKey({ kind: 'mark', id: old.id, field: 'dynamic' });
+    appearance ??= score.appearance?.[key];
+    if (score.appearance) delete score.appearance[key];
+    delete old.dynamic;
+  }
+  const list = score.timeMarks ??= [];
+  const existing = list.find(mark => mark.kind === 'dynamic' && mark.lane === lane && mark.at === at);
+  const id = existing?.id ?? uid();
+  const value: TimeMark = { id, kind: 'dynamic', lane, at, text, appearance: appearance ?? existing?.appearance };
+  if (existing) list[list.indexOf(existing)] = value;
+  else appendTimeMark(value);
+  return { kind: 'time-mark', id };
+}
+const timedTargets = oncePerRead(() => {
+  const picks = effectivePicks();
+  const positions = new Map<string, Cursor>();
+  for (const pick of picks) {
+    const token = pick.kind === 'pitch' ? pickToken(pick) : pick.kind === 'extension' ? extensionToken(pick) : undefined;
+    const mark = pick.kind === 'time-mark' ? timeMark(pick.id) : undefined;
+    const position = token && (pick.kind === 'pitch' || pick.kind === 'extension') ? { lane: token.note.lane, at: pick.at } :
+      mark ? { lane: mark.lane, at: mark.at } : undefined;
+    if (position) positions.set(JSON.stringify(position), position);
+  }
+  return positions.size ? [...positions.values()] : !unfocused && !picks.length ? [{ ...cursor }] : [];
+});
+function addTimedDynamic(text: string) {
+  const targets = timedTargets();
+  if (!targets.length) return;
+  planRepeat({label:'力度 '+text,run:()=>addTimedDynamic(text)});
+  commit(() => {
+    const picks = targets.map(({ lane, at }) => upsertDynamicAt(lane, at, text));
+    if (picks.length === 1) {
+      selection = picks[0];
+      range = rangeTip = selectedItems = null;
+    }
+  });
+}
+let pendingTimeMark: { id: string; end: boolean } | undefined;
+function retargetTimeMark(pick: Extract<ElementSelection, { kind: 'pitch' | 'extension' | 'barline' }>, node: Element) {
+  const mark = pendingTimeMark && timeMark(pendingTimeMark.id);
+  if (!mark) { pendingTimeMark = undefined; return; }
+  const onBar = mark.kind === 'symbol' && mark.symbol.anchor === 'barline';
+  if (onBar !== (pick.kind === 'barline')) { get('status').textContent = onBar ? '请选择小节线。' : '请选择音符、休止符或增时线的拍位。'; return; }
+  const at = pick.kind === 'barline' ? prepared.measures[pick.index]?.start ?? prepared.measures.at(-1)!.end : pick.at;
+  const lane = score.lanes.find(lane => lane.id === (node.closest<SVGElement>('.voice-row')?.dataset.lane ?? mark.lane));
+  const end = timeMarkEnd(mark);
+  const movingEnd = pendingTimeMark?.end === true;
+  if (movingEnd) {
+    if (mark.kind !== 'symbol' || end === undefined || pick.kind === 'barline') return;
+    const track = score.lanes.find(lane => lane.id === mark.lane);
+    const child = pick.kind === 'extension' ? extensionToken(pick) : pickToken(pick);
+    const limit = track?.end ?? prepared.measures.at(-1)!.end;
+    const stop = child ? segmentInterval(child, at).end : at;
+    if (lane?.id !== mark.lane || stop <= mark.at || stop > limit) {
+      get('status').textContent = '请选择同一声部内、晚于起点的末音。';
+      return;
+    }
+    pendingTimeMark = undefined;
+    commit(() => { mark.end = stop; }, '已调整线条终点。');
+    return;
+  }
+  const limit = lane?.end ?? prepared.measures.at(-1)!.end;
+  if (!lane || at < (lane.start ?? 0) || (onBar ? at > limit : at >= limit) || end !== undefined && at + end - mark.at > limit) {
+    get('status').textContent = '目标拍位或线性记号终点超出声部范围。'; return;
+  }
+  pendingTimeMark = undefined;
+  commit(() => {
+    if (mark.kind === 'symbol' && end !== undefined) mark.end = tick(at + end - mark.at);
+    if (mark.kind === 'dynamic') {
+      score.timeMarks = score.timeMarks?.filter(item => item !== mark);
+      selection = upsertDynamicAt(lane.id, at, mark.text, mark.appearance);
+    } else { mark.at = at; mark.lane = mark.kind === 'comment' && mark.scope === 'score' ? rootOfTimeMark(lane.id) : lane.id; }
+    cursor = { lane: lane.id, at: Math.min(at, limit - 1e-6) };
+  }, '已更新拍位锚点。');
+}
+type CommentMark=Extract<TimeMark,{kind:'comment'}>;
+function resolveComment(mark:CommentMark){
+  commit(()=>{mark.resolved=!mark.resolved;mark.collapsed=mark.resolved;});
+}
+function deleteComment(mark:CommentMark){
+  commit(()=>{score.timeMarks=score.timeMarks?.filter(m=>m.id!==mark.id);if(selection?.kind==='time-mark'&&selection.id===mark.id)selection=null;});
+}
+for(const folded of [true,false])button(folded?'comment-collapse':'comment-expand').onclick=()=>{
+  commit(()=>{for(const m of score.timeMarks??[])if(m.kind==='comment'&&!m.explanation)m.collapsed=folded;});
+};
+field('comment-hide').onchange=()=>render();
+function renderCommentOptions(m?:TimeMark){
+  const host=get('comment-options');
+  host.hidden=m?.kind!=='comment';host.replaceChildren();
+  if(m?.kind!=='comment')return;
+  const option=(name:string,checked:boolean,apply:(yes:boolean)=>void)=>{
+    const label=document.createElement('label'),box=document.createElement('input');
+    label.className='check-option';box.type='checkbox';box.checked=checked;
+    box.onchange=()=>commit(()=>apply(box.checked));label.append(box,name);host.append(label);
+  };
+  if(!m.explanation){
+    option('在谱面展开',!(m.collapsed??!m.printable),v=>m.collapsed=!v);
+    option('随谱面输出',!!m.printable,v=>{m.collapsed??=!m.printable;m.printable=v;});
+    option('已处理',!!m.resolved,v=>{m.resolved=v;m.collapsed=v;});
+  }
+  option('全谱共用',m.scope==='score',v=>{m.scope=v?'score':undefined;if(v)m.lane=rootOfTimeMark(m.lane);});
+  host.append(settingsButton(m.explanation?'转为拍位批注':'转为说明文字',()=>commit(()=>{
+    m.explanation=!m.explanation;m.printable=m.explanation;m.resolved=false;m.collapsed=false;
+  })));
+}
+function editTimeMark(mark?: TimeMark,explanation=false) {
+  if(mark?.kind==='symbol')return;
+  const scope=passageBounds();
+  const target=mark??(scope?{lane:scope.lanes[0],at:scope.start}:timedTargets()[0]);
+  if(!target)return;
+  if(mark?.kind==='dynamic'){
+    const dialog=get<HTMLDialogElement>('timed-mark-editor'),editor=get<HTMLTextAreaElement>('timed-mark-text');
+    get('timed-mark-title').textContent='力度文字';editor.value=mark.text;
+    dialog.querySelector('form')!.onsubmit=e=>{e.preventDefault();const value=editor.value.trim();if(value){dialog.close();commit(()=>mark.text=value);}};
+    button('timed-mark-cancel').onclick=()=>dialog.close();dialog.showModal();editor.focus();return;
+  }
+  pageTextSession?.finish();
+  const anchor=(mark?elementFor({kind:'time-mark',id:mark.id}):undefined)??displayedObjects().find(r=>r.at===target.at&&r.lane===target.lane&&['pitch','extension'].includes(r.pick.kind))?.node??elementFor(effectivePicks()[0]??{kind:'barline',index:0});
+  if(!anchor)return;
+  const f=mark?.appearance?.text??{},word=mark?.text??'',runs:NonNullable<PageObject['runs']>=[];
+  let from=0;
+  const push=(to:number,style:TextFace={})=>{
+    if(to>from)runs.push({font:f.font??'SimSun',size:f.size??13,bold:f.bold,italic:f.italic,underline:f.underline,color:f.color,background:f.background,...style,text:word.slice(from,to)});
+    from=to;
+  };
+  for(const run of f.runs??[]){push(run.from);push(run.to,run.face);}
+  push(word.length);
+  const owner=activeDocument;
+  pageTextSession=openPageTextEditor({runs,align:f.align==='middle'?'center':f.align==='end'?'right':'left'},anchor as SVGGraphicsElement,value=>{
+    pageTextSession=undefined;
+    syncStatusIcon();
+    if(!value||activeDocument!==owner)return;
+    const next:TextFormat={align:value.align==='center'?'middle':value.align==='right'?'end':'start',runs:[]};
+    let text='';
+    for(const {text:t,...face} of value.runs??[]){
+      if(!t)continue;
+      const from=text.length;text+=t;
+      if(face.font&&!/^[\p{L}\p{N} ._-]{1,80}$/u.test(face.font))delete face.font;
+      face.size=Math.min(48,Math.max(9,Math.round(face.size??13)));
+      next.runs!.push({from,to:text.length,face});
+    }
+    if(!text.trim())return;
+    commit(()=>{
+      const item:CommentMark=mark??{id:uid(),kind:'comment',at:target.at,lane:target.lane,text,explanation,printable:explanation};
+      item.text=text;item.appearance={...item.appearance,text:next};item.collapsed=false;
+      if(!mark)appendTimeMark(item);
+      selection={kind:'time-mark',id:item.id};range=rangeTip=selectedItems=null;
+    });
+  },fontPicker,true);
+  syncStatusIcon();
+}
+button('edit-time-mark').onclick = () => {
+  const pick = rawSelectedPicks()[0];
+  if (pick?.kind === 'time-mark') editTimeMark(timeMark(pick.id));
+};
+button('retarget-time-mark').onclick = () => {
+  const pick = rawSelectedPicks()[0];
+  if (pick?.kind !== 'time-mark') return;
+  pendingTimeMark = { id: pick.id, end: false };
+  get('status').textContent = '点击目标拍位重新锚定，Esc 取消。';
+  focus();
+};
+button('retarget-time-mark-end').onclick = () => {
+  const pick = rawSelectedPicks()[0];
+  if (pick?.kind !== 'time-mark') return;
+  pendingTimeMark = { id: pick.id, end: true };
+  get('status').textContent = '点击同一声部的末音，线条延伸至该音的末尾。Esc 取消。';
+  focus();
 };
 function isDynamic(pick: ElementSelection) {
   return pick.kind === 'mark' && pick.field === 'dynamic' ||
+    pick.kind === 'time-mark' && timeMark(pick.id)?.kind === 'dynamic' ||
     pick.kind === 'span' && ['crescendo', 'diminuendo'].includes(score.spans[pick.index]?.kind);
 }
 selectField('dynamic-line-target').append(new Option('自动', ''), ...DYNAMIC_STEPS.map(value => new Option(value)));
@@ -8209,11 +12831,11 @@ function renderDynamicProperties() {
   get('dynamic-properties').hidden = !show;
   if (!show) return;
   displayCheck(field('align-dynamics'), picks.map(pick => appearanceOf(score, pick)?.alignDynamics !== false));
-  const span = picks.length === 1 && picks[0].kind === 'span' ? score.spans[picks[0].index] : undefined;
-  get('dynamic-line-text-row').hidden = span?.dynamicText === undefined;
-  get('dynamic-line-target-row').hidden = !span;
-  field('dynamic-line-text').value = span?.dynamicText ?? '';
-  selectField('dynamic-line-target').value = span?.dynamicTarget ?? '';
+  const spans = picks.flatMap(pick => pick.kind === 'span' ? [score.spans[pick.index]] : []);
+  get('dynamic-line-text-row').hidden = spans.length !== picks.length || spans.some(span => span.dynamicText === undefined);
+  get('dynamic-line-target-row').hidden = spans.length !== picks.length;
+  displayField(field('dynamic-line-text'), spans.map(span => span.dynamicText ?? ''));
+  displaySelect(selectField('dynamic-line-target'), spans.map(span => span.dynamicTarget ?? ''));
 }
 field('align-dynamics').onchange = () => {
   const picks = effectivePicks().filter(isDynamic);
@@ -8221,14 +12843,16 @@ field('align-dynamics').onchange = () => {
   commit(() => picks.forEach(pick => updateAppearance(pick, { ...appearanceOf(score, pick), alignDynamics: enabled ? undefined : false })), '', false);
 };
 field('dynamic-line-text').onchange = () => {
-  const pick = effectivePicks()[0];
-  if (pick?.kind === 'span' && isDynamic(pick)) commit(() => { score.spans[pick.index].dynamicText = field('dynamic-line-text').value.trim(); }, '', false);
+  const spans = effectivePicks().flatMap(pick => pick.kind === 'span' && isDynamic(pick) && score.spans[pick.index].dynamicText !== undefined ?
+    [score.spans[pick.index]] : []);
+  if (spans.length) commit(() => spans.forEach(span => { span.dynamicText = field('dynamic-line-text').value.trim(); }), '', false);
 };
 selectField('dynamic-line-target').onchange = () => {
-  const pick = effectivePicks()[0];
-  if (pick?.kind === 'span' && isDynamic(pick)) commit(() => {
-    score.spans[pick.index].dynamicTarget = (selectField('dynamic-line-target').value || undefined) as DynamicStep | undefined;
-  }, '', false);
+  const spans = effectivePicks().flatMap(pick => pick.kind === 'span' && isDynamic(pick) ? [score.spans[pick.index]] : []);
+  const target = selectField('dynamic-line-target').value;
+  if (spans.length && target !== 'mixed') commit(() => spans.forEach(span => {
+    span.dynamicTarget = (target || undefined) as DynamicStep | undefined;
+  }), '', false);
 };
 function editTempoMarks(edit: (mark: TempoMark) => void) {
   const targets = tempoMarkTargets();
@@ -8287,7 +12911,7 @@ field('tempo-line-value').onchange = () => {
 };
 for (const [id, key] of [['tempo-dash-visible', 'dashVisible'], ['tempo-dash-layout', 'dashLayout']] as const)
   field(id).onchange = () => editTempoLines(line => { line[key] = field(id).checked; });
-function hasSpanTarget() { return !input && (hasNoteTarget() || effectivePicks().some(pick => pick.kind === 'extension')); }
+function hasSpanTarget() { return (!input || hasBatchSelection()) && (hasNoteTarget() || effectivePicks().some(pick => pick.kind === 'extension')); }
 field('tempo-line-playback').onchange = () => {
   const lines = tempoLineTargets();
   const enabled = field('tempo-line-playback').checked;
@@ -8308,7 +12932,7 @@ function lineTargetRows(extensions = false) {
   return score.lanes.flatMap(lane => rows.has(lane.id) ? [rows.get(lane.id)!] : []);
 }
 function spanNoteTargets() {
-  const tokens = noteTargets();
+  const tokens = [...noteTargets()];
   if (effectivePicks().some(pick => pick.kind !== 'pitch' && pick.kind !== 'extension')) return tokens.slice(-1);
   return tokens.sort((a, b) => a.at - b.at);
 }
@@ -8387,7 +13011,7 @@ for (const control of [swapFirst, swapSecond]) control.oninput = () => {
 };
 const swapTrigger = get<HTMLButtonElement>('swap-voice-menu').previousElementSibling as HTMLButtonElement;
 swapTrigger.onkeydown = event => {
-  if (event.key !== 'ArrowRight' && event.key !== 'Enter' && event.key !== ' ') return;
+  if (event.key !== 'ArrowRight' && event.key !== 'Enter') return;
   event.preventDefault();
   event.stopPropagation();
   get('swap-voice-menu').querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -8403,8 +13027,208 @@ function openRepeatTool(id: string) {
 const relay = (id: string): Command => ({
   run: () => button(id).click(), enabled: () => !button(id).disabled
 });
+function relatedWords(toNotes: boolean, currentVerse = false) {
+  const picks: ElementSelection[] = [];
+  for (const pick of effectivePicks()) {
+    if (toNotes && pick.kind === 'mark' && pick.field === 'lyric') {
+      const token = markedToken(pick.id);
+      if (token) picks.push(rhythmPick(token,token.at));
+    } else if (!toNotes && pick.kind === 'pitch') {
+      const token = pickToken(pick);
+      if (token && !token.continuation) for (const v of noteVerses(token.note))
+        if (v.text && (!currentVerse || v.number === verseNumber)) picks.push(wordPick(token.note.id,v.number));
+    }
+  }
+  if (!picks.length) return clipboardFeedback('选中位置没有对应的歌词或音符。');
+  focusWords(uniquePicks(picks));
+  controls();
+}
+function editPrefix(id: string, verse: number) {
+  const note = graceHost(id);
+  if (!note)
+    return;
+  const word = noteVerses(note).find(v => v.number === verse);
+  const rect = elementFor(wordPick(id, verse))?.getBoundingClientRect();
+  if (!rect || !word?.text)
+    return;
+  const box = document.createElement('input');
+  box.maxLength = 80;
+  box.value = word.prefix ?? '';
+  const other = noteVerses(note).find(v => v.prefix && /^[^\d]*\d+[^\d]*$/.test(v.prefix));
+  box.placeholder = other?.prefix?.replace(/\d+/, n => String(verse).padStart(n[0] === '0' ? n.length : 1, '0')) ?? verse + '.';
+  Object.assign(box.style, { position: 'fixed', zIndex: '5000', width: '132px', height: '31px', textAlign: 'right', top: Math.max(0, rect.top - 5) + 'px', left: Math.max(0, rect.left - 136) + 'px' });
+  const pick = { kind: 'lyric-hyphen', part: 'prefix', id, verse } as const;
+  const panel=document.createElement('div');
+  panel.className='floating-format';
+  panel.style.zIndex='5001';
+  document.body.append(panel);
+  const original=appearanceOf(score,pick)?.text;
+  let format=original, finished=false;
+  const tools=makeTextToolbar(panel,true,change=>{
+    format=change?{...format,...change}:undefined;
+    sync(); box.focus({preventScroll:true});
+  });
+  tools.align.hidden=true;
+  tools.toggles.find(b=>b.dataset.face==='italic')!.title='斜体（右键恢复自动判断）';
+  panel.oncontextmenu=e=>{
+    if((e.target as HTMLElement).dataset.face==='italic'){
+      e.preventDefault();format={...format};delete format.italic;sync();
+    }
+  };
+  const sync=()=>{
+    const value=box.value||box.placeholder;
+    const face={...baseFace(pick),...appearanceOf(score,wordPick(id,verse))?.text,...format,
+      italic:format?.italic??(score.rules?.autoPrefix!==false&&/\p{Nd}/u.test(value)&&/^[\p{P}\p{Nd}\s]+$/u.test(value))};
+    if(document.activeElement!==tools.font) tools.font.value=face.font??'';
+    if(document.activeElement!==tools.size) tools.size.value=String(face.size??14);
+    for(const b of tools.toggles)b.setAttribute('aria-pressed',String(!!face[b.dataset.face as keyof TextFace]));
+    const edge=elementFor(pick)?.getBoundingClientRect().right??rect.left-5;
+    const h=Math.max(30,(face.size??14)*1.5+5), width=Math.max(108,Math.min(340,edge,(face.size??14)*value.length+30));
+    Object.assign(box.style,{fontFamily:textFontStack(face.font??'Arial',score.textStyles?.lyric?.cjkFont??'SimSun'),
+      fontSize:(face.size??14)+'px',fontStyle:face.italic?'italic':'normal',fontWeight:face.bold?'bold':'normal',
+      textDecoration:[face.underline?'underline':'',face.strike?'line-through':''].join(' ').trim()||'none',
+      height:h+'px',width:width+'px',top:Math.max(0,rect.top+(rect.height-h)/2)+'px',left:Math.max(0,edge-width)+'px'});
+    panel.style.left=Math.max(0,Math.min(innerWidth-panel.offsetWidth-6,edge-width))+'px';
+    panel.style.top=(parseFloat(box.style.top)>panel.offsetHeight+5?parseFloat(box.style.top)-panel.offsetHeight-5:parseFloat(box.style.top)+h+5)+'px';
+  };
+  box.oninput = sync;
+  sync();
+  const finish = (action: 'accept' | 'cancel' | 'blur') => {
+    if(finished)return;
+    finished=true;
+    document.removeEventListener('pointerdown',outside,true);
+    panel.remove();
+    box.remove();
+    const value = box.value.trim() || (action === 'accept' && !word.prefix ? box.placeholder : '');
+    if (action === 'cancel' || value === (word.prefix ?? '') && original===format) {
+      if (action !== 'blur')
+        focus();
+      return;
+    }
+    if (graceHost(id) !== note)
+      return;
+    commit(() => {
+      verseFor(note, verse).prefix = value || undefined;
+      if(!value||original!==format)setTextAppearance(pick,value?format:undefined);
+      selection = value ? pick : wordPick(id, verse);
+      selectedItems = null;
+    }, '', action !== 'blur');
+  };
+  box.setAttribute('aria-label', '歌词前缀');
+  box.onkeydown = e => {
+    e.stopPropagation();
+    if(e.isComposing||e.keyCode===229)return;
+    if((e.ctrlKey||e.metaKey)&&['b','i','u'].includes(e.key.toLowerCase())){
+      e.preventDefault();tools.toggles['biu'.indexOf(e.key.toLowerCase())].click();return;
+    }
+    if (['Escape', 'Enter', 'Tab'].includes(e.key)) {
+      e.preventDefault();
+      finish(e.key === 'Escape' ? 'cancel' : 'accept');
+    }
+  };
+  const outside=(e:Event)=>{if(e.target!==box&&!panel.contains(e.target as Node)) finish('blur');};
+  document.addEventListener('pointerdown',outside,true);
+  panel.onkeydown=e=>{
+    e.stopPropagation();
+    if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();finish('cancel');}
+    else if(e.key==='Enter'&&!e.defaultPrevented){e.preventDefault();box.focus();}
+  };
+  panel.addEventListener('focusout',box.onblur=()=>queueMicrotask(()=>{if(!finished&&document.activeElement!==box&&!panel.contains(document.activeElement))finish('blur');}));
+  document.body.append(box);
+  box.focus();
+  box.select();
+}
+
+function addWordPart(part: 'open' | 'close' | 'prefix') {
+  const targets = wordTargets();
+  if (!targets.length)
+    return;
+  const { token, verse } = targets[0];
+  if (part === 'prefix' && targets.length === 1)
+    return editPrefix(token.note.id, verse);
+  commit(() => {
+    if (part === 'prefix') {
+      for (const t of targets)
+        verseFor(t.token.note, t.verse).prefix ??= t.verse + '.';
+      return;
+    }
+    const numbers = targets.filter(t => t.token === token).map(t => t.verse), top = Math.min(...numbers);
+    const row = verseFor(token.note, top);
+    row.brace = row.brace && row.brace !== part ? 'both' : part;
+    row.rows = Math.max(2, Math.max(...numbers) - top + 1);
+    selection = { kind: 'lyric-hyphen', id: token.note.id, verse: top, part };
+    selectedItems = null;
+  });
+}
+
+const deskTools:[string,string,string[],()=>void][]=[
+  ['tutorial','数谱教程乐谱',[],()=>replace(tutorialScore(),true)],
+  ['home-tools','新建与打开…',[],homeTools],
+  ['repeat-edit','重复上一操作',['D'],repeatPrevious],
+  ['jump','快速跳转…',['Ctrl+J'],jumpBox],
+  ['resources','检查工程资源…',[],()=>void checkResources()],
+  ['presentation','演示视图',['F8'],presentation],
+  ['find-replace','替换…',['Ctrl+Shift+F'],()=>findMusic(undefined,true)],
+  ['find-music','查找与替换…',['Ctrl+F'],findMusic],
+  ['next-match','下一处匹配',['F3'],()=>moveMatch?moveMatch(1):findMusic()],
+  ['prev-match','上一处匹配',['Shift+F3'],()=>moveMatch?moveMatch(-1):findMusic()],
+  ['back-edit','上一个编辑位置',['Ctrl+Alt+Z'],()=>revisit('edit',-1)],
+  ['next-edit','下一个编辑位置',['Ctrl+Alt+Shift+Z'],()=>revisit('edit',1)],
+  ['back-selection','上一个选区',[],()=>revisit('selection',-1)],
+  ['next-selection','下一个选区',[],()=>revisit('selection',1)],
+  ['recent-selection','选择历史…',[],showTrail],
+  ['reset-looks','清除局部格式',[],()=>resetLooks('all')],
+  ['partial-reset','分别恢复外观…',[],partialReset],
+  ['inspect-view','校对高亮…',[],reviewOptions],
+  ['ranges','声部音域…',[],voiceRanges],
+  ['recent-marks','最近使用的符号…',[],recentOptions],
+  ['recovery-list','恢复记录…',[],()=>void recoveryPanel().catch(reportToolError)],
+  ['reset-settings','恢复默认设置…',[],openResetCenter],
+  ['personal-backup','备份个人设置…',[],()=>resetCenter.backup()],
+  ['personal-restore','从备份恢复个人设置…',[],restorePersonal],
+  ['diagnostics','复制诊断信息',[],copyDiagnostics],
+  ['feedback','问题反馈',[],()=>window.open('https://github.com/zgqsine/shupu/issues','_blank','noopener,noreferrer')]
+];
 const commands: Record<string, Command> = {
+  ...Object.fromEntries(deskTools.map(([id,,,run])=>[id,{run}])),
+  ...Object.fromEntries(['lyric','expression','name','dynamic','melody','rhythm','symbol','explanation','comment'].map((id,i)=>['find-'+id,{run:()=>findMusic(i)}])),
+  'restore-panels':{run:()=>document.dispatchEvent(new Event('restore-panels'))},
+  'shape-panel':{run:()=>{workbench.setPanel('palette');const el=document.querySelector<HTMLButtonElement>('[data-detach-shapes]');if(!el?.closest('.floating-shapes'))el?.click();else el.focus();}},
+  'sf-import':{run:()=>{if(!get<HTMLDialogElement>('mix-panel').open)button('mixer').click();button('soundfont-import').click();}},
+  'score-info':{run:()=>{selection={kind:'header',field:'title'};selectedItems=range=null;unfocused=false;render(false);workbench.setPanel('properties');locateSelected(false);}},
+  'bar-remove':{run:()=>editSelectedMeasures('delete'),enabled:()=>!input},
+  'select-all':{run:()=>selectAllElements()},
+  'measure-before':{run:()=>editSelectedMeasures('before'),enabled:()=>!input},
+  'measure-after':{run:()=>editSelectedMeasures('after'),enabled:()=>!input},
+  'mode':{run:()=>mode(input&&repitch||!input)},
+  'repitch':{run:()=>mode(!(input&&repitch),true)},
+  'tie-key':{run:()=>shortcutTie()},'slur-key':{run:()=>shortcutSlur(false)},'line-phrase':{run:()=>shortcutSlur(false,'phrase')},'line-bow':{run:()=>shortcutSlur(false,'bow')},'line-legato':{run:()=>shortcutSlur(false,'legato')},
+  'repeat-edit':{run:repeatPrevious,enabled:()=>!!lastAction&&lastAction.enabled?.()!==false},
+  ...Object.fromEntries(Object.keys(shapes).map(id=>['draw:'+id,{run:()=>startDraw(id)}])),
+  'attach-text': {run:()=>startDraw('text','attach')},'attach-image':{run:()=>startDraw('image','attach')},
+  'word-prefix-add':{run:()=>addWordPart('prefix'),enabled:()=>!!wordTargets().length},
+  'word-open':{run:()=>addWordPart('open'),enabled:()=>!!wordTargets().length},
+  'word-close':{run:()=>addWordPart('close'),enabled:()=>!!wordTargets().length},
+  'words-combine':{run:()=>button('combine-words').click(),enabled:()=>wordTargets().length>1},
+  'words-split':{run:()=>button('split-word').click(),enabled:()=>wordTargets().length===1},
+  'shape-group':{run:()=>groupGraphics(true)},'shape-ungroup':{run:()=>groupGraphics(false)},
+  'shape-save':{run:()=>saveGraphic()},
+  'fold-bars':{run:()=>foldSelection(true)},'unfold-bars':{run:()=>foldSelection(false)},
+  'word-notes': { run: () => relatedWords(true) },
+  'note-words': { run: () => relatedWords(false) },
+  'note-row': { run: () => relatedWords(false,true) },
+  'locate-selection': {run: () => locateSelected(false), enabled:()=>player.active||!unfocused},
+  'fit-selection': {run: () => locateSelected(true), enabled:()=>player.active||!unfocused},
   'style-save': relay('style-save'),
+  'page-text': { run: () => startDraw('text', 'page') },
+  'beat-text': { run: () => startDraw('text', 'beat') },
+  'row-text': { run: () => beginObjectPlacement('text', 'row') },
+  'page-image': { run: () => startDraw('image', 'page') },
+  'beat-image': { run: () => startDraw('image', 'beat') },
+  ...Object.fromEntries(gapSymbols.map(({ direction, exact, entry }) => [entry.command, {
+    run: () => insertDirectionalGap(direction as Direction, exact),
+    enabled: () => !!directionalGapForSelection(direction as Direction)
+  }])),
   'style-load': relay('style-load'),
   'shortcut-export': relay('shortcut-export'),
   'shortcut-import': relay('shortcut-import'),
@@ -8428,13 +13252,23 @@ const commands: Record<string, Command> = {
   layout: { run: () => workbench.setPanel('layout') },
   'page-layout': { run: () => openFormatting() },
   'score-navigation': { run: () => {
-    field('nav-search').value = '';
-    get('nav-order').hidden = true;
-    navigationEntries = collectNavigation();
-    drawNavigation();
-    navigationDialog.showModal();
+    drawNavigation();if(!navigationDialog.open)navigationDialog.show();field('nav-search').focus();
   } },
+  'chord-mode': { run: () => button('chord').click(), enabled: () => !unfocused && selection?.kind !== 'span' && selection?.kind !== 'mark' },
   'chord-symbol': { run: openChordSymbol, enabled: () => !input && (!unfocused || selection?.kind === 'chord-symbol') },
+  explanation:{run:()=>editTimeMark(undefined,true), enabled:()=>!!timedTargets().length},
+  'beat-comment': { run: () => editTimeMark(), enabled: () => !!timedTargets().length },
+  'anchor-guides': {
+    run: () => {
+      showAnchorGuides = !showAnchorGuides;
+      if (showAnchorGuides) paintAnchorGuides();
+      else clearGuides();
+      for (const control of document.querySelectorAll('button[data-command="anchor-guides"]'))
+        control.setAttribute('aria-pressed', String(showAnchorGuides));
+      focus();
+    },
+    pressed: () => showAnchorGuides
+  },
   'route-mark': { run: addRouteMark, enabled: () => !input },
   ...Object.fromEntries(['dc', 'ds', 'fine', 'segno', 'coda', 'tocoda'].map(kind =>
     ['route:' + kind, { run: () => addRouteMark(kind as RouteKind), enabled: () => !input }])),
@@ -8459,12 +13293,35 @@ const commands: Record<string, Command> = {
     else openMeasureProperties();
   }, enabled: () => !input },
   'measure-context': { run: () => { if (contextMeasure) openMeasureProperties(contextMeasure.index, contextMeasure.lane); } },
-  copy: { run: () => copySelection(false), enabled: () => !unfocused },
+  copy: { run: () => copySelection(false), enabled: () => !unfocused && (!input || hasBatchSelection() || customSymbolSelected()) },
   'copy-structure': { run: () => copySelection(false, true), enabled: () => !!selectedMeasureBlock() },
-  cut: { run: () => copySelection(true), enabled: () => !unfocused },
-  paste: { run: pasteSelection, enabled: () => (!!scoreClipboard || !!lyricClipboard) && !unfocused },
+  'clipboard-history': { run: openClipboardHistory },
+  'symbol-import': { run: () => button('symbol-import').click() },
+  'symbol-import-folder': { run: () => button('symbol-import-folder').click() },
+  'symbol-manage': { run: () => button('symbol-manage').click() },
+  'symbol-pack-import': { run: () => button('symbol-pack-import').click() },
+  'symbol-export': { run: () => button('symbol-export').click() },
+  'toolbar-display': { run: () => button('toolbar-display').click() },
+  'density-standard':{run:()=>{preferences.density='standard';saveInterfaceChoice();}},
+  'density-compact':{run:()=>{preferences.density='compact';saveInterfaceChoice();}},
+  'play-options': { run: () => setTimeout(()=>{
+    const menu=get<HTMLDetailsElement>('toolbar-playback-settings');
+    if(menu.hidden){
+      menu.hidden=false;
+      const close=()=>{if(!menu.open){menu.hidden=true;menu.removeEventListener('toggle',close);}};
+      menu.addEventListener('toggle',close);
+    }
+    menu.open=true;
+  }) },
+  'inspiration-all': { run: () => button('inspiration-all').click() },
+  'paste-special': { run: openPasteSpecial, enabled: () => !!availablePasteFamilies().length },
+  'swap-clipboard': { run: swapWithClipboard, enabled: () => !!passageBounds() && !!scoreClipboard?.whole && !lyricClipboard },
+  cut: { run: () => copySelection(true), enabled: () => !unfocused && effectivePicks().some(canCutElement) && (!input || hasBatchSelection() || customSymbolSelected()) },
+  paste: { run: pasteSelection, enabled: () => !!scoreClipboard?.pageObjects?.length || (!!scoreClipboard || !!lyricClipboard) && !unfocused },
   'copy-rhythm': { run: copySelectedRhythm, enabled: () => !unfocused && !!rhythmRange() },
-  'paste-rhythm': { run: pasteSelectedRhythm, enabled: () => !unfocused && !!rhythmClipboard && !!tokenAt() },
+  'paste-rhythm': { run: pasteSelectedRhythm, enabled: () => !unfocused && !!rhythmClipboard && !!cursor.lane && (!atScoreEnd() || hasBatchSelection()) },
+  'paste-rhythm-template': { run: pasteRhythmTemplate, enabled: () => !unfocused && !!rhythmClipboard },
+  'make-placeholder': { run: convertToPlaceholder, enabled: () => !unfocused },
   'select-similar': { run: () => similarSelection(), enabled: () => !!selection || !!selectedItems?.length || !!signSelection },
   'context-similar': { run: () => { if (contextSimilar) similarSelection(contextSimilar); } },
   'copy-lyric-text': { run: copyLyricText, enabled: () => !unfocused },
@@ -8481,15 +13338,21 @@ const commands: Record<string, Command> = {
   'reset-spacing': { enabled: () => !!score.spacing, run: () => commit(() => { delete score.spacing; }) },
   properties: { run: () => workbench.setPanel('properties') },
   search: { run: () => workbench.search() },
+  'right-dock': {run:()=>workbench.docks.toggle('right')},
+  'reset-docks': {run:()=>document.dispatchEvent(new Event('reset-docks'))},
   sidebar: { run: () => workbench.toggleSidebar() },
   fit: relay('fit'),
   transport: { run: togglePlayback },
-  'export-xml': { run: launchExport },
-  delete: { run: () => input && !customSymbolSelected() ? inputDelete(false) : clear(), enabled: () => input || effectivePicks().some(pick => pick.kind !== 'generated-tie') },
+  'export-xml': { run: () => launchExport() },
+  'export-jpwabc': { run: () => launchExport(undefined, true) },
+  delete: { run: () => input && !hasBatchSelection() && !customSymbolSelected() ? inputDelete(false) : clear(),
+    enabled: () => !blockedByInputMode('delete') && (input && !hasBatchSelection() || effectivePicks().some(pick => canDeleteElement(pick, canDeleteSignature))) },
   'edit-element': {
-    enabled: () => !!editableSelection() || selection?.kind === 'chord-symbol' || selection?.kind === 'route',
+    enabled: () => !!editableSelection() || selection?.kind === 'chord-symbol' || selection?.kind === 'route' ||
+      selection?.kind === 'page-object' && pageObject(selection.id)?.kind === 'text',
     run: () => {
       const pick = selection ?? selectedItems?.at(-1);
+      if (pick?.kind === 'page-object') { editPageText(pick.id); return; }
       if (pick?.kind === 'chord-symbol') { openChordSymbol(); return; }
       if (pick?.kind === 'route') { workbench.setPanel('properties'); return; }
       if (pick?.kind === 'mark' && pick.field === 'lyric') {
@@ -8517,7 +13380,7 @@ for (const [first, second] of [[1, 2], [1, 3], [2, 3]])
 function boundaryIndex(style?: BarStyle) {
   if (selection?.kind === 'barline' || selection?.kind === 'break') return selection.index;
   if (selection?.kind === 'ending') return (score.endings?.[selection.index]?.end ?? selectedMeasures().end) + 1;
-  const measure = prepared.measures.find(item => cursor.at < item.end)!;
+  const measure = prepared.measures.find(item => cursor.at < item.end) ?? prepared.measures.at(-1)!;
   return measure.index + (style === 'repeat-start' ? 0 : 1);
 }
 function legalBar(style: BarStyle) {
@@ -8560,8 +13423,7 @@ function applyBreak(value?: Boundary['break']) {
   });
 }
 function previousToken(token: Token) {
-  const lane = prepared.byLane.get(token.note.lane) ?? [];
-  return lane[lane.indexOf(token) - 1];
+  return ensureTokenIndex().previous.get(token);
 }
 function effectiveBeam(token: Token) {
   const prev = previousToken(token);
@@ -8569,14 +13431,14 @@ function effectiveBeam(token: Token) {
     prev?.measure === token.measure && prev.note.beam ? prev.note.beam : beamMode(token));
 }
 function beamTargets(mode: BeamMode) {
-  if (input || !hasNoteTarget()) return [];
+  if (input && !hasBatchSelection() || !hasNoteTarget()) return [];
   return noteTargets().filter(token => {
     if (!token.bars) return false;
     if (mode === 'auto' || mode === 'isolated') return true;
     const prev = previousToken(token);
     const shared = prev && prev.measure === token.measure && tickEnd(prev) === token.at && prev.tuplet?.id === token.tuplet?.id
       ? Math.min(prev.bars, token.bars) : 0;
-    return shared >= (mode === 'one' ? 2 : mode === 'two' ? 3 : mode === 'three' ? 4 : 1);
+    return shared >= (mode === 'one' ? 2 : mode === 'two' ? 3 : mode === 'three' ? 4 : mode === 'four' ? 5 : 1);
   });
 }
 function applyBeam(mode: BeamMode) {
@@ -8629,7 +13491,14 @@ function appearanceTarget() {
   const token = tokenAt();
   return input || unfocused ? null : selection ?? (token ? { kind: 'pitch', id: token.note.id, at: token.at, index: pitchIndex(token) } as const : null);
 }
-const usesLayout = (pick: ElementSelection) => !['break', 'pitch', 'extension', 'grace'].includes(pick.kind);
+const sameAsFullSelection = oncePerRead(() => {
+  const scope = scopedTypes();
+  if (!scope) return false;
+  if (!scope.types.size) return true;
+  const overall = new Set(rawSelectedPicks().map(appearanceKey));
+  const active = selectedPicks();
+  return active.length === overall.size && active.every(pick => overall.has(appearanceKey(pick)));
+});
 function courtesyTargets(picks: ElementSelection[]) {
   return picks.flatMap(pick => {
     const token = pick.kind === 'pitch' ? pickToken(pick) : pick.kind === 'mark' && pick.field === 'accidental' ? markedToken(pick.id) : undefined;
@@ -8643,7 +13512,7 @@ type StackedPick = {
   system: boolean; group?: string;
 };
 function layerTargets(picks: ElementSelection[]): StackedPick[] {
-  const supported = picks.some(pick => pick.kind === 'custom-symbol' || pick.kind === 'chord-symbol' ||
+  const supported = picks.some(pick => pick.kind === 'time-mark' || pick.kind === 'custom-symbol' || pick.kind === 'chord-symbol' ||
     pick.kind === 'tempo-mark' || pick.kind === 'tempo-line' || pick.kind === 'ending' || pick.kind === 'route' || isDynamic(pick) || pick.kind === 'mark' &&
     !['lyric', 'lyric-extension', 'accidental', 'interNoteText'].includes(pick.field));
   if (!supported) return [];
@@ -8665,10 +13534,13 @@ function layerMoves(picks: ElementSelection[], direction: -1 | 1, targets = laye
   const selectedGroups = new Set(targets.flatMap(target => target.group && selected.has(appearanceKey(target.pick)) ? [target.group] : []));
   const isPicked = (target: StackedPick) => selected.has(appearanceKey(target.pick)) || !!target.group && selectedGroups.has(target.group);
   const ordered = targets.filter(isPicked).sort((a, b) => a.rank - b.rank);
+  if (ordered.length === targets.length) return [];
+  const byRow = new Map<Element, StackedPick[]>();
+  for (const target of targets) if (!isPicked(target)) { const list = byRow.get(target.row) ?? []; list.push(target); byRow.set(target.row, list); }
   const moved = new Map<string, { pick: ElementSelection; rank: number }>();
   for (const [index, item] of ordered.entries()) {
     if (moved.has(appearanceKey(item.pick))) continue;
-    const neighbors = targets.filter(target => target.row === item.row && target.side === item.side &&
+    const neighbors = (byRow.get(item.row) ?? []).filter(target => target.side === item.side &&
       (item.pick.kind !== 'ending' && target.pick.kind !== 'ending' || item.system && target.system) &&
       target.left < item.right && target.right > item.left && !isPicked(target) &&
       (target.rank - item.rank) * direction > 0).sort((a, b) => (a.rank - b.rank) * direction);
@@ -8705,6 +13577,8 @@ button('mark-layer-reset').onclick = () => {
 
 function arcSideTargets(picks: ElementSelection[]) {
   return picks.filter(pick => {
+    if (!['mark', 'time-mark', 'custom-symbol', 'tempo-mark', 'tempo-line', 'chord-symbol', 'span', 'ending', 'route'].includes(pick.kind)) return false;
+    if (pick.kind === 'mark' && ['lyric', 'lyric-extension', 'accidental', 'interNoteText'].includes(pick.field)) return false;
     const element = elementFor(pick);
     return appearanceOf(score, pick)?.arcSide || element?.hasAttribute('data-long-arc-placement') ||
       element?.querySelector('[data-long-arc-placement]');
@@ -8718,12 +13592,44 @@ selectField('mark-arc-side').onchange = () => {
       arcSide: side === 'inside' || side === 'outside' ? side : undefined });
   }, '', false);
 };
+function inkTargets(picks:ElementSelection[]){
+  return picks.filter(p=>p.kind!=='layout-gap'&&p.kind!=='break'&&(p.kind!=='page-object'||pageObject(p.id)?.kind==='text'));
+}
+function paintPicks(all:boolean,color?:string){
+  const picks=inkTargets(all?rawSelectedPicks():effectivePicks());
+  if(!picks.length)return;
+  planRepeat({label:'设置元素颜色',run:()=>paintPicks(false,color)});
+  commit(()=>{for(const p of picks)updateAppearance(p,{...appearanceOf(score,p),color});},propertyFeedback(picks),false);
+}
+function makeInkRow(id:string,all:boolean){
+  const row=get(id);
+  const tool=inkControl('元素颜色',value=>paintPicks(all,value));row.append(tool.button);
+  return (picks:ElementSelection[],hide=false)=>{
+    const colors=inkTargets(picks).map(p=>appearanceOf(score,p)?.color);
+    row.hidden=hide||!colors.length;
+    tool.update(colors[0],colors.some(v=>v!==colors[0]));
+  };
+}
+const elementInk=makeInkRow('element-ink',false),selectionInk=makeInkRow('selection-ink',true);
+const textBoxes=(picks:ElementSelection[])=>picks.flatMap(p=>{
+  const item=p.kind==='page-object'?pageObject(p.id):undefined;
+  return item?.kind==='text'&&!item.shape?[item]:[];
+});
+const boxInk=inkControl('文本框底色',ink=>{
+  const boxes=textBoxes(effectivePicks());
+  if(boxes.length)commit(()=>{for(const item of boxes)item.textBackground=ink;});
+},'',true);
+get('box-ink').append(boxInk.button);
 function renderBoundaryProperties() {
   const picks = effectivePicks();
   const pick = picks.length === 1 ? picks[0] : undefined;
   const namePicks = picks.filter((p): p is LaneNamePick => p.kind === 'lane-name');
   const allNames = namePicks.length > 0 && namePicks.length === picks.length;
   get('appearance-properties').hidden = !picks.length;
+  elementInk(picks,sameAsFullSelection());
+  const boxes=textBoxes(picks);
+  get('box-ink').hidden=!boxes.length||boxes.length!==picks.length;
+  boxInk.update(boxes[0]?.textBackground,boxes.some(b=>b.textBackground!==boxes[0]?.textBackground));
   const courtesy = courtesyTargets(picks);
   get('courtesy-accidental-row').hidden = input || !courtesy.length || !picks.every(pick => pick.kind === 'pitch' || pick.kind === 'mark' && pick.field === 'accidental');
   displayCheck(field('courtesy-accidental'), courtesy.map(pitch => !!pitch.courtesy));
@@ -8741,10 +13647,12 @@ function renderBoundaryProperties() {
   get('independent-name-position-label').hidden = !allNames;
   displayCheck(field('independent-name-position'), namePicks.map(p => appearanceOf(score, p)?.independentPosition !== false));
   renderStaffBracketProperties();
+  renderLocalBar(pick);
   const appearance = picks.map(p => appearanceOf(score, p));
   displayCheck(field('element-visible'), appearance.map(value => value?.visible !== false));
   displayCheck(field('element-layout'), appearance.map(value => value?.layout !== false));
-  get('element-layout-label').hidden = !picks.length || !picks.every(usesLayout);
+  field('element-visible').closest('label')!.hidden = sameAsFullSelection();
+  get('element-layout-label').hidden = !picks.length || !picks.every(usesLayout) || sameAsFullSelection();
   const layers = layerTargets(picks);
   const moveUp = layers.length > 0 && layerMoves(picks, -1, layers).length > 0;
   const moveDown = layers.length > 0 && layerMoves(picks, 1, layers).length > 0;
@@ -8758,7 +13666,8 @@ function renderBoundaryProperties() {
   button('mark-layer-up').disabled = !moveUp;
   button('mark-layer-down').disabled = !moveDown;
   button('mark-layer-reset').disabled = !customLayer;
-  button('reset-placement').hidden = !picks.every(canPosition) || !picks.some((pick, i) => {
+  button('reset-placement').hidden = !picks.every(pick => canPosition(pick) &&
+    (pick.kind !== 'page-object' || pageObject(pick.id)?.mode !== 'page')) || !picks.some((pick, i) => {
     if (pick.kind === 'pitch' || pick.kind === 'extension') return rhythmPosition(pick).x;
     const p = appearance[i]?.placement;
     return picks.length === 1 && isLine(pick) && pickedEndpoint ? p?.[pickedEndpoint] ||
@@ -8799,7 +13708,7 @@ field('independent-name').onchange = () => {
       const bar = laneNameBar(pick);
       const lane = primaryLanes().find(row => row.id === pick.lane);
       if (!bar || !lane) continue;
-      if (independent) (bar.localNames ??= {})[lane.id] ??= { content: lane.shortName || lane.name, text: structuredClone(lane.shortNameText) };
+      if (independent) (bar.localNames ??= {})[lane.id] ??= { content: laneNameValue(lane,'shortName'), text: structuredClone(lane.shortNameText) };
       else if (bar.localNames) {
         delete bar.localNames[lane.id];
         if (!Object.keys(bar.localNames).length) delete bar.localNames;
@@ -8815,13 +13724,8 @@ field('independent-name-position').onchange = () => {
       const current = appearanceOf(score, pick);
       if ((current?.independentPosition !== false) === independent) continue;
       const lane = score.lanes.find(lane => lane.id === pick.lane)!;
-      const alreadyLinked = Object.entries(score.appearance ?? {}).some(([key, value]) => {
-        if (value.independentPosition !== false) return false;
-        const [kind, id] = JSON.parse(key);
-        return kind === 'lane-name' && id === lane.id;
-      });
-      updateAppearance(pick, { ...current, independentPosition: independent ? undefined : false,
-        placement: !independent && alreadyLinked ? lane.sharedNamePlacement : current?.placement });
+      const shared=(pick.field==='name'?lane.fullPlacement:lane.shortPlacement)??lane.sharedNamePlacement;
+      updateAppearance(pick, { ...current, independentPosition: independent, placement: independent?current?.placement:shared });
     }
   }, '', false);
 };
@@ -8829,12 +13733,32 @@ for (const [id, key] of [['element-visible', 'visible'], ['element-layout', 'lay
   const picks = effectivePicks().filter(pick => key !== 'layout' || usesLayout(pick));
   if (!picks.length) return;
   const value = field(id).checked;
+  planRepeat({label:'设置外观',run:()=>repeatLook(key,value)});
   commit(() => {
-    for (const element of picks) updateAppearance(element, { ...appearanceOf(score, element), [key]: value });
-  }, '', false);
+    for (const element of picks) manualLook(element,key,value);
+  }, propertyFeedback(picks), false);
+};
+for (const [id, key] of [['selection-visible', 'visible'], ['selection-layout', 'layout'], ['selection-playback', 'playback']] as const) {
+  field(id).onchange = () => {
+    const all=rawSelectedPicks();
+    const picks=key==='playback'?playbackTargets(all):all.filter(p=>key!=='layout'||usesLayout(p));
+    if(!picks.length)return;
+    const value = field(id).checked;
+    if(key!=='playback')planRepeat({label:'设置外观',run:()=>repeatLook(key,value)});
+    commit(() => picks.forEach(pick => manualLook(pick,key,value)), propertyFeedback(picks,all.length), false);
+  };
+}
+selectField('rhythm-detail-dot-count').onchange = () => {
+  const value=Number(selectField('rhythm-detail-dot-count').value);
+  if([0,1,2,3].includes(value))editDetailDots(rhythmDetails('dot'),value);
+};
+for(const [id,direction,merge] of [['beam-join-left',-1,true],['beam-join-right',1,true],['beam-split-left',-1,false],['beam-split-right',1,false]] as const) button(id).onclick=()=>editBeamBoundary(direction,merge);
+field('folio-label').onchange = () => {
+  const pick=propertyPick(); if(pick?.kind!=='folio')return;
+  commit(()=>{const page=(score.pageLayouts??={})[pick.index]??={}; const value=field('folio-label').value.trim(); if(value)page.folioLabel=value;else delete page.folioLabel;},'',false);
 };
 button('reset-placement').onclick = () => {
-  const picks = positionTargets(effectivePicks());
+  const picks = positionTargets(effectivePicks()).filter(pick => pick.kind !== 'page-object' || pageObject(pick.id)?.mode !== 'page');
   if (!picks.length) return;
   commit(() => {
     for (const element of picks) {
@@ -8845,6 +13769,11 @@ button('reset-placement').onclick = () => {
           delete look.placement;
           updateAppearance(item.target, look);
         } else delete score.columns?.[element.at];
+        continue;
+      }
+      if (element.kind === 'page-object') {
+        const item = pageObject(element.id);
+        if (item) { item.x = 0; item.y = item.mode === 'beat' ? -18 : 0; }
         continue;
       }
       const updated = { ...appearanceOf(score, element) };
@@ -8886,18 +13815,28 @@ commands['ornament:trill-wave'] = { enabled: hasSpanTarget, run: () => addOrname
 commands['tremolo-pair'] = { enabled: hasSpanTarget, run: () => addSpan('tremolo') };
 for (const kind of ['tie', 'slur', 'crescendo', 'diminuendo', 'slide'] as const)
   commands[kind] = { enabled: () => hasSpanTarget() || (kind === 'tie' || kind === 'slur') && gracePicks().length > 0, run: () => addSpan(kind) };
-for (const type of BRACKET_TYPES) commands['staff-bracket:' + type] = {
+for(const [id,definition] of builtinSymbols){
+  commands['tech:'+id]={
+    enabled:()=>customPlacements(definition).some(({token,grace})=>!id.startsWith('roll-')||((grace??token?.note)?.pitches.length??0)>1),
+    run:()=>insertCustomSymbol(definition)
+  };
+}
+for(const use of ['syllable','phrase','bow','legato'] as const) commands[use==='legato'?'slur':use]={
+    enabled:()=>input || hasSpanTarget() || gracePicks().length>0,
+    run:()=>input&&!hasBatchSelection()?shortcutSlur(false,use):addSpan('slur',undefined,use)
+  };
+  for (const type of BRACKET_TYPES) commands['staff-bracket:' + type] = {
   enabled: () => !input && !unfocused && !!systemAtIndex(systemFocus) && (!!systemLane || !selection || selection.kind === 'pitch'),
   run: () => addStaffBracket(type)
 };
 for (const name of dynamicSymbols) commands['dynamic:' + name] = {
-  enabled: () => textMarkTargets('dynamic').length > 0,
-  run: () => applyTextMark('dynamic', name, true)
+  enabled: () => timedTargets().length > 0,
+  run: () => addTimedDynamic(name)
 };
 
 const inputArticulations = ['staccato', 'accent', 'fermata', 'tenuto'] as const;
 const inputMarkLabels = new Map(symbolGroups.flatMap(group => group.entries.map(entry => [entry.command, entry.title])));
-const canQueueInputMark = () => input && !graceEdit && !unfocused && !inline;
+const canQueueInputMark = () => input && !hasBatchSelection() && !customSymbolSelected() && !graceEdit && !unfocused && !inline;
 function consumeInputMarks(note?: Note) {
   if (note) {
     for (const key of inputArticulations) if (pendingMarks.has(key)) note[key] = true;
@@ -8935,12 +13874,16 @@ function addTextAtCursor(key: 'text' | 'interNoteText' | 'rehearsal') {
   if (!token) return;
   const extension = targets[0].extension;
   const existing = extension === undefined && token.continuation ? undefined : noteTextValue(token.note, key, extension);
+  if(key==='rehearsal'){
+    startText({kind:'mark',field:key,id:token.note.id,extension},undefined,existing?undefined:token);
+    return;
+  }
   if (existing && targets.length === 1) { startText({ kind: 'mark', field: key, id: token.note.id, extension }); return; }
   const dialog = get<HTMLDialogElement>('add-text');
   get('add-text-title').textContent = `添加${markNames[key]}`;
   get('add-text-side-row').hidden = key !== 'interNoteText';
   selectField('add-text-side').value = 'left';
-  field('add-text-value').value = key === 'rehearsal' ? 'A' : '';
+  field('add-text-value').value = '';
   dialog.returnValue = '';
   dialog.onclose = () => {
     const next = field('add-text-value').value.trim();
@@ -8959,8 +13902,35 @@ function addTextAtCursor(key: 'text' | 'interNoteText' | 'rehearsal') {
   dialog.showModal();
 }
 
+let pageTextSession: ReturnType<typeof openPageTextEditor> | undefined;
 const desk = get('desk');
-let zoom: number | 'fit' = defaultZoom();
+desk.addEventListener('wheel',interruptFollow,{passive:true});
+desk.addEventListener('touchmove',interruptFollow,{passive:true});
+desk.addEventListener('pointerdown',e=>{
+  const r=desk.getBoundingClientRect();
+  if(e.clientX-r.left>=desk.clientWidth||e.clientY-r.top>=desk.clientHeight)interruptFollow();
+});
+let pageFrame=0;
+function schedulePageNumber(){
+  if(pageFrame)return;
+  pageFrame=requestAnimationFrame(()=>{
+    pageFrame=0;
+    const pages=get('score').getElementsByClassName('sheet'), frame=desk.getBoundingClientRect();
+    let l=0,r=pages.length-1;
+    const horizontal=pageViewControl.value==='horizontal';
+    while(l<r){
+      const mid=(l+r)>>1, rect=pages[mid].getBoundingClientRect();
+      if(horizontal?rect.right<frame.left+desk.clientWidth*.35:rect.bottom<frame.top+desk.clientHeight*.35)l=mid+1;
+      else r=mid;
+    }
+    get('page-count').textContent=(l+1)+' / '+pages.length+' 页';
+  });
+}
+desk.addEventListener('scroll',schedulePageNumber,{passive:true});
+let viewChoice='';
+const tutorialPage=()=>score.title==='数谱教程乐谱'&&score.measures.length>=18;
+const initialZoom=()=>tutorialPage()?'fit' as const:defaultZoom();
+let zoom: number | 'fit' = initialZoom();
 let zoomPercent = 100;
 let previousPaperWidth = 0;
 let previousPaperHeight = 0;
@@ -8971,9 +13941,14 @@ const pageViewControl = selectField('page-view');
 pageViewControl.value = preferences.view;
 function updateZoom() {
   const scoreView = get('score');
+  const oldZoom = zoomPercent;
   const { pixelWidth: paperWidth, pixelHeight: paperHeight } = paperSize(score);
   previousPaperWidth = paperWidth;
   previousPaperHeight = paperHeight;
+  const desired=viewChoice||preferences.view;
+  const readable=tutorialPage()&&!viewChoice&&desk.clientWidth < paperWidth*1.5+64;
+  pageViewControl.value=(!viewChoice&&innerWidth<1150||readable||innerWidth<650&&desired==='spread')?'single':desired;
+  schedulePageNumber();
   const spread = pageViewControl.value === 'spread';
   const horizontal = pageViewControl.value === 'horizontal';
   scoreView.classList.toggle('spread', spread);
@@ -8989,7 +13964,13 @@ function updateZoom() {
   button('zoom-out').disabled = zoomPercent <= minimumZoom;
   button('zoom-in').disabled = zoomPercent >= maximumZoom;
   button('fit').setAttribute('aria-pressed', String(zoom === 'fit'));
+  button('fit').title=horizontal?'适应页面高度':'适应页面宽度';
   positionEditor();
+  pageTextSession?.position();
+  if (showAnchorGuides && oldZoom !== zoomPercent) {
+    clearGuides();
+    paintAnchorGuides();
+  } else scheduleGuideRefresh();
 }
 function setDeskZoom(percent: number) {
   const next = Math.min(maximumZoom, Math.max(minimumZoom, percent));
@@ -9002,12 +13983,105 @@ function setDeskZoom(percent: number) {
   desk.scrollLeft = centerX * zoomPercent / previous - desk.clientWidth / 2;
   desk.scrollTop = centerY * zoomPercent / previous - desk.clientHeight / 2;
 }
+let locatorRun = 0;
+function locatorNodes() {
+  const picks = effectivePicks();
+  const nodes = picks.flatMap(pick => indexedElements().get(appearanceKey(pick)) ?? []);
+  if (!nodes.length && !unfocused && (input || graceEdit)) {
+    const caret = get('score').querySelector<SVGElement>('.input-cursor');
+    return caret ? [caret] : [];
+  }
+  if (!nodes.length && !unfocused) {
+    const token = tokenAt();
+    return token ? indexedElements().get(appearanceKey(rhythmPick(token, token.at))) ?? [] : [];
+  }
+  return [...new Set(nodes)].filter(node=>node.isConnected);
+}
+function locateSelected(fit: boolean) {
+  if(player.active&&playhead){
+    followInterrupted=false;framePlayback(fit,true);
+    playhead.animate([{strokeWidth:5,opacity:.5},{strokeWidth:2,opacity:1}],{duration:450});
+    return;
+  }
+  if (unfocused) return;
+  const run = ++locatorRun;
+  document.querySelector('.focus-locator-layer')?.remove();
+  const measure = () => {
+    const frame=desk.getBoundingClientRect(), x=desk.scrollLeft, y=desk.scrollTop;
+    const nodes=locatorNodes();
+    const boxes=nodes.flatMap(node=>{
+      const r=node.getBoundingClientRect();
+      if(!r.width&&!r.height)return [];
+      const padding=8;
+      return [{node, left:r.left-frame.left+x-padding, right:r.right-frame.left+x+padding,
+        top:r.top-frame.top+y-padding, bottom:r.bottom-frame.top+y+padding}];
+    });
+    return {frame,boxes};
+  };
+  let {boxes}=measure();
+  if (!boxes.length) return;
+  if (fit) {
+    const b=focusBounds(boxes), ratio=Math.min((desk.clientWidth-24)/Math.max(1,b.right-b.left),(desk.clientHeight-24)/Math.max(1,b.bottom-b.top));
+    if(ratio<1) { zoom=Math.max(minimumZoom, Math.floor(zoomPercent*ratio)); updateZoom(); boxes=measure().boxes; }
+  }
+  const position=focusScroll(boxes,{x:desk.scrollLeft,y:desk.scrollTop,width:desk.clientWidth,height:desk.clientHeight,
+    maxX:Math.max(0,desk.scrollWidth-desk.clientWidth),maxY:Math.max(0,desk.scrollHeight-desk.clientHeight)});
+  // Prefer a visible part of the desk when a floating tool covers the destination.
+  const first=boxes[0],frame=desk.getBoundingClientRect();
+  for(const win of document.querySelectorAll<HTMLDialogElement>('dialog[open]:not(:modal)')){
+    const r=win.getBoundingClientRect(),left=r.left-frame.left-12,top=r.top-frame.top-12,right=r.right-frame.left+12,bottom=r.bottom-frame.top+12;
+    const {x,y}=position;
+    if(first.right-x<left||first.left-x>right||first.bottom-y<top||first.top-y>bottom)continue;
+    const options=[{x:first.right-left,y},{x:first.left-right,y},{x,y:first.bottom-top},{x,y:first.top-bottom}]
+      .filter(o=>o.x>=0&&o.x<=desk.scrollWidth-desk.clientWidth&&o.y>=0&&o.y<=desk.scrollHeight-desk.clientHeight&&first.left>=o.x&&first.right<=o.x+desk.clientWidth&&first.top>=o.y&&first.bottom<=o.y+desk.clientHeight);
+    options.sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
+    if(options.length)Object.assign(position,options[0]);
+  }
+  desk.scrollTo(position.x,position.y);
+  requestAnimationFrame(()=>{
+    if(run!==locatorRun)return;
+    const frame=desk.getBoundingClientRect(), visible: {node:SVGElement;box:FocusBox}[]=[];
+    for(const node of locatorNodes()){
+      const r=node.getBoundingClientRect();
+      if(r.right<frame.left||r.left>frame.left+desk.clientWidth||r.bottom<frame.top||r.top>frame.top+desk.clientHeight)continue;
+      visible.push({node,box:{left:r.left-frame.left, right:r.right-frame.left, top:r.top-frame.top, bottom:r.bottom-frame.top}});
+    }
+    if(!visible.length)return;
+    let regions=visible.map(item=>item.box);
+    if(visible.length>24){
+      const groups=new Map<Element,FocusBox[]>();
+      for(const item of visible){const key=item.node.closest('.score-system,.sheet')??item.node;const list=groups.get(key)??[];list.push(item.box);groups.set(key,list);}
+      regions=[...groups.values()].map(focusBounds);
+    }
+    const overlay = document.createElement('div');
+    overlay.className = 'focus-locator-layer';
+    overlay.setAttribute('aria-hidden', 'true');
+    Object.assign(overlay.style,{left:frame.left+'px',top:frame.top+'px',width:desk.clientWidth+'px',height:desk.clientHeight+'px'});
+    const corner = '<svg viewBox="0 0 18 18" focusable="false"><path d="M3 15V3H15"/><path d="M3 15V3H15"/><path d="M3 15V3H15"/></svg>';
+    for(const r of regions){
+      const flash = document.createElement('div');
+      flash.className = 'focus-locator';
+      const padX = Math.max(9, (34 - (r.right - r.left)) / 2);
+      const padY = Math.max(9, (34 - (r.bottom - r.top)) / 2);
+      const left = Math.max(0, r.left - padX), top = Math.max(0, r.top - padY);
+      Object.assign(flash.style, {left: left + 'px', top: top + 'px',
+        width: Math.max(0, Math.min(desk.clientWidth, r.right + padX) - left) + 'px',
+        height: Math.max(0, Math.min(desk.clientHeight, r.bottom + padY) - top) + 'px'});
+      flash.innerHTML = corner.repeat(4);
+      overlay.append(flash);
+    }
+    document.body.append(overlay);
+    setTimeout(() => overlay.remove(), 850);
+  });
+  focus();
+}
 function adjustZoom(direction: number) {
   if (direction < 0 ? zoomPercent > minimumZoom : zoomPercent < maximumZoom) setDeskZoom(zoomPercent + direction * 10);
 }
 button('zoom-out').onclick = () => adjustZoom(-1);
 button('zoom-in').onclick = () => adjustZoom(1);
-desk.addEventListener('wheel', event => {
+document.addEventListener('wheel', event => {
+  if(!(event.ctrlKey||event.metaKey)&&!desk.contains(event.target as Node))return;
   const key = wheelShortcut(event);
   if (!key) return;
   const direction = shortcuts.keys('zoom-in').includes(key) ? 1 : shortcuts.keys('zoom-out').includes(key) ? -1 : 0;
@@ -9016,7 +14090,7 @@ desk.addEventListener('wheel', event => {
   adjustZoom(direction);
 }, { passive: false });
 button('fit').onclick = () => { zoom = 'fit'; updateZoom(); };
-pageViewControl.onchange = updateZoom;
+pageViewControl.onchange = ()=>{viewChoice=pageViewControl.value;updateZoom()};
 function applyZoomInput() {
   const raw = zoomControl.value.trim().replace(/[%％]$/, '').trim();
   const value = raw ? Number(raw) : NaN;
@@ -9035,7 +14109,7 @@ zoomPresets.onclick = event => {
   zoomPresets.open = false;
   zoomPresets.querySelector('summary')?.focus();
   if (choice === 'single' || choice === 'spread') {
-    pageViewControl.value = choice;
+    viewChoice=pageViewControl.value = choice;
     zoom = 'fit';
     updateZoom();
   } else if (Number(choice) >= minimumZoom && Number(choice) <= maximumZoom) setDeskZoom(Number(choice));
@@ -9078,19 +14152,35 @@ function shortcutEntries() {
       if (title) command(id, title);
     }
   }
+  for(const [id,label,key] of [['page','自由','1'],['beat','拍位','2'],['attach','附着','3'],['accept','确认当前点推荐约束','Enter'],['finish','完成多点绘制','Shift+Enter'],['back','返回上一步','Escape'],['exit','取消放置','Shift+Escape']]){
+    add('drawing-'+id,'放置图形 · '+label,['draw'],[key],{run:()=>{}});
+  }
+  command('shape-group','组合图文对象',['Ctrl+G']);
+  command('shape-ungroup','取消组合图文对象',['Ctrl+Shift+G']);
+  command('shape-save','保存形状至自定义符号',[]);
+  command('fold-bars','合并连续休止小节',['M']);
+  command('unfold-bars','展开多小节休止',['Shift+M']);
   command('new', '新建乐谱', ['Ctrl+N', 'Ctrl+Alt+N'], deskScopes);
   command('open', '打开工程', ['Ctrl+O', 'Ctrl+Alt+O'], deskScopes);
-  command('import', '导入 MusicXML', ['Ctrl+Alt+I'], deskScopes);
+  command('import', '导入 MusicXML / JP-Word (.jpwabc)', ['Ctrl+Alt+I'], deskScopes);
   command('save-as', '另存为', ['Ctrl+Shift+S', 'Ctrl+Alt+S'], deskScopes);
   command('duplicate-document', '生成副本', ['Ctrl+Shift+D', 'Ctrl+Alt+D'], deskScopes);
+  command('export-jpwabc', '导出 JP-Word 简谱 (.jpwabc)', [], deskScopes);
   command('export-xml', '导出 MusicXML', ['Ctrl+Alt+X'], deskScopes);
-  command('print', '导出 PDF / PNG / SVG', ['Ctrl+P', 'Ctrl+Alt+P'], deskScopes);
+  command('print', '导出 PDF / PNG / SVG / MIDI / WAV / MP3', ['Ctrl+P', 'Ctrl+Alt+P'], deskScopes);
   command('voices', '声部设置', ['Alt+P'], deskScopes);
   command('style-load', '导入样式', [], ['style']);
   command('style-save', '导出样式', [], ['style']);
   command('shortcut-import', '导入快捷键设置', [], ['bindings']);
   command('shortcut-export', '导出快捷键设置', [], ['bindings']);
   command('sample', '打开样谱');
+  for(const [id,name,keys] of deskTools)command(id,name,keys,deskScopes);
+  command('right-dock','显示／隐藏右栏',[],deskScopes);
+  command('reset-docks','恢复默认工作区',[],deskScopes);
+  command('restore-panels','将浮动窗口移回屏幕',[],deskScopes);
+  command('score-navigation','导航与校对',[],deskScopes);
+  for(const [kind,label] of [['melody','旋律'],['rhythm','节奏'],['lyric','歌词']])
+    command('find-'+kind,'搜索选中的'+label,[],scoreScopes);
   command('fullscreen', '切换全屏', ['F11'], deskScopes);
   command('help', '入门使用', ['?'], deskScopes);
   command('manual', '功能手册', [], deskScopes);
@@ -9099,33 +14189,77 @@ function shortcutEntries() {
   command('undo', '撤销', ['Ctrl+Z'], deskScopes);
   command('redo', '重做', ['Ctrl+Shift+Z', 'Ctrl+Y'], deskScopes);
   command('search', '搜索符号', ['Ctrl+K'], deskScopes);
-  command('copy', '复制所选元素', ['Ctrl+C'], edit);
-  command('cut', '剪切所选元素', ['Ctrl+X'], edit);
-  command('paste', '粘贴', ['Ctrl+V'], edit);
-  command('copy-rhythm', '复制节奏', ['Ctrl+Shift+C'], edit);
-  command('paste-rhythm', '粘贴节奏', ['Ctrl+Shift+V'], edit);
+  command('copy', '复制所选元素', ['Ctrl+C'], scoreScopes);
+  command('cut', '剪切所选元素', ['Ctrl+X'], scoreScopes);
+  command('paste', '粘贴', ['Ctrl+V'], scoreScopes);
+  command('clipboard-history', '剪贴板', ['Ctrl+Alt+V'], deskScopes);
+  command('symbol-import', '导入自定义符号 SVG', [], deskScopes);
+  command('symbol-import-folder', '从文件夹批量导入自定义符号', [], deskScopes);
+  command('symbol-manage', '管理自定义符号', [], deskScopes);
+  command('symbol-pack-import', '导入自定义符号包', [], deskScopes);
+  command('symbol-export', '导出自定义符号包', [], deskScopes);
+  traditionalSymbols.forEach((definition, index) =>
+    action('custom-symbol:folk:' + index, '民乐符号 · ' + definition.name, [],
+      () => insertCustomSymbol(definition, 'folk'), scoreScopes, false,
+      () => !!customPlacements(definition).length));
+  command('toolbar-display', '工具栏显示设置', [], deskScopes);
+  command('play-options', '播放设置', [], deskScopes);
+  command('mixer', '混音台', ['F10'], deskScopes);
+  command('inspiration-all', '浏览全部灵感', [], deskScopes);
+  command('paste-special', '选择性粘贴', [], scoreScopes);
+  command('swap-clipboard', '与剪贴板交换', ['Ctrl+Shift+X'], scoreScopes);
+  command('beat-comment', '添加拍位批注', ['Ctrl+Alt+M'], scoreScopes);
+  command('explanation','添加说明文字',[],scoreScopes);
+  command('anchor-guides', '显示锚点与对齐关系', ['G'], scoreScopes);
+  command('locate-selection', '定位选中元素', ['F'], deskScopes);
+  command('fit-selection', '适应选区', ['Shift+F'], deskScopes);
+  command('copy-rhythm', '复制节奏', ['Ctrl+Shift+C'], scoreScopes);
+  command('paste-rhythm', '粘贴节奏', ['Ctrl+Shift+V'], scoreScopes);
+  command('paste-rhythm-template', '粘贴节奏并填写音高', ['Ctrl+Shift+Space'], scoreScopes);
+  command('make-placeholder', '转为待填音', ['Shift+Backspace'], scoreScopes);
   command('lyric-edit', '谱面填词', ['L'], edit);
   command('transport', '播放／暂停', ['Space'], deskScopes);
   command('rewind', '返回起点', [], deskScopes);
   command('metronome-toggle', '切换节拍器', [], deskScopes);
   command('loop-toggle', '切换循环播放', [], deskScopes);
   command('hear-one', '仅试听所选声部', [], deskScopes);
-  command('zoom-in', '放大谱面', ['Shift+WheelUp'], deskScopes);
-  command('zoom-out', '缩小谱面', ['Shift+WheelDown'], deskScopes);
+  command('zoom-in', '放大谱面', ['Shift+WheelUp','Ctrl+WheelUp'], deskScopes);
+  command('zoom-out', '缩小谱面', ['Shift+WheelDown','Ctrl+WheelDown'], deskScopes);
   action('stop-playback', '停止／回位', ['Tab'], stopOrSeek, deskScopes, false, () => true);
+  for(const key of '01234567X[]IOAS.') {
+    const label:Record<string,string>={'[':'降低八度',']':'提高八度',I:'降号',O:'升号',A:'时值减半',S:'时值加倍','.':'切换附点'};
+    action('blue-'+key,'当前音 · '+(label[key]??'改为 '+key),['Alt+'+key,...(key==='I'?['Alt+NumDivide']:key==='O'?['Alt+NumMultiply']:[])],()=>editBlue(key),['input']);
+  }
+  action('blue-natural','当前音 · 还原',['Alt+N'],()=>editBlue('natural'),['input']);
+  durationKeys.forEach((key,i)=>action('blue-duration-'+key,'当前音 · '+(384/VALUES[i])+' 分音符',['Alt+'+key],()=>editBlue(key,VALUES[i]),['input']));
+  action('toggle-visibility','切换可见性',['H'],()=>toggleLook(false),edit,false);
+  action('toggle-layout','切换参与排版',['Shift+H'],()=>toggleLook(true),edit,false);
+  for(const key of '01234567X') {
+    action('beat-fill-'+key, '补足当前大拍 · '+key,['Tab+'+key],()=>fillInputBeat(key),['input'],false,()=>!unfocused&&!repitch&&!hasBatchSelection());
+  }
   action('mode', '切换音符输入', ['N'], () => graceEdit ? endGrace() : mode(input && repitch || !input), deskScopes, false, () => true);
   action('repitch', '切换仅改音高', ['Shift+N'], () => mode(!(input && repitch), true), ['edit', 'input'], false, () => true);
-  action('edit-cancel', '返回常规编辑', ['Escape'], () => graceEdit ? endGrace() : mode(false), deskScopes, false, () => true);
-  action('chord-mode', '切换叠音输入', ['C'], () => button('chord').click(), scoreScopes, false);
+  action('edit-cancel', '返回常规编辑', ['Escape'], () => {
+    if (pendingTimeMark) { pendingTimeMark = undefined; render(false); }
+    else if (graceEdit) endGrace();
+    else if (onLyric()) select(cursor);
+    else mode(false);
+  }, deskScopes, false, () => true);
+  command('chord-mode', '切换叠音输入', ['C']);
+  for(let d=0;d<=7;d++) action('split-entry-'+d,'按拍界拆分 · '+(d||'X'),['Shift+'+(d||'X')],()=>splitEntry(d),scoreScopes,false,()=>!unfocused && !(input&&repitch));
   action('rhythm-note', '输入／改为节奏音符 X', ['X'], rhythmKey);
-  action('tie-key', '继续／创建同音线', ['Enter'], shortcutTie, scoreScopes, false);
-  action('slur-key', '创建／结束连音线', ['+', 'NumAdd'], () => shortcutSlur(false), scoreScopes, false);
+  action('tie-key', '继续／创建同音线或编辑所选歌词', ['Enter'], () => onLyric() ? startLyrics() : shortcutTie(), scoreScopes, false);
+  for (const [use,label] of [['legato','连音线'],['phrase','分句线'],['bow','弓法连线']] as const)
+    action('line-'+use,'创建／结束'+label,use==='legato'?['Alt++','Alt+NumAdd']:[],()=>shortcutSlur(false,use),scoreScopes,false);
+  action('slur-key', '创建／结束音节线', ['+', 'NumAdd'], () => shortcutSlur(false), scoreScopes, false);
   action('slur-close', '结束待定连音线', ['='], () => shortcutSlur(true), scoreScopes, false);
   action('select-all', '全选谱面元素', ['Ctrl+A'], selectAllElements, edit, false, () => true);
   action('dots-toggle', '切换附点', ['.'], changeDots, deskScopes);
   action('dots-fill', '切换附点并补齐后音', ['>'], () => changeDots(undefined, true), edit);
   for (const [direction, suffix, key] of [[-1, '低', '['], [1, '高', ']']] as const) {
     action('octave-' + suffix, '调' + suffix + '八度', [key], () => changeOctave(direction), deskScopes);
+    action('entry-octave-' + suffix, '当前音调' + suffix + '八度', ['Shift+' + key],
+      () => changeEntryPitch(direction, 'octave'), ['input'], true, () => !unfocused);
   }
   action('temp-octave-高', '提高一八度／下一个音符临时高八度', ['8'], () => { temporaryOctave = 1; controls(); }, deskScopes, false);
   action('duration-half', '减半时值', ['A', '('], () => changeDurationRatio(.5), deskScopes);
@@ -9138,29 +14272,49 @@ function shortcutEntries() {
       () => setValue(duration), deskScopes);
   for (let degree = 0; degree <= 7; degree++) action('number-' + degree, degree ? `录入／改为音符 ${degree}` : '录入／改为休止',
     [String(degree)], () => graceEdit ? insertGrace(degree) : numberKey(degree), degree ? deskScopes : scoreScopes);
+  for(const [direction,key,name] of [[-1,'ArrowLeft','向左'],[1,'ArrowRight','向右']] as const) {
+    action('beam-navigate-'+key, '减时线 · '+name+'导航', [key],()=>navigateRhythmDetail(direction),['beam']);
+    action('beam-join-'+key, '减时线 · '+name+'合并一层',['Shift+'+key],()=>editBeamBoundary(direction,true),['beam'],false);
+    action('beam-split-'+key, '减时线 · '+name+'断开一层',['Ctrl+'+key],()=>editBeamBoundary(direction,false),['beam'],false);
+  }
+  for(const [direction,key,name] of [[-1,'ArrowUp','上方'],[1,'ArrowDown','下方']] as const)
+    action('beam-voice-'+key,'减时线 · '+name+'声部',['Ctrl+'+key],()=>navigateRhythmDetail(direction,true),['beam']);
   for (const [direction, name, key, edge] of [[-1, '向左', 'ArrowLeft', 'Home'], [1, '向右', 'ArrowRight', 'End']] as const) {
     action('navigate-' + key, name + '移动录入点或端点', [key], () => {
       if (graceEdit) moveGrace(direction);
+      else if (navigateRhythmDetail(direction)) return;
+      else if (onLyric()) selectByArrow(key.toLowerCase(), false, false);
       else if (selection?.kind === 'span') adjustSpan(direction);
       else moveCursor(direction, false);
     }, deskScopes);
+    action('score-'+edge,direction<0?'到声部开头':'到声部末尾',[edge,'Ctrl+'+edge],()=>scoreEdge(direction,false));
+    action('extend-'+edge,direction<0?'扩选到声部开头':'扩选到声部末尾',['Shift+'+edge,'Ctrl+Shift+'+edge],()=>scoreEdge(direction,true));
     action('grace-' + edge, direction < 0 ? '到倚音组开头' : '到倚音组末尾', [edge], () => moveGrace(direction * Infinity), ['grace']);
     action('chromatic-' + key, direction < 0 ? '降低半音' : '提高半音', [direction < 0 ? 'PageDown' : 'PageUp'],
       () => stepPitch(direction, 'chromatic'), deskScopes);
+    action('entry-segment-' + key, name + '逐段移动音高录入点', ['Alt+' + key],
+      () => moveRepitchSegment(direction), ['input'], true, () => repitch);
   }
-  for (const [direction, key] of [[-1, 'ArrowUp'], [1, 'ArrowDown']] as const)
+  for (const [direction, key] of [[-1, 'ArrowUp'], [1, 'ArrowDown']] as const) {
     action('voice-' + key, direction < 0 ? '移动到上方声部' : '移动到下方声部', ['Ctrl+' + key], () => {
       if (input) moveVoice(direction);
+      else if (navigateRhythmDetail(direction,true)) return;
       else selectByArrow(key.toLowerCase(), false, true);
     });
+    action('entry-stack-' + key, direction < 0 ? '选中叠音的上一个数字' : '选中叠音的下一个数字', ['Alt+' + key],
+      () => moveEntryPitch(direction), ['input'], true, () => !!entryPitchTarget());
+    action('entry-degree-' + key, direction < 0 ? '提高当前音一个音级' : '降低当前音一个音级', [key],
+      () => stepPitch(-direction, 'degree'), ['input'], true, () => !unfocused);
+  }
   for (const [key, name] of [['ArrowLeft', '向左'], ['ArrowRight', '向右'], ['ArrowUp', '向上'], ['ArrowDown', '向下']] as const) {
-    action('extend-' + key, name + '扩选', ['Shift+' + key], () => selectByArrow(key.toLowerCase(), true, false), edit);
-    action('extend-measure-' + key, name + '按小节或声部扩选', ['Ctrl+Shift+' + key], () => selectByArrow(key.toLowerCase(), true, true), edit);
+    action('extend-' + key, name + '扩选', ['Shift+' + key], () => selectByArrow(key.toLowerCase(), true, false));
+    action('extend-measure-' + key, name + '按小节或声部扩选', ['Ctrl+Shift+' + key], () => selectByArrow(key.toLowerCase(), true, true));
     action('measure-move-' + key, key === 'ArrowUp' || key === 'ArrowDown' ? name + '调整音级或移动选区' : name + '移动一个小节',
       [key === 'ArrowUp' || key === 'ArrowDown' ? key : 'Ctrl+' + key], () => {
+        if (onLyric()) return selectByArrow(key.toLowerCase(), false, key === 'ArrowLeft' || key === 'ArrowRight');
         if (key === 'ArrowUp' && stepPitch(1, 'degree') || key === 'ArrowDown' && stepPitch(-1, 'degree')) return;
         selectByArrow(key.toLowerCase(), false, true);
-      }, edit);
+      }, key==='ArrowLeft'||key==='ArrowRight'?scoreScopes:edit);
     for (const fine of [false, true]) action((fine ? 'fine-' : 'nudge-') + key, name + (fine ? '精细移动元素' : '微调元素位置'),
       [(fine ? 'Alt+Shift+' : 'Alt+') + key], () => nudge(key, fine, shortcutRepeating), edit);
   }
@@ -9172,7 +14326,7 @@ function shortcutEntries() {
   action('erase-backward', '删除所选元素／上一个输入音符', ['Backspace'], () => {
     if (graceEdit) deleteGraceGap(true);
     else if (signSelection) deleteSignature();
-    else if (input && !customSymbolSelected()) inputDelete(true);
+    else if (input && !hasBatchSelection() && !customSymbolSelected()) inputDelete(true);
     else commands.delete.run();
   }, deskScopes);
   action('measure-delete', '删除所选小节或临时声部片段', ['Shift+Delete'], () => deleteSelectedTemporaryVoices(true), edit, false);
@@ -9188,12 +14342,20 @@ function shortcutEntries() {
     ['lyric-hold', '按住以锁定歌词音符', 'Tab'], ['lyric-next', '移动到下一歌词位', 'Space'], ['lyric-join', '添加歌词音节连字符', '-'],
     ['lyric-push', '插空并后移歌词', 'Shift+Insert'], ['lyric-pull', '删除并前移歌词', 'Shift+Backspace'],
     ['lyric-backspace', '歌词向前删除或跨位', 'Backspace'], ['lyric-delete', '歌词向后删除或跨位', 'Delete'],
+    ['lyric-jump-left', '上一唱位', 'Ctrl+ArrowLeft'], ['lyric-jump-right', '下一唱位', 'Ctrl+ArrowRight'],
+    ['lyric-all-left', '填词时移至前一音（含线内）', 'Alt+ArrowLeft'], ['lyric-all-right', '填词时移至后一音（含线内）', 'Alt+ArrowRight'],
     ['lyric-left', '歌词光标向左', 'ArrowLeft'], ['lyric-right', '歌词光标向右', 'ArrowRight'],
     ['lyric-up', '上一歌词行', 'ArrowUp'], ['lyric-down', '下一歌词行', 'ArrowDown']
   ]) add(id, name, ['lyric'], [key], { run: () => {} });
   return [...entries.values(), ...specialShortcuts].sort((a, b) => a.name.localeCompare(b.name, 'zh'));
 }
+function updateInputModeLabel(){
+  const only=input&&repitch,key=shortcuts.preferred(only?'repitch':'mode');
+  button('input-mode').textContent=(only?'仅改音高':'音符输入')+(key?'('+shortcutKeyName(key)+')':'');
+}
 function updateShortcutHints() {
+  helpPages.invalidateIndex();
+  updateInputModeLabel();
   for (const control of document.querySelectorAll<HTMLButtonElement>('[data-menu="file"] .menu-items > button')) {
     const command = control.dataset.command ?? control.id;
     const keys = shortcuts.keys(command);
@@ -9209,6 +14371,15 @@ function updateShortcutHints() {
     if (keys.length) control.setAttribute('aria-keyshortcuts', keys.map(key => keyCombination(key, command)).join(' '));
     else control.removeAttribute('aria-keyshortcuts');
   }
+  for(const el of document.querySelectorAll<HTMLButtonElement>('.menu-items button[data-command],.menu-items button[id]')){
+    if(el.closest('[data-menu="file"]'))continue;
+    const name=el.dataset.command??el.id;
+    const keys=shortcuts.keys(name);
+    if(!keys.length){const cap=el.querySelector('kbd');if(cap){cap.hidden=true;el.title='';}continue;}
+    let cap=el.querySelector('kbd');if(!cap){cap=document.createElement('kbd');el.append(cap);}
+    cap.hidden=false;cap.textContent=shortcutKeyName(keys[0],name);
+    el.title=keys.map(key=>shortcutKeyName(key,name)).join(' / ');
+  }
   for (const keycap of document.querySelectorAll<HTMLElement>('button[data-command] > kbd')) {
     if (keycap.closest('[data-menu="file"]')) continue;
     const name = keycap.parentElement!.dataset.command!;
@@ -9217,7 +14388,7 @@ function updateShortcutHints() {
     keycap.hidden = !first;
   }
   for (const [id, command, label] of [['input-mode', 'mode', '切换音符输入'], ['save', 'save', '保存工程'],
-    ['help', 'help', '入门使用'], ['toolbar-slur', 'slur-key', '连音线'], ['undo', 'undo', '撤销'], ['redo', 'redo', '重做']] as const) {
+    ['help', 'help', '入门使用'], ['mixer','mixer','混音台'], ['toolbar-syllable','slur-key','音节线'],['toolbar-slur', 'line-legato', '连音线'], ['undo', 'undo', '撤销'], ['redo', 'redo', '重做']] as const) {
     const keys = shortcuts.keys(command);
     const control = button(id);
     control.title = label + (keys.length ? `（${keys.map(key => shortcutKeyName(key, command)).join(' / ')}）` : '');
@@ -9228,52 +14399,188 @@ function updateShortcutHints() {
 const shortcutCatalog = shortcutEntries();
 const shortcuts = mountShortcuts(shortcutCatalog, downloadSheet, updateShortcutHints);
 const helpPages = mountHelpPages(shortcuts.keys, downloadSheet, (pages, output) => { void printManual(pages, output); });
-const personalSymbols: SymbolDefinition[] = [];
-try {
-  const saved = JSON.parse(localStorage.getItem('shupu-symbols-v1') ?? '[]');
-  if (Array.isArray(saved)) personalSymbols.push(...saved.slice(0, 256).filter(validDefinition));
-} catch { /* Keep the built-in palette available. */ }
+function oldSymbols(): SymbolDefinition[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem('shupu-symbols-v1') ?? '[]');
+    return Array.isArray(saved) ? saved.filter(validDefinition) : [];
+  } catch { return []; }
+}
+let symbolCatalog: SymbolListing[] = [];
+const legacyFallback = new Map<string, SymbolDefinition>();
+const symbolDatabase = openSymbolLibrary(oldSymbols).catch(error => {
+  console.warn('无法打开本地符号库', error);
+  oldSymbols().forEach((definition, index) => legacyFallback.set('legacy-' + index, definition));
+  return undefined;
+});
 const folkGroup = { title: '民乐符号', entries: [] as typeof symbolGroups[number]['entries'] };
 const personalGroup = { title: '自定义符号', entries: [] as typeof symbolGroups[number]['entries'] };
+const favoritesGroup = { title: '收藏', entries: [] as SymbolEntry[] };
 symbolGroups.push(folkGroup, personalGroup);
+const recentGroup={title:'最近使用的符号',entries:[] as SymbolEntry[]};
+symbolGroups.unshift(favoritesGroup,recentGroup);
+let recentIds:string[]=[],showRecent=true;
+try{recentIds=JSON.parse(localStorage.getItem('shupu-recents')??'[]').filter((s:unknown)=>typeof s==='string').slice(0,12);
+  showRecent=localStorage.getItem('shupu-recent-visible')!=='false';}catch{}
+let symbolPartitions = [personalPartition()];
+let activeSymbolPartition = 'all';
+const nativeFavorites = new Set<string>();
+try {
+  const saved = JSON.parse(localStorage.getItem('shupu-native-favorites') ?? '[]');
+  if (Array.isArray(saved)) saved.filter(id => typeof id === 'string').forEach(id => nativeFavorites.add(id));
+} catch { /* Built-in symbols remain available. */ }
 
 type CustomPick = Extract<ElementSelection, { kind: 'custom-symbol' }>;
 function customSymbolFor(pick: CustomPick) {
-  return score.notes.find(item => item.id === pick.note)?.customMarks?.find(mark => mark.id === pick.id);
+  return customOwner(pick)?.customMarks?.find(mark=>mark.id===pick.id);
+}
+function markOwners(note:Note):(Note|GraceNote)[] {
+  return [note,...note.grace?.before?.notes??[],...note.grace?.after?.notes??[]];
+}
+function allMarks(note:Note){
+  return markOwners(note).flatMap(item=>item.customMarks??[]);
+}
+function customOwner(pick:CustomPick) {
+  const host=graceHost(pick.note);
+  return host&&markOwners(host).find(n=>n.customMarks?.some(m=>m.id===pick.id));
+}
+function selectedSymbol(pick: ElementSelection): SymbolDefinition | undefined {
+  if (pick.kind === 'custom-symbol') return customSymbolFor(pick);
+  if (pick.kind === 'time-mark') {
+    const mark = timeMark(pick.id);
+    if (mark?.kind === 'symbol') return mark.symbol;
+  }
+}
+function folkCommand(mark: SymbolDefinition | undefined) {
+  if(mark?.technique)return 'tech:'+mark.technique;
+  if (!mark || 'source' in mark && mark.source === 'custom' || mark.anchor && mark.anchor !== 'note') return undefined;
+  const index = traditionalSymbols.findIndex(item => item.name === mark.name && drawingKey(item) === drawingKey(mark));
+  return folkGroup.entries[index]?.command;
+}
+const symbolPropertyName = (mark: CustomMark | undefined) => mark?.technique?mark.name:folkCommand(mark) ? '内置民乐符号' : '自定义符号';
+function copiedCustomLooks(copy: Note, sourceId: string) {
+  return allMarks(copy).map(mark => structuredClone(appearanceOf(score, { kind: 'custom-symbol', id: mark.id, note: sourceId })));
+}
+function attachCustomSymbol(note: Note|GraceNote, definition: Omit<CustomMark, 'id'>, hostId=note.id): CustomPick {
+  if ((note.customMarks?.length ?? 0) >= 30) throw Error('一个音符最多可放置 30 个自定义符号。');
+  const id = uid();
+  (note.customMarks ??= []).push({ ...structuredClone(definition), id });
+  return { kind: 'custom-symbol', id, note: hostId };
 }
 function renderCustomSymbolProperties() {
-  const mark = selection?.kind === 'custom-symbol' ? customSymbolFor(selection) : undefined;
-  get('custom-symbol-properties').hidden = !mark;
-  if (!mark) return;
-  field('custom-symbol-name').value = mark.name;
-  field('custom-symbol-size').value = String(mark.size);
-  selectField('custom-symbol-side').value = mark.side;
-  selectField('custom-symbol-align').value = mark.align;
+  const picks = selectedPicks();
+  const pick = picks.length === 1 ? picks[0] : undefined;
+  const marks = picks.flatMap(pick => selectedSymbol(pick) ?? []);
+  const onlyMarks = !!marks.length && marks.length === picks.length;
+  const mark = onlyMarks && marks.length === 1 ? marks[0] : undefined;
+  get('custom-symbol-properties').hidden = !onlyMarks;
+  if (onlyMarks) {
+    displayField(field('custom-symbol-name'), marks.map(mark => mark.name));
+    displayField(field('custom-symbol-size'), marks.map(mark => mark.size));
+    displaySelect(selectField('custom-symbol-side'), marks.map(mark => mark.side));
+    displaySelect(selectField('custom-symbol-align'), marks.map(mark => mark.align));
+    displayField(field('custom-symbol-anchor'), marks.map(mark => symbolAnchorNames[mark.anchor ?? 'note']));
+  }
+  const favorite = button('custom-symbol-favorite');
+  const native = pick && (mark ? folkCommand(mark) : scoreSymbolCommand(pick));
+  favorite.hidden = !mark && !native;
+  if (native) setScoreFavoriteControl(favorite, nativeFavorites.has(native), false);
+  else if (mark) renderScoreSymbolFavorite(mark, favorite);
 }
 for (const property of ['size', 'side', 'align'] as const) {
   get('custom-symbol-' + property).onchange = () => {
-    const mark = selection?.kind === 'custom-symbol' ? customSymbolFor(selection) : undefined;
-    if (!mark) return;
+    const marks = selectedPicks().flatMap(pick => selectedSymbol(pick) ?? []);
+    if (!marks.length) return;
     const value = field('custom-symbol-' + property).value;
-    const next = { ...mark, [property]: property === 'size' ? Number(value) : value };
-    if (validDefinition(next)) commit(() => Object.assign(mark, next));
+    const updates = marks.map(mark => ({ ...mark, [property]: property === 'size' ? Number(value) : value }));
+    if (updates.every(validDefinition)) commit(() => marks.forEach((mark, index) => Object.assign(mark, updates[index])), '', false);
     else controls();
   };
 }
-function insertCustomSymbol(definition: SymbolDefinition) {
-  const targets = [...new Set(noteTargets())];
+const symbolAnchorNames: Record<SymbolAnchor, string> = { note: '音符', beat: '拍位', barline: '小节线', line: '线性记号' };
+type CustomPlacement = Cursor & { grace?:GraceNote; host?:Note; anchor: SymbolAnchor; token?: Token; end?: number };
+const placementCache = oncePerRead(() => new Map<string, CustomPlacement[]>());
+function customPlacements(definition: SymbolDefinition, requested?: PointAnchor): CustomPlacement[] {
+  if (unfocused || graceEdit) return [];
+  const allowed = symbolAnchors(definition);
+  if (requested && !allowed.includes(requested)) return [];
+  const cache = placementCache();
+  const key = allowed.join(',') + ':' + (requested ?? '');
+  let targets = cache.get(key);
+  if (!targets) {
+    targets = computePlacements(allowed, requested);
+    cache.set(key, targets);
+  }
+  return targets;
+}
+function computePlacements(allowed: readonly SymbolAnchor[], requested?: PointAnchor): CustomPlacement[] {
+  const bars = prepared.measures;
+  const passage = passageBounds();
+  const placements = new Map<string, CustomPlacement>();
+  function add(position: Cursor, preference: SymbolAnchor[], token?: Token, boundary = false) {
+    let { lane, at } = position;
+    const anchor = preference.find(candidate => allowed.includes(candidate) && (!requested || candidate === requested));
+    const track = score.lanes.find(item => item.id === lane);
+    if (!anchor || !track || anchor === 'note' && !token) return;
+    const limit = track.end ?? bars.at(-1)!.end;
+    if (boundary && at < (track.start ?? 0)) return;
+    at = Math.max(track.start ?? 0, at);
+    if (anchor === 'barline' && !boundary)
+      at = bars.find(bar => bar.start <= at && at < bar.end)?.start ?? at;
+    const end = anchor === 'line' ? Math.min(limit, passage?.end ?? tick(at + QUARTER)) : undefined;
+    if (at < (track.start ?? 0) || at > limit || at === limit && anchor !== 'barline' || end !== undefined && end <= at) return;
+    placements.set(JSON.stringify([anchor, lane, at]), { anchor, lane, at, token, end });
+  }
+  if(gracePicks().length && !effectivePicks().some(p=>p.kind==='pitch')){
+    if(allowed.includes('note')&&(!requested||requested==='note')) for(const pick of gracePicks()){
+      const grace=selectedGrace(pick),host=graceHost(pick.id);
+      if(grace&&host) placements.set(JSON.stringify([host.id,grace.id]),{lane:host.lane,at:host.at,grace,host,anchor:'note'});
+    }
+    return [...placements.values()];
+  }
+  if (allowed.includes('line') && passage) {
+    for (const lane of passage.lanes) add({ lane, at: passage.start }, ['line']);
+    return [...placements.values()];
+  }
+  const picks = effectivePicks();
+  for (const pick of picks) {
+    if (pick.kind === 'pitch') {
+      const token = pickToken(pick);
+      if (token) add({ lane: token.note.lane, at: pick.at }, ['line', 'note', 'beat', 'barline'], token);
+    } else if (pick.kind === 'extension') {
+      const token = extensionToken(pick);
+      if (token) add({ lane: token.note.lane, at: pick.at }, ['line', 'beat', 'barline']);
+    } else if (pick.kind === 'barline') {
+      const at = bars[pick.index]?.start ?? bars.at(-1)!.end;
+      add({ lane: cursor.lane, at }, ['barline', 'beat', 'line'], undefined, true);
+    } else if (pick.kind === 'time-mark') {
+      const mark = timeMark(pick.id);
+      if (mark) add({ lane: mark.lane, at: mark.at }, ['line', 'beat', 'barline']);
+    }
+  }
+  if (!placements.size && !picks.some(pick => ['pitch', 'extension', 'barline', 'time-mark'].includes(pick.kind))) {
+    for (const token of noteTargets()) add({ lane: token.note.lane, at: token.at }, ['line', 'note', 'beat', 'barline'], token);
+    if (!picks.length && !placements.size) add(cursor, ['line', 'beat', 'barline']);
+  }
+  return [...placements.values()];
+}
+function insertCustomSymbol(definition: SymbolDefinition, source: CustomMark['source'] = 'custom', requested?: PointAnchor) {
+  const targets = customPlacements(definition, requested).filter(({token,grace})=>!definition.technique?.startsWith('roll-')||((grace??token?.note)?.pitches.length??0)>1);
   if (!targets.length) return;
   commit(() => {
-    const notes = new Set<Note>();
-    for (const token of targets) {
-      const existing = noteAt(score, { lane: token.note.lane, at: token.at });
-      notes.add(existing ?? fragment(token));
-    }
-    const picks = [...notes].map(note => {
-      if ((note.customMarks?.length ?? 0) >= 30) throw Error('一个音符最多可放置 30 个自定义符号。');
+    const picks: ElementSelection[] = targets.map(({ anchor, lane, at, token, end,grace,host }) => {
+      const symbol = { ...definition, anchor };
+      if (anchor === 'note') {
+        const existing = grace??noteAt(score, { lane, at });
+        const old=symbol.technique&&existing?.customMarks?.find(m=>m.technique===symbol.technique||symbol.technique?.startsWith('roll-')&&m.technique?.startsWith('roll-'));
+        if(old&&existing&&(grace||'at' in existing&&existing.at===at)){
+          Object.assign(old,symbol);
+          return {kind:'custom-symbol',id:old.id,note:host?.id??existing.id};
+        }
+        return attachCustomSymbol(existing&&(grace||'at' in existing&&existing.at===at)?existing:fragment(token!), { ...symbol, source },host?.id);
+      }
       const id = uid();
-      (note.customMarks ??= []).push({ ...structuredClone(definition), id });
-      return { kind: 'custom-symbol', id, note: note.id } as const;
+      appendTimeMark({ kind: 'symbol', id, lane, at, end, symbol: structuredClone(symbol) });
+      return { kind: 'time-mark', id };
     });
     range = rangeTip = null;
     selection = picks.length === 1 ? picks[0] : null;
@@ -9283,29 +14590,553 @@ function insertCustomSymbol(definition: SymbolDefinition) {
 function symbolEntries(kind: string, definitions: SymbolDefinition[]) {
   return definitions.map((item, i) => {
     const command = 'custom-symbol:' + kind + ':' + i;
-    commands[command] = { run: () => insertCustomSymbol(item), enabled: () => !!noteTargets().length };
+    commands[command] = { run: () => insertCustomSymbol(item, 'folk'), enabled: () => !!customPlacements(item).length };
     const preview = item.vector ? symbolDrawing({ ...item, size: 20 }, 0, 0) : undefined;
     return { command, glyph: item.text ?? '◇', title: item.name, search: item.search,
       preview: preview ? '<svg width="52" height="22" viewBox="0 0 ' + Math.max(52, symbolWidth({ ...item, size: 20 })) + ' 22">' + preview + '</svg>' : undefined };
   });
 }
 folkGroup.entries = symbolEntries('folk', traditionalSymbols);
-personalGroup.entries = symbolEntries('personal', personalSymbols);
-const workbench = mountWorkbench(commands, updateZoom);
-
-function saveSymbolLibrary() {
-  try { localStorage.setItem('shupu-symbols-v1', JSON.stringify(personalSymbols)); }
-  catch { message = '符号库无法存入浏览器，可导出符号包保留。'; }
-  personalGroup.entries = symbolEntries('personal', personalSymbols);
-  workbench.drawPalette();
-  workbench.setPanel('palette');
+const nativePaletteEntries = [...new Map(symbolGroups.filter(group => group !== favoritesGroup && group !== personalGroup)
+  .flatMap(group => group.entries).map(entry => [entry.command, entry])).values()];
+for (const [printed, glyph, title] of [[-2, '♭♭', '重降号'], [-1, '♭', '降号'], [0, '♮', '还原号'],
+  [1, '♯', '升号'], [2, '𝄪', '重升号']] as const) {
+  const command = 'accidental:' + printed;
+  nativePaletteEntries.push({ command, glyph, title, search: '升降还原 变音号' });
+  commands[command] = { run: () => changeAccidental(() => inputSignIndex(printed)), enabled: () => input || !!selectedGrace() || hasNoteTarget() };
 }
+const nativePaletteCommands = new Set(nativePaletteEntries.map(entry => entry.command));
+let directionCache: { pick?: ElementSelection; view?: Element | null; score: Score; candidates: Map<Direction, LayoutGap | undefined> } | undefined;
+function applyInterface(p:PreferenceData){
+  for(const d of ['standard','compact'])document.querySelector('[data-command="density-'+d+'"]')?.setAttribute('aria-checked',String(d===p.density));
+  field('play-follow').checked=!!p.follow;
+  document.body.dataset.density=p.density;
+  document.body.dataset.symbolView=p.symbolView;
+}
+applyInterface(preferences);
+const workbench = mountWorkbench(commands, updateZoom, {
+  customHeader: renderSymbolPartitionTabs,
+  customOrderKey: () => 'custom:' + activeSymbolPartition,
+  symbolMenu: paletteSymbolMenu
+});
+
 const symbolLibrary = get<HTMLDetailsElement>('symbol-library');
 const symbolManager = get<HTMLDialogElement>('symbol-manager');
 const symbolDesigner = get<HTMLDialogElement>('symbol-designer');
+const managerLibraryFilter = selectField('symbol-manager-filter');
+const symbolCollator = new Intl.Collator('zh', { numeric: true });
+const symbolIds = new Set<string>();
+let managerPage = 0;
+let catalogLoad = 0;
 document.addEventListener('pointerdown', event => {
   if (!symbolLibrary.contains(event.target as Node)) symbolLibrary.open = false;
 });
+
+const libraryTitle = (library: string) => library || '个人符号';
+function symbolsInView(filter: string) {
+  if (filter === 'all') return symbolCatalog;
+  if (filter === 'favorites') return symbolCatalog.filter(entry => entry.favorite);
+  const byId = new Map(symbolCatalog.map(entry => [entry.id, entry]));
+  return symbolPartitions.find(partition => partition.id === filter)?.symbols.flatMap(id => {
+    const entry = byId.get(id);
+    return entry ? [entry] : [];
+  }) ?? [];
+}
+
+function showSymbolError(error: unknown) {
+  const reason = error instanceof DOMException && error.name === 'QuotaExceededError'
+    ? '浏览器存储空间不足，本次改动未保存。' : soundError(error);
+  message = reason;
+  controls();
+  return reason;
+}
+
+async function requireSymbolDatabase() {
+  const db = await symbolDatabase;
+  if (!db) throw Error('此浏览器无法写入本地符号库。现有符号可导出为符号包。');
+  return db;
+}
+
+async function loadSymbolBody(id: string) {
+  const db = await symbolDatabase;
+  return db ? db.get(id) : legacyFallback.get(id);
+}
+
+type ScoreSymbolFavorite = {
+  mark: SymbolDefinition;
+  catalog: SymbolListing[];
+  pending: boolean;
+  entry?: SymbolListing;
+  error?: string;
+};
+let scoreSymbolFavorite: ScoreSymbolFavorite | undefined;
+const drawingKey = ({ text, vector }: SymbolDefinition) => JSON.stringify([text, vector]);
+
+function favoriteTempoCommand(mark: TempoMark | undefined) {
+  if (!mark) return 'tempo:metro:96:0';
+  if (mark.kind === 'metronome') {
+    const preset = `tempo:metro:${mark.unit}:${mark.dots}`;
+    return nativePaletteCommands.has(preset) ? preset : 'tempo:metro:96:0';
+  }
+  if (mark.kind === 'modulation') {
+    const index = RHYTHM_TEMPO.findIndex(([unit, dots, right, rightDots]) =>
+      unit === mark.unit && dots === mark.dots && right === mark.rightUnit && rightDots === mark.rightDots);
+    return index >= 0 ? 'tempo:mod:' + index : 'tempo:mod:0';
+  }
+  if (mark.kind === 'word') return 'tempo:' + mark.label;
+  return 'tempo:' + mark.kind;
+}
+
+function scoreSymbolPreset(pick: ElementSelection): string | undefined {
+  switch (pick.kind) {
+    case 'time-mark': {
+      const mark = timeMark(pick.id);
+      if(mark?.kind==='symbol'&&mark.symbol.technique)return 'tech:'+mark.symbol.technique;
+      if (mark?.kind === 'dynamic') return 'dynamic:' + mark.text;
+      if (mark?.kind === 'comment') return mark.explanation?'explanation':'beat-comment';
+      return;
+    }
+    case 'mark': {
+      const note = score.notes.find(item => item.id === pick.id);
+      switch (pick.field) {
+        case 'dynamic': return 'dynamic:' + note?.dynamic;
+        case 'accidental': {
+          const token = markedToken(pick.id);
+          const printed = token && prepared.accidentals.signs.get(token)?.[pick.pitch ?? 0];
+          return printed === undefined ? undefined : 'accidental:' + printed;
+        }
+        case 'breath': return note?.breath === 'comma' ? 'breath-comma' : 'breath';
+        case 'ornament': return pick.ornament === 'trill' && note?.ornaments?.trill?.wave ? 'ornament:trill-wave' : 'ornament:' + pick.ornament;
+        case 'lyric': return 'lyric-edit';
+        case 'text': return 'expression';
+        case 'interNoteText': return 'inter-note-text';
+        default: return pick.field;
+      }
+    }
+    case 'span': {
+      const span = score.spans[pick.index];
+      if (!span) return;
+      if(span.kind==='slur'&&span.use&&span.use!=='legato')return span.use;
+      if (span.kind === 'tremolo') return 'tremolo-pair';
+      return span.dynamicText === undefined ? span.kind : span.kind + '-text';
+    }
+    case 'generated-tie': return 'tie';
+    case 'bar-fermata': return 'fermata';
+    case 'barline': return 'bar:' + boundaryAt(score, pick.index).style;
+    case 'break': return 'break:' + boundaryAt(score, pick.index).break;
+    case 'ending': {
+      const passes = score.endings?.[pick.index]?.passes;
+      return passes?.length === 1 && [1, 2].includes(passes[0]) ? 'ending:' + passes[0] : 'ending';
+    }
+    case 'route': return 'route:' + score.measures[pick.index]?.route?.find(mark => mark.id === pick.id)?.kind;
+    case 'signature': {
+      const measure = prepared.measures[pick.header ? 0 : pick.index];
+      if (pick.field === 'key') return 'key:' + (measure?.key.degree ?? 1);
+      const meter = measure?.meter;
+      const preset = meter && `meter:${meter.numerator}/${meter.denominator}`;
+      return preset && nativePaletteCommands.has(preset) ? preset : 'meter:custom';
+    }
+    case 'layout-gap': {
+      const gap = layoutGap(pick.id);
+      if (!gap) return;
+      const direction = gap.axis === 'horizontal' ? gap.reverse ? 'left' : 'right' : gap.reverse ? 'up' : 'down';
+      return 'gap:' + direction + ':' + (gap.exact ? 'exact' : 'min');
+    }
+    case 'page-object': {
+      const item = pageObject(pick.id);
+      if (!item) return;
+      const mode = item.mode === 'row' ? 'row' : item.mode === 'beat' ? 'beat' : 'page';
+      return mode + '-' + item.kind;
+    }
+    case 'staff-bracket': return 'staff-bracket:' + (staffBracket(pick)?.type ?? 'bracket');
+    case 'chord-symbol': return 'chord-symbol';
+    case 'tuplet': {
+      const preset = 'tuplet:' + score.tuplets?.find(group => group.id === pick.id)?.count;
+      return nativePaletteCommands.has(preset) ? preset : 'tuplet:custom';
+    }
+    case 'grace': return `grace:${pick.side}:${selectedGrace(pick)?.value === 24 ? 24 : 48}`;
+    case 'grace-line': return graceHost(pick.id)?.grace?.[pick.side]?.links?.find(link => link.id === pick.link)?.kind;
+    case 'tempo-line': return 'tempo-line:' + tempoLine(pick.id)?.kind;
+    case 'tempo-mark': return favoriteTempoCommand(tempoMark(pick.id));
+    case 'header': return pick.field === 'tempo' ? favoriteTempoCommand(score.tempoMarks?.find(mark => !mark.at && !isSwing(mark))) : undefined;
+    case 'divisi-brace': return 'side-add';
+  }
+}
+
+function scoreSymbolCommand(pick: ElementSelection) {
+  const command = scoreSymbolPreset(pick);
+  return command && nativePaletteCommands.has(command) ? command : undefined;
+}
+
+function setScoreFavoriteControl(control: HTMLButtonElement, starred: boolean, disabled: boolean, hint?: string) {
+  const label = starred ? '取消收藏' : '添加到收藏';
+  control.disabled = disabled;
+  control.textContent = (starred ? '★' : '☆')+(control.id==='custom-symbol-favorite'?'':' '+label);
+  control.title = hint ?? label;
+  control.setAttribute('aria-label', label);
+  control.setAttribute('aria-pressed', String(starred));
+}
+
+function renderScoreSymbolFavorite(mark: SymbolDefinition, control: HTMLButtonElement) {
+  if (scoreSymbolFavorite?.mark !== mark || scoreSymbolFavorite.catalog !== symbolCatalog) {
+    const state: ScoreSymbolFavorite = { mark, catalog: symbolCatalog, pending: true };
+    scoreSymbolFavorite = state;
+    const candidates = state.catalog.filter(entry => entry.name === mark.name);
+    const key = candidates.length ? drawingKey(mark) : '';
+    void Promise.all(candidates.map(entry => loadSymbolBody(entry.id))).then(definitions => {
+      const matches = candidates.filter((_, index) => {
+        const definition = definitions[index];
+        return definition && drawingKey(definition) === key &&
+          JSON.stringify([...symbolAnchors(definition)].sort()) === JSON.stringify([...symbolAnchors(mark)].sort()) &&
+          ((mark.anchor !== 'line' && definition.anchor !== 'line') || (definition.lineMode ?? 'start') === (mark.lineMode ?? 'start'));
+      });
+      state.entry = matches.find(entry => entry.favorite) ?? matches[0];
+      state.pending = false;
+      if (scoreSymbolFavorite === state && selectedPicks().length === 1 && selectedSymbol(selectedPicks()[0]) === mark)
+        renderCustomSymbolProperties();
+    }).catch(error => {
+      state.pending = false;
+      state.error = soundError(error);
+      if (scoreSymbolFavorite === state && selectedPicks().length === 1 && selectedSymbol(selectedPicks()[0]) === mark)
+        renderCustomSymbolProperties();
+    });
+  }
+  const state = scoreSymbolFavorite;
+  setScoreFavoriteControl(control, !!state.entry?.favorite, state.pending || !!state.error,
+    state.error ?? (state.pending ? '正在读取收藏状态…' : state.entry ? libraryTitle(state.entry.library) : '收藏到个人符号'));
+}
+
+button('custom-symbol-favorite').onclick = async () => {
+  const picks = selectedPicks();
+  if (picks.length !== 1) return;
+  const [pick] = picks;
+  const mark = selectedSymbol(pick);
+  const native = mark ? folkCommand(mark) : scoreSymbolCommand(pick);
+  if (native) { toggleNativeFavorite(native); return; }
+  const state = scoreSymbolFavorite;
+  if (!mark || !state || state.pending || mark !== state.mark) return;
+  const { id: _id, source: _source, ...definition } = mark as CustomMark;
+  state.pending = true;
+  renderCustomSymbolProperties();
+  try {
+    const db = await requireSymbolDatabase();
+    if (state.entry) await db.favorite(state.entry, !state.entry.favorite);
+    else await db.save([{ id: uid(), library: '', favorite: true, definition }], true);
+    await refreshSymbolCatalog();
+  } catch (error) {
+    state.pending = false;
+    showSymbolError(error);
+  }
+};
+
+const customCommandPrefix = 'custom-symbol:personal:';
+const customDefinitionCache = new Map<string, SymbolDefinition>();
+function placeLibrarySymbol(id: string, requested?: PointAnchor) {
+  const loaded = customDefinitionCache.get(id);
+  if (loaded) { insertCustomSymbol(loaded, 'custom', requested); return; }
+  const where = cursor, selected = selection, items = selectedItems, active = activeDocument;
+  void loadSymbolBody(id).then(definition => {
+    if (definition && activeDocument === active && cursor === where && selection === selected && items === selectedItems)
+      insertCustomSymbol(definition, 'custom', requested);
+  }).catch(showSymbolError);
+}
+function toggleNativeFavorite(command: string) {
+  if (nativeFavorites.has(command)) nativeFavorites.delete(command);
+  else nativeFavorites.add(command);
+  try { localStorage.setItem('shupu-native-favorites', JSON.stringify([...nativeFavorites])); }
+  catch (error) { showSymbolError(error); }
+  refreshCustomPalette();
+  renderCustomSymbolProperties();
+}
+
+function paletteSymbolMenu(entry: SymbolEntry): PaletteMenuItem[] {
+  const custom = entry.command.startsWith(customCommandPrefix)
+    ? symbolCatalog.find(item => item.id === entry.command.slice(customCommandPrefix.length)) : undefined;
+  const starred = custom ? custom.favorite : nativeFavorites.has(entry.command);
+  const definition = custom && customDefinitionCache.get(custom.id);
+  const positions = definition ? symbolAnchors(definition).filter((anchor): anchor is PointAnchor => anchor !== 'line') : [];
+  return [
+    ...(custom && definition && positions.length > 1 ? positions.map(anchor => ({
+      label: '附于' + symbolAnchorNames[anchor],
+      disabled: !customPlacements(definition, anchor).length,
+      run: () => placeLibrarySymbol(custom.id, anchor)
+    })) : []),
+    { label: starred ? '取消收藏' : '添加到收藏', run: () => {
+      if (custom) void requireSymbolDatabase().then(db => db.favorite(custom, !starred))
+        .then(() => refreshSymbolCatalog()).catch(showSymbolError);
+      else toggleNativeFavorite(entry.command);
+    } },
+    ...(custom ? [{ label: '分区…', run: () => editSymbolMembership(custom) }] : [])
+  ];
+}
+
+function refreshCustomPalette(open = false) {
+  const generation = catalogLoad;
+  for (const id of symbolIds) delete commands[id];
+  symbolIds.clear();
+  const entries = new Map(symbolCatalog.map(entry => {
+    const command = customCommandPrefix + entry.id;
+    symbolIds.add(command);
+    const canInsert = () => {
+      const definition = customDefinitionCache.get(entry.id);
+      return definition ? !!customPlacements(definition).length :
+        !unfocused && (!!noteTargets().length || !!timedTargets().length || selection?.kind === 'barline');
+    };
+    commands[command] = {
+      enabled: canInsert,
+      run: () => placeLibrarySymbol(entry.id)
+    };
+    const symbol: SymbolEntry = { command, glyph: '◇', title: entry.name, search: entry.search + ' ' + libraryTitle(entry.library),
+      preview: (host: HTMLElement) => {
+        void loadSymbolBody(entry.id).then(definition => {
+          if (!definition || generation !== catalogLoad) return;
+          customDefinitionCache.set(entry.id, definition);
+          host.closest<HTMLButtonElement>('button')?.setAttribute('aria-disabled', String(!canInsert()));
+          host.innerHTML = symbolPreview(definition, 20);
+          if (definition.description) host.title = definition.description;
+        }).catch(showSymbolError);
+      } };
+    return [entry.id, symbol];
+  }));
+  const byCommand=new Map([...nativePaletteEntries,...entries.values()].map(e=>[e.command,e]));
+  recentGroup.entries=showRecent?recentIds.flatMap(id=>byCommand.get(id)??[]):[];
+  personalGroup.entries = symbolsInView(activeSymbolPartition).map(entry => entries.get(entry.id)!);
+  favoritesGroup.entries = [...nativePaletteEntries.filter(entry => nativeFavorites.has(entry.command)),
+    ...symbolCatalog.filter(entry => entry.favorite).map(entry => entries.get(entry.id)!)];
+  workbench.showCustomSymbols(open);
+}
+
+async function refreshSymbolCatalog(open = false, preferred?: string) {
+  const generation = ++catalogLoad;
+  const db = await symbolDatabase;
+  const entries = db ? await db.list() : [...legacyFallback].map(([id, definition]) =>
+    ({ id, library: '', favorite: false, name: definition.name, search: definition.search }));
+  const partitions = db ? await db.partitions() : [{ ...personalPartition(), symbols: entries.map(entry => entry.id) }];
+  if (generation !== catalogLoad) return;
+  customDefinitionCache.clear();
+  symbolCatalog = entries.sort((a, b) => symbolCollator.compare(a.name, b.name));
+  symbolPartitions = partitions;
+  if (preferred !== undefined) activeSymbolPartition = partitions.find(partition => partition.name === libraryTitle(preferred))?.id ?? 'all';
+  else if (!partitions.some(partition => partition.id === activeSymbolPartition)) activeSymbolPartition = 'all';
+  const active = managerLibraryFilter.value;
+  managerLibraryFilter.replaceChildren(new Option('全部自定义符号', 'all'), new Option('已收藏的自定义符号', 'favorites'),
+    ...partitions.map(partition => new Option(partition.name, partition.id)));
+  managerLibraryFilter.value = [...managerLibraryFilter.options].some(option => option.value === active) ? active : 'all';
+  get('symbol-library-names').replaceChildren(...partitions.map(partition => new Option(partition.name)));
+  refreshCustomPalette(open);
+  if (symbolManager.open) drawSymbolManager();
+  if (get<HTMLDialogElement>('symbol-partitions').open) drawSymbolPartitions();
+  renderCustomSymbolProperties();
+}
+
+async function addLibrarySymbols(entries: PackedSymbol[], preferred?: string) {
+  const db = await requireSymbolDatabase();
+  await db.save(entries.map(entry => ({ ...entry, id: uid() })), true);
+  await refreshSymbolCatalog(true, preferred);
+  workbench.setPanel('palette');
+}
+
+function renderSymbolPartitionTabs() {
+  const tabs = document.createElement('div');
+  tabs.className = 'symbol-partition-tabs';
+  tabs.setAttribute('role', 'group');
+  tabs.setAttribute('aria-label', '自定义符号分区');
+  for (const { id, name } of [{ id: 'all', name: '全部' }, ...symbolPartitions]) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.textContent = name;
+    tab.dataset.partition = id;
+    tab.setAttribute('aria-pressed', String(activeSymbolPartition === id));
+    tab.onclick = () => {
+      if (activeSymbolPartition === id) return;
+      activeSymbolPartition = id;
+      refreshCustomPalette(true);
+      document.querySelector<HTMLButtonElement>(`.symbol-partition-tabs [data-partition="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    };
+    if (id !== 'all') tab.oncontextmenu = event => {
+      event.preventDefault();
+      const partition = symbolPartitions.find(item => item.id === id);
+      if (partition) workbench.showContext(partitionActions(partition), event.clientX, event.clientY);
+    };
+    tabs.append(tab);
+  }
+  return tabs;
+}
+
+type PartitionEdit = (partitions: SymbolPartition[]) => string[] | void;
+async function savePartitions(edit: PartitionEdit) {
+  await (await requireSymbolDatabase()).editPartitions(edit);
+  await refreshSymbolCatalog();
+}
+
+const partitionEditor = get<HTMLDialogElement>('symbol-partition-editor');
+function openPartitionEditor(title: string, body: HTMLElement, action: () => Promise<void>, label = '应用', destructive = false) {
+  get('symbol-partition-title').textContent = title;
+  get('symbol-partition-body').replaceChildren(body);
+  get('symbol-partition-status').textContent = '';
+  const submit = button('symbol-partition-save');
+  const cancel = button('symbol-partition-cancel');
+  submit.textContent = label;
+  submit.classList.toggle('danger', destructive);
+  submit.classList.toggle('primary', !destructive);
+  submit.disabled = cancel.disabled = false;
+  cancel.onclick = () => partitionEditor.close();
+  partitionEditor.oncancel = event => { if (cancel.disabled) event.preventDefault(); };
+  partitionEditor.querySelector('form')!.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = cancel.disabled = true;
+    try { await action(); partitionEditor.close(); }
+    catch (error) { get('symbol-partition-status').textContent = soundError(error); }
+    finally { submit.disabled = cancel.disabled = false; }
+  };
+  partitionEditor.showModal();
+}
+
+function partitionControl(label: string, control: HTMLInputElement | HTMLSelectElement) {
+  const wrapper = document.createElement('label');
+  wrapper.append(label, control);
+  return wrapper;
+}
+
+function editPartitionName(partition?: SymbolPartition) {
+  const input = document.createElement('input');
+  input.id = 'symbol-partition-name';
+  input.required = true;
+  input.maxLength = 80;
+  input.value = partition?.name ?? '';
+  openPartitionEditor(partition ? '重命名分区' : '新建分区', partitionControl('分区名称', input), async () => {
+    const name = input.value.trim();
+    if (!name || ['全部', '收藏'].includes(name) || symbolPartitions.some(item => item.id !== partition?.id && item.name === name))
+      throw Error('请输入一个未使用的分区名称。');
+    await savePartitions(partitions => {
+      if (partitions.some(item => item.id !== partition?.id && item.name === name)) throw Error('该分区名称已存在。');
+      if (!partition) partitions.push({ id: uid(), name, symbols: [] });
+      else {
+        const current = partitions.find(item => item.id === partition.id);
+        if (current && current.id !== PERSONAL_PARTITION) current.name = name;
+      }
+    });
+    if (!partition) {
+      activeSymbolPartition = symbolPartitions.find(item => item.name === name)?.id ?? 'all';
+      refreshCustomPalette(true);
+    }
+  });
+  input.focus();
+  input.select();
+}
+
+function openPartitionMerge(partition: SymbolPartition) {
+  const select = document.createElement('select');
+  select.id = 'symbol-partition-target';
+  select.replaceChildren(...symbolPartitions.filter(item => item !== partition).map(item => new Option(item.name, item.id)));
+  openPartitionEditor('合并分区', partitionControl(`将「${partition.name}」合并到`, select), async () => {
+    let merged = false;
+    await savePartitions(partitions => {
+      const source = partitions.find(item => item.id === partition.id);
+      const target = partitions.find(item => item.id === select.value);
+      if (!source || !target) throw Error('分区已发生变化，请重新选择。');
+      source.symbols = workbench.orderedSymbols('custom:' + source.id, source.symbols, id => customCommandPrefix + id);
+      mergeSymbolPartitions(partitions, source.id, target.id);
+      merged = true;
+    });
+    if (merged && activeSymbolPartition === 'all') {
+      activeSymbolPartition = select.value;
+      refreshCustomPalette(true);
+    }
+  }, '合并');
+}
+
+function openPartitionDelete(partition: SymbolPartition) {
+  const description = document.createElement('p');
+  const removed = partitionDeletion(symbolPartitions, partition);
+  description.textContent = `删除「${partition.name}」后，${removed.length} 个符号会从自定义符号库删除（包括其收藏入口），${partition.symbols.length - removed.length} 个也属于其他分区的符号会保留。谱面上已放置的记号会随工程保存。`;
+  openPartitionEditor('删除分区及其符号', description, async () => {
+    await savePartitions(partitions => {
+      const source = partitions.find(item => item.id === partition.id);
+      if (!source || source.id === PERSONAL_PARTITION) return;
+      const ids = partitionDeletion(partitions, source);
+      if (ids.length !== removed.length || ids.some(id => !removed.includes(id)))
+        throw Error('分区的符号已经变化，请关闭后重新确认。');
+      partitions.splice(partitions.indexOf(source), 1);
+      return ids;
+    });
+  }, '删除分区及其符号', true);
+}
+
+function partitionActions(partition: SymbolPartition): PaletteMenuItem[] {
+  const fixed = partition.id === PERSONAL_PARTITION;
+  return [
+    { label: '重命名…', disabled: fixed, run: () => editPartitionName(partition) },
+    { label: '删除分区及其符号…', disabled: fixed, run: () => openPartitionDelete(partition) },
+    { label: '合并到…', disabled: fixed, run: () => openPartitionMerge(partition) }
+  ];
+}
+
+function drawSymbolPartitions() {
+  const list = get('symbol-partition-list');
+  list.replaceChildren(...symbolPartitions.map((partition, index) => {
+    const row = document.createElement('div');
+    row.className = 'symbol-partition-row';
+    const name = document.createElement('span');
+    name.textContent = `${partition.name}（${partition.symbols.length}）`;
+    row.append(name);
+    for (const [delta, glyph, label] of [[-1, '↑', '上移'], [1, '↓', '下移']] as const) {
+      const move = document.createElement('button');
+      move.type = 'button';
+      move.textContent = glyph;
+      move.title = label + partition.name;
+      move.disabled = index === 0 || index + delta < 1 || index + delta >= symbolPartitions.length;
+      move.onclick = () => void savePartitions(partitions => {
+        const at = partitions.findIndex(item => item.id === partition.id);
+        if (at < 1 || at + delta < 1 || at + delta >= partitions.length) return;
+        partitions.splice(at + delta, 0, ...partitions.splice(at, 1));
+      }).catch(showSymbolError);
+      row.append(move);
+    }
+    for (const action of partitionActions(partition)) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = action.label;
+      control.disabled = !!action.disabled;
+      control.onclick = () => action.run?.();
+      row.append(control);
+    }
+    return row;
+  }));
+}
+
+function editSymbolMembership(entry: SymbolListing) {
+  const choices = document.createElement('div');
+  const ids = symbolPartitions.map(partition => {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = partition.symbols.includes(entry.id);
+    box.value = partition.id;
+    const label = document.createElement('label');
+    label.className = 'check-option';
+    label.append(box, partition.name);
+    choices.append(label);
+    return box;
+  });
+  const hint = document.createElement('p');
+  hint.textContent = '可选多个分区。全部取消时归入「个人符号」。';
+  choices.append(hint);
+  openPartitionEditor(`分区 · ${entry.name}`, choices, () => savePartitions(partitions => {
+    const selected = new Set(ids.filter(box => box.checked).map(box => box.value));
+    if (!partitions.some(partition => selected.has(partition.id))) selected.add(PERSONAL_PARTITION);
+    for (const partition of partitions) {
+      if (!selected.has(partition.id)) partition.symbols = partition.symbols.filter(id => id !== entry.id);
+      else if (!partition.symbols.includes(entry.id)) partition.symbols.push(entry.id);
+    }
+  }));
+}
+
+button('symbol-partitions-manage').onclick = () => {
+  drawSymbolPartitions();
+  get<HTMLDialogElement>('symbol-partitions').showModal();
+};
+button('symbol-partition-new').onclick = () => editPartitionName();
 
 function symbolPreview(definition: SymbolDefinition, size: number) {
   const item = { ...definition, size };
@@ -9318,13 +15149,38 @@ async function symbolSvgFile(file: File) {
   return readSymbolSvg(await file.text());
 }
 
-function designSymbol(definition: SymbolDefinition, index?: number) {
+function symbolPlacementFields(prefix: string, definition?: SymbolDefinition) {
+  const kind = selectField(prefix + '-anchor');
+  const options = get(prefix + '-anchor-options');
+  const checks = [...options.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
+  const allowed = definition ? symbolAnchors(definition) : ['note'];
+  kind.value = allowed.includes('line') ? 'line' : 'point';
+  for (const check of checks) check.checked = allowed.includes(check.value as PointAnchor);
+  if (!checks.some(check => check.checked)) checks[0].checked = true;
+  selectField(prefix + '-line-mode').value = definition?.lineMode ?? 'start';
+  const update = () => {
+    const line = kind.value === 'line';
+    options.hidden = line;
+    get(prefix + '-line-mode-row').hidden = !line;
+    for (const check of checks) check.disabled = line;
+    checks[0].setCustomValidity(line || checks.some(check => check.checked) ? '' : '请至少选择一种附着位置。');
+  };
+  kind.onchange = update;
+  checks.forEach(check => check.onchange = update);
+  update();
+  return (): Pick<SymbolDefinition, 'anchor' | 'anchors' | 'lineMode'> => kind.value === 'line' ?
+    { anchor: 'line', lineMode: selectField(prefix + '-line-mode').value as SymbolDefinition['lineMode'] } :
+    { anchors: checks.filter(check => check.checked).map(check => check.value as PointAnchor) };
+}
+function designSymbol(definition: SymbolDefinition, entry?: SymbolListing) {
   let drawing = definition.vector ? { vector: definition.vector } : { text: definition.text };
   field('symbol-name').value = definition.name;
   field('symbol-search').value = definition.search;
   field('symbol-size').value = String(definition.size);
   selectField('symbol-side').value = definition.side;
   selectField('symbol-align').value = definition.align;
+  const placement = symbolPlacementFields('symbol', definition);
+  get<HTMLTextAreaElement>('symbol-description').value = definition.description ?? '';
   const preview = get('symbol-preview');
   const status = get('symbol-edit-status');
   status.hidden = true;
@@ -9350,67 +15206,298 @@ function designSymbol(definition: SymbolDefinition, index?: number) {
   };
   refresh();
   symbolDesigner.returnValue = '';
-  symbolDesigner.onclose = () => {
+  symbolDesigner.onclose = async () => {
     if (symbolDesigner.returnValue !== 'save') return;
     const next: SymbolDefinition = { name: field('symbol-name').value.trim(), search: field('symbol-search').value.trim(),
       size: field('symbol-size').valueAsNumber, side: selectField('symbol-side').value as SymbolDefinition['side'],
-      align: selectField('symbol-align').value as SymbolDefinition['align'], ...drawing };
-    if (!validDefinition(next) || (index === undefined && personalSymbols.length >= 256)) {
-      message = '符号内容无效，或符号库已达到 256 项。';
-      controls();
-      return;
-    }
-    if (index === undefined) personalSymbols.push(next);
-    else personalSymbols[index] = next;
-    saveSymbolLibrary();
-    if (symbolManager.open) drawSymbolManager();
+      align: selectField('symbol-align').value as SymbolDefinition['align'],
+      ...placement(),
+      description: get<HTMLTextAreaElement>('symbol-description').value.trim() || undefined, ...drawing };
+    try {
+      if (!validDefinition(next)) throw Error('请检查符号名称及设置。');
+      if (entry) {
+        const db = await requireSymbolDatabase();
+        await db.save([{ ...entry, definition: next }]);
+        await refreshSymbolCatalog();
+      } else await addLibrarySymbols([{ library: '', favorite: false, definition: next }], '');
+    } catch (error) { showSymbolError(error); }
   };
   symbolDesigner.showModal();
 }
 
 function drawSymbolManager() {
   const list = get('symbol-manager-list');
-  list.replaceChildren(...personalSymbols.map((definition, index) => {
+  const filter = managerLibraryFilter.value;
+  const words = field('symbol-manager-query').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const entries = symbolsInView(filter).filter(entry =>
+    words.every(word => featureMatch([entry.name, entry.search, libraryTitle(entry.library)].join(' ').toLowerCase(),word)));
+  const pageSize = 24;
+  const pages = Math.max(1, Math.ceil(entries.length / pageSize));
+  managerPage = Math.min(managerPage, pages - 1);
+  get('symbol-manager-status').textContent = entries.length ? `共 ${entries.length} 项` : '没有符合条件的自定义符号。';
+  button('symbol-manager-export').disabled = !symbolsInView(filter).length;
+  get('symbol-manager-pages').replaceChildren(...(pages > 1 ?
+    [symbolPager(managerPage, pages, page => { managerPage = page; drawSymbolManager(); })] : []));
+  list.replaceChildren(...entries.slice(managerPage * pageSize, (managerPage + 1) * pageSize).map(entry => {
     const row = document.createElement('div');
     row.className = 'symbol-manager-row';
     const preview = document.createElement('div');
-    preview.innerHTML = symbolPreview(definition, 24);
+    void loadSymbolBody(entry.id).then(definition => {
+      if (definition) preview.innerHTML = symbolPreview(definition, 24);
+    }).catch(showSymbolError);
     const name = document.createElement('span');
-    name.textContent = definition.name;
+    name.textContent = entry.name;
+    name.title = libraryTitle(entry.library);
+    const favorite = document.createElement('button');
+    favorite.type = 'button';
+    favorite.textContent = entry.favorite ? '★' : '☆';
+    favorite.title = entry.favorite ? '取消收藏' : '收藏';
+    favorite.setAttribute('aria-label', favorite.title + ' ' + entry.name);
+    favorite.setAttribute('aria-pressed', String(entry.favorite));
+    favorite.onclick = async () => {
+      try {
+        await (await requireSymbolDatabase()).favorite(entry, !entry.favorite);
+        await refreshSymbolCatalog();
+      } catch (error) { get('symbol-manager-status').textContent = showSymbolError(error); }
+    };
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.textContent = '编辑…';
-    edit.onclick = () => designSymbol(definition, index);
+    edit.onclick = async () => {
+      try {
+        const definition = await loadSymbolBody(entry.id);
+        if (definition && symbolManager.open) designSymbol(definition, entry);
+      } catch (error) { get('symbol-manager-status').textContent = showSymbolError(error); }
+    };
     const remove = document.createElement('button');
     remove.type = 'button';
-    remove.textContent = '移出符号库';
-    remove.onclick = () => {
-      personalSymbols.splice(index, 1);
-      saveSymbolLibrary();
-      drawSymbolManager();
+    remove.className = 'danger';
+    remove.textContent = '删除';
+    remove.title = '从自定义符号库删除，谱面上已放置的记号会保留';
+    remove.setAttribute('aria-label', '删除 ' + entry.name);
+    remove.onclick = async () => {
+      try {
+        await savePartitions(() => [entry.id]);
+      } catch (error) { get('symbol-manager-status').textContent = showSymbolError(error); }
     };
-    row.append(preview, name, edit, remove);
+    const partition = document.createElement('button');
+    partition.type = 'button';
+    partition.textContent = '分区…';
+    partition.onclick = () => editSymbolMembership(entry);
+    row.append(preview, name, favorite, edit, partition, remove);
     return row;
   }));
-  if (!personalSymbols.length) list.textContent = '还没有自定义符号。';
 }
 
+managerLibraryFilter.onchange = field('symbol-manager-query').oninput = () => { managerPage = 0; drawSymbolManager(); };
 button('symbol-manage').onclick = () => {
   symbolLibrary.open = false;
   drawSymbolManager();
   symbolManager.showModal();
 };
-button('symbol-import').onclick = () => { symbolLibrary.open = false; field('symbol-file').click(); };
-field('symbol-file').onchange = async () => {
-  const fieldInput = field('symbol-file');
-  const file = fieldInput.files?.[0];
-  fieldInput.value = '';
-  if (!file) return;
-  try {
-    designSymbol({ name: file.name.replace(/\.svg$/i, '').slice(0, 80), search: '', size: 14,
-      side: 'above', align: 'center', vector: await symbolSvgFile(file) });
-  } catch (error) { message = soundError(error); controls(); }
+const symbolFilename = (file: File) => file.name.replace(/\.svg$/i, '').trim().slice(0, 80);
+const symbolBatchDialog = get<HTMLDialogElement>('symbol-batch');
+type BatchSymbol = { file: string; ordinal: number; nameOverride?: string; definition?: SymbolDefinition; error?: string; selected: boolean };
+const batchPageSize = 24;
+let batchSymbols: BatchSymbol[] = [];
+let batchPage = 0, batchRun = 0;
+let batchLoading = false;
+let batchSaving = false;
+let batchStatus = '';
+let batchPlacement: ReturnType<typeof symbolPlacementFields>;
+const selectedBatchSymbols = () => batchSymbols.filter(row => row.selected);
+function batchNaming() {
+  const mode = selectField('symbol-batch-naming').value;
+  const prefix = field('symbol-batch-prefix').value.trim();
+  const join = prefix ? prefix + field('symbol-batch-separator').value : '';
+  return {
+    usesPrefix: mode !== 'filename',
+    automaticName: (row: BatchSymbol) => {
+      const file = row.definition?.name ?? '';
+      if (mode === 'filename') return file;
+      const suffix = mode === 'prefix-number' ? String(row.ordinal) : file;
+      return join + suffix.slice(0, 80 - join.length);
+    }
+  };
+}
+function renderSymbolBatch(restore?: HTMLElement) {
+  const { usesPrefix, automaticName } = batchNaming();
+  const search = field('symbol-batch-filter').value.trim().toLowerCase();
+  const selected = selectedBatchSymbols();
+  const available = batchSymbols.filter(row => row.definition).length;
+  const matches = batchSymbols.filter(row => row.file.toLowerCase().includes(search));
+  const pages = Math.max(1, Math.ceil(matches.length / batchPageSize));
+  batchPage = Math.min(batchPage, pages - 1);
+  const rows = matches.slice(batchPage * batchPageSize, (batchPage + 1) * batchPageSize);
+  get('symbol-batch-prefix-row').hidden = get('symbol-batch-separator-row').hidden = !usesPrefix;
+  get('symbol-batch-status').textContent = batchLoading ? batchStatus : [
+    `可用 ${available} 项，跳过 ${batchSymbols.length - available} 项，已选 ${selected.length} 项。`, batchStatus
+  ].filter(Boolean).join(' ');
+  get('symbol-batch-page').textContent = `${batchPage + 1} / ${pages}`;
+  button('symbol-batch-prev').disabled = batchLoading || batchPage === 0;
+  button('symbol-batch-next').disabled = batchLoading || batchPage + 1 >= pages;
+  button('symbol-batch-save').disabled = batchLoading || batchSaving || !selected.length;
+  button('symbol-batch-cancel').disabled = batchSaving;
+  button('symbol-batch-clear').disabled = !selected.length;
+  button('symbol-batch-select').disabled = batchLoading || !rows.some(row => row.definition && !row.selected);
+  button('symbol-batch-all').disabled = batchLoading || available === selected.length;
+  const list = get('symbol-batch-list');
+  list.replaceChildren(...rows.map(row => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'symbol-batch-entry';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = row.selected;
+    box.disabled = !row.definition;
+    box.setAttribute('aria-label', `选择 ${row.file}`);
+    box.onchange = () => { row.selected = box.checked; renderSymbolBatch(box); };
+    const preview = document.createElement('div');
+    preview.className = 'symbol-batch-sample';
+    if (row.definition) preview.innerHTML = symbolPreview(row.definition, Math.max(12, Math.min(42, field('symbol-batch-size').valueAsNumber || 14)));
+    const file = document.createElement('span');
+    file.className = 'symbol-batch-file';
+    file.textContent = row.file;
+    const name = document.createElement('span');
+    if (row.error) name.textContent = row.error;
+    else {
+      name.className = 'symbol-batch-name';
+      const input = document.createElement('input');
+      input.value = row.nameOverride ?? automaticName(row);
+      input.maxLength = 80;
+      input.setAttribute('aria-label', `${row.file} 的符号名`);
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.textContent = '恢复';
+      reset.title = '恢复自动命名';
+      reset.setAttribute('aria-label', `恢复 ${row.file} 的自动命名`);
+      reset.hidden = row.nameOverride === undefined;
+      input.oninput = () => {
+        row.nameOverride = input.value;
+        reset.hidden = false;
+      };
+      reset.onclick = () => {
+        delete row.nameOverride;
+        input.value = automaticName(row);
+        reset.hidden = true;
+        input.focus();
+      };
+      name.append(input, reset);
+    }
+    wrapper.append(box, preview, file, name);
+    return wrapper;
+  }));
+  if (restore) [...list.querySelectorAll<HTMLElement>('input[type=checkbox]')]
+    .find(input => input.getAttribute('aria-label') === restore.getAttribute('aria-label'))?.focus({ preventScroll: true });
+}
+async function openSymbolBatch(files: File[], folder: string) {
+  const generation = ++batchRun;
+  batchSymbols = [];
+  batchPage = 0;
+  batchLoading = true;
+  batchStatus = '正在读取 SVG…';
+  field('symbol-batch-library').value = folder.slice(0, 80) || '导入的 SVG';
+  selectField('symbol-batch-naming').value = 'filename';
+  field('symbol-batch-prefix').value = folder.slice(0, 68);
+  field('symbol-batch-separator').value = '-';
+  field('symbol-batch-filter').value = field('symbol-batch-search').value = '';
+  get<HTMLTextAreaElement>('symbol-batch-description').value = '';
+  field('symbol-batch-size').value = '14';
+  selectField('symbol-batch-side').value = 'above';
+  selectField('symbol-batch-align').value = 'center';
+  batchPlacement = symbolPlacementFields('symbol-batch');
+  renderSymbolBatch();
+  symbolBatchDialog.showModal();
+  const order = new Intl.Collator('zh', { numeric: true });
+  files.sort((a, b) => order.compare(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name));
+  for (let start = 0; start < files.length; start += 32) {
+    const results = await Promise.all(files.slice(start, start + 32).map(async (file, index) => {
+      const row: BatchSymbol = { file: file.webkitRelativePath || file.name, ordinal: start + index + 1, selected: false };
+      try {
+        row.definition = { name: symbolFilename(file) || '符号', search: '', size: 14,
+          side: 'above', align: 'center', vector: await symbolSvgFile(file) };
+      } catch (error) { row.error = soundError(error); }
+      return row;
+    }));
+    if (generation !== batchRun || !symbolBatchDialog.open) return;
+    batchSymbols.push(...results);
+    get('symbol-batch-status').textContent = `已读取 ${batchSymbols.length} / ${files.length} 项…`;
+  }
+  batchLoading = false;
+  batchStatus = '';
+  batchSymbols.forEach(row => { row.selected = !!row.definition; });
+  renderSymbolBatch();
+}
+button('symbol-batch-prev').onclick = () => { batchPage--; renderSymbolBatch(); };
+button('symbol-batch-next').onclick = () => { batchPage++; renderSymbolBatch(); };
+button('symbol-batch-clear').onclick = () => { batchSymbols.forEach(row => { row.selected = false; }); renderSymbolBatch(); };
+button('symbol-batch-select').onclick = () => {
+  const search = field('symbol-batch-filter').value.trim().toLowerCase();
+  batchSymbols.filter(row => row.file.toLowerCase().includes(search)).slice(batchPage * batchPageSize, (batchPage + 1) * batchPageSize)
+    .filter(row => row.definition).forEach(row => { row.selected = true; });
+  renderSymbolBatch();
 };
+button('symbol-batch-all').onclick = () => {
+  batchSymbols.forEach(row => { row.selected = !!row.definition; });
+  renderSymbolBatch();
+};
+field('symbol-batch-filter').oninput = () => { batchPage = 0; renderSymbolBatch(); };
+selectField('symbol-batch-naming').onchange = field('symbol-batch-size').onchange = () => { renderSymbolBatch(); };
+field('symbol-batch-prefix').oninput = field('symbol-batch-separator').oninput = () => { renderSymbolBatch(); };
+button('symbol-batch-cancel').onclick = () => symbolBatchDialog.close();
+symbolBatchDialog.addEventListener('cancel', event => { if (batchSaving) event.preventDefault(); });
+symbolBatchDialog.querySelector('form')!.onsubmit = async event => {
+  event.preventDefault();
+  const selected = selectedBatchSymbols();
+  if (!selected.length || batchSaving) return;
+  const library = field('symbol-batch-library').value.trim();
+  const { automaticName } = batchNaming();
+  const entries = selected.map((row): SymbolDefinition => ({
+    ...row.definition!,
+    name: (row.nameOverride ?? automaticName(row)).trim(),
+    search: field('symbol-batch-search').value.trim(), size: field('symbol-batch-size').valueAsNumber,
+    side: selectField('symbol-batch-side').value as SymbolDefinition['side'],
+    align: selectField('symbol-batch-align').value as SymbolDefinition['align'],
+    description: get<HTMLTextAreaElement>('symbol-batch-description').value.trim() || undefined,
+    ...batchPlacement()
+  }));
+  if (!library || !entries.every(validDefinition)) {
+    batchStatus = '请检查符号库名称、所选符号名称和统一设置。';
+    renderSymbolBatch();
+    return;
+  }
+  batchSaving = true;
+  batchStatus = '正在保存到符号库…';
+  renderSymbolBatch();
+  try {
+    await addLibrarySymbols(entries.map(definition => ({ library, favorite: false, definition })), library);
+    symbolBatchDialog.close();
+    message = `已添加 ${entries.length} 个自定义符号。`;
+    controls();
+  } catch (error) {
+    batchStatus = showSymbolError(error);
+  } finally {
+    batchSaving = false;
+    if (symbolBatchDialog.open) renderSymbolBatch();
+  }
+};
+symbolBatchDialog.onclose = () => { if (!symbolBatchDialog.open) { batchRun++; batchSymbols = []; get('symbol-batch-list').replaceChildren(); } };
+for (const [action, input] of [['symbol-import', 'symbol-file'], ['symbol-import-folder', 'symbol-folder']]) {
+  button(action).onclick = () => { symbolLibrary.open = false; field(input).click(); };
+  field(input).onchange = async () => {
+    const fieldInput = field(input);
+    const selection = [...(fieldInput.files ?? [])];
+    fieldInput.value = '';
+    if (!selection.length) return;
+    const files = selection.filter(file => /\.svg$/i.test(file.name));
+    try {
+      if (!files.length) throw Error('所选位置没有 SVG 文件。');
+      if (input === 'symbol-folder' || files.length > 1)
+        await openSymbolBatch(files, input === 'symbol-folder' ? files[0].webkitRelativePath.split('/')[0] : '');
+      else designSymbol({ name: symbolFilename(files[0]) || '符号', search: '', size: 14,
+        side: 'above', align: 'center', vector: await symbolSvgFile(files[0]) });
+    } catch (error) { message = soundError(error); controls(); }
+  };
+}
 button('symbol-pack-import').onclick = () => { symbolLibrary.open = false; field('symbol-pack-file').click(); };
 field('symbol-pack-file').onchange = async () => {
   const fieldInput = field('symbol-pack-file');
@@ -9418,25 +15505,62 @@ field('symbol-pack-file').onchange = async () => {
   fieldInput.value = '';
   if (!file) return;
   try {
-    if (file.size > 4_000_000) throw Error('符号文件过大。');
-    const pack = JSON.parse(await file.text());
-    if (pack?.format !== 'shupu-symbols' || pack.version !== 1 || !Array.isArray(pack.symbols) ||
-        pack.symbols.length + personalSymbols.length > 256 || !pack.symbols.every(validDefinition))
-      throw Error('符号包不受支持，或导入后会超过 256 项。');
-    personalSymbols.push(...pack.symbols);
-    saveSymbolLibrary();
-  } catch (error) { message = soundError(error); controls(); }
+    const name = file.name.replace(/\.[^.]+$/, '').slice(0, 80).trim() || '导入的符号';
+    const entries = unpackSymbols(JSON.parse(await file.text()), name);
+    await addLibrarySymbols(entries, entries.every(entry => entry.library === entries[0]?.library) ? entries[0]?.library : undefined);
+    message = `已导入 ${entries.length} 个自定义符号。`;
+    controls();
+  } catch (error) { showSymbolError(error); }
 };
+async function packLibrary(filter: string, includeScore = false) {
+  const entries = symbolsInView(filter);
+  const used = includeScore ? [
+    ...score.notes.flatMap(allMarks).filter(mark => !folkCommand(mark)).map(({ id: _id, source: _source, ...mark }) => mark),
+    ...(score.timeMarks ?? []).flatMap(mark => mark.kind === 'symbol' && !mark.symbol.technique ? [mark.symbol] : [])
+  ] : [];
+  const db = await symbolDatabase;
+  const bodies = db ? await db.getMany(entries.map(entry => entry.id)) : entries.map(entry => legacyFallback.get(entry.id));
+  const memberships = new Map<string, string[]>();
+  for (const partition of symbolPartitions) for (const id of partition.symbols) {
+    const names = memberships.get(id) ?? [];
+    names.push(partition.name);
+    memberships.set(id, names);
+  }
+  const symbols = entries.flatMap<PackedSymbol>(({ id, library, favorite }, index) => {
+    const definition = bodies[index];
+    const partitions = filter === 'all' || filter === 'favorites' ? memberships.get(id) : [symbolPartitions.find(partition => partition.id === filter)?.name ?? libraryTitle(library)];
+    return definition ? [{ library, favorite, definition, partitions }] : [];
+  });
+  const seen = new Set(symbols.map(entry => JSON.stringify(entry.definition)));
+  for (const definition of used) {
+    const key = JSON.stringify(definition);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    symbols.push({ library: '谱面符号', favorite: false, definition });
+  }
+  return symbols;
+}
+async function exportLibrarySymbols(filter:string,includeScore=false){
+  const symbols=await packLibrary(filter,includeScore);
+  const name = filter === 'favorites' ? '收藏' : filter === 'all' ? '符号库' : symbolPartitions.find(partition => partition.id === filter)?.name ?? '符号库';
+  downloadSheet(new Blob([JSON.stringify({ format: 'shupu-symbols', version: 2, symbols })], { type: 'application/json' }),
+    `数谱-${name.replace(/[\\/:*?"<>|]/g, '_')}.shupusymbols`);
+}
 button('symbol-export').onclick = () => {
   symbolLibrary.open = false;
-  const used = score.notes.flatMap(note => note.customMarks ?? []).map(({ id: _id, ...mark }) => mark);
-  const symbols = [...new Map([...personalSymbols, ...used].map(mark => [JSON.stringify(mark), mark])).values()];
-  downloadSheet(new Blob([JSON.stringify({ format: 'shupu-symbols', version: 1, symbols }, null, 2)], { type: 'application/json' }),
-    '数谱-符号库.shupusymbols');
+  void exportLibrarySymbols('all', true).catch(showSymbolError);
 };
+button('symbol-manager-export').onclick = () => {
+  void exportLibrarySymbols(managerLibraryFilter.value).catch(error => {
+    get('symbol-manager-status').textContent = showSymbolError(error);
+  });
+};
+void refreshSymbolCatalog().catch(showSymbolError);
 updateShortcutHints();
 mountNotationTools();
 mountToolbarDisplay();
+prepareInspector(get('panel-properties'));
+mountNoteInspector();
 const commandAliases = new Map<string, string[]>();
 function addCommandAlias(id: string, label: string) {
   const labels = commandAliases.get(id) ?? [];
@@ -9454,21 +15578,32 @@ for (const group of symbolGroups) for (const item of group.entries)
 addCommandAlias('print', '文件 导出 MIDI WAV MP3 音频 SVG PNG PDF 印刷');
 addCommandAlias('score-navigation', '跳到小节 跳转 校对 反复 定位');
 addCommandAlias('repitch', '节奏不变 只改音高');
+addCommandAlias('clipboard-history', '剪贴板 历史 浮动窗口 复制记录');
+addCommandAlias('anchor-guides', '检查线 锚定 辅助线 约束 完全对齐 半对齐');
+addCommandAlias('toolbar-display', '顶栏 显隐 显示 隐藏 排序 分隔线 齿轮');
+addCommandAlias('play-options', '节拍器 循环 预备拍 试听速度');
+addCommandAlias('inspiration-all', '技巧 指南 深度 类别');
 const discoveryCommands = shortcutCatalog.filter(entry => !entry.fixed &&
-  entry.scopes.some(scope => scope === 'edit' || scope === 'input' || scope === 'grace'));
+  entry.scopes.some(scope => scope === 'edit' || scope === 'input' || scope === 'grace' || scope === 'beam'));
 const indexedCommands = new Set(discoveryCommands.map(entry => entry.id));
+const inspirationBrowser=mountInspirations();
 mountCommandSearch([
-  ...discoveryCommands.map(entry => ({ ...entry, search: commandAliases.get(entry.id)?.join(' ') })),
+  ...discoveryCommands.map(entry => ({
+    ...entry, get name(){return ['repeat-edit','undo','redo'].includes(entry.id)?actionName(entry.id):entry.name;},search: commandAliases.get(entry.id)?.join(' '),
+    enabled: () => !blockedByInputMode(entry.id) && commandEnabled(entry)
+  })),
   ...([
     ['measure-edit', '小节属性', '调号 拍号 反复 弱起'],
     ['edit-element', '编辑选中记号', '修改文字 歌词 和弦 跳转'],
     ['select-similar', '选择相似元素', '同类 批量 选区'],
   ] as const).filter(([id]) => !indexedCommands.has(id)).map(([id, name, search]) => ({ id, name, search, ...commands[id] })),
-  { id: 'toolbar-display', name: '工具栏显示设置', search: '顶栏 显隐 显示 隐藏 排序 分隔线 齿轮', run: () => button('toolbar-display').click() },
-  { id: 'play-options', name: '播放设置', search: '节拍器 循环 预备拍 试听速度', run: () => button('play-settings-icon').click() },
-  { id: 'inspiration-all', name: '浏览全部灵感', search: '技巧 指南 深度 类别', run: () => button('inspiration-all').click() }
-], shortcuts.keys, () => inline?.kind ?? (graceEdit ? 'grace' : input ? 'input' : 'edit'), focus);
-mountInspirations();
+], shortcuts.keys, () => inline?.kind ?? (graceEdit ? 'grace' : input ? 'input' : rhythmDetails('beam').length?'beam':'edit'), focus, query=>{
+  const results=[];
+  const manual=helpPages.manualCount(query), ideas=inspirationBrowser.count(query);
+  if(manual)results.push({id:'learn-manual',name:'在功能手册中搜索“'+query+'”（'+manual+' 处）',run:()=>helpPages.openManual(query)});
+  if(ideas)results.push({id:'learn-inspiration',name:'在灵感中搜索“'+query+'”（'+ideas+' 条）',run:()=>inspirationBrowser.search(query)});
+  return results;
+});
 mountResizablePanels();
 updateZoom();
 button('rewind').onclick = () => {
@@ -9493,9 +15628,7 @@ function rhythmContextItems(pick?: ElementSelection) {
     canCopy = true;
   } catch { /* An incomplete tie or tuplet is not a rhythm source. */ }
   if (clip && tokenAt()) try {
-    const draft = structuredClone(score);
-    pasteRhythm(draft, cursor.lane, cursor.at, clip);
-    openScore(JSON.stringify(draft));
+    prepareRhythmPaste(cursor, clip);
     canPaste = true;
   } catch { /* The current target cannot accept the copied rhythm. */ }
   return canCopy || canPaste ? [
@@ -9504,24 +15637,30 @@ function rhythmContextItems(pick?: ElementSelection) {
   ] : [];
 }
 get('score').oncontextmenu = event => {
+  if(nativeTextTarget(event))return;
   if (marquee?.right || performance.now() - ignoredRightDrag < 400) {
     event.preventDefault();
     if (marquee?.right) marquee.menu = event;
     return;
   }
-  if (input || inline || drag) return;
-  event.preventDefault();
   const target = (event.target as Element).closest<SVGGElement>('[data-element]');
   const sign = (event.target as Element).closest<SVGGElement>('[data-signature]');
   const pick = target ? elementFrom(target) : sign ? signaturePick(sign) : undefined;
+  if (inline || drag || input && !hasBatchSelection() && pick?.kind !== 'custom-symbol' && pick?.kind !== 'time-mark') return;
+  event.preventDefault();
   const subject = target ?? sign;
   const bar = pick?.kind === 'pitch' ? prepared.measures.find(measure => pick.at >= measure.start && pick.at < measure.end) : undefined;
   const row = target?.closest<SVGGElement>('.voice-row')?.dataset.lane;
   contextMeasure = bar && row ? { index: bar.index, lane: row } : undefined;
   contextSimilar = pick && subject ? { seed: pick, page: subject.closest<SVGSVGElement>('.sheet')?.dataset.page,
     system: systemStart(subject.closest('.score-system')), lane: row ?? sign?.closest<SVGGElement>('.voice-row')?.dataset.lane,
-    existing: effectivePicks() } : undefined;
-  if (subject && !subject.classList.contains('picked')) {
+    existing: effectivePicks(), passage: passageBounds() } : undefined;
+  const preserve = !!contextSimilar?.passage || rawSelectedPicks().length > 1;
+  if (!preserve && !subject && scoreClipboard?.pageObjects?.length) {
+    const sheet = (event.target as Element).closest<SVGSVGElement>('svg.sheet');
+    if (sheet) { lastObjectPage = Number(sheet.dataset.page) || 1; clearSelection(); }
+  }
+  if (!preserve && subject && (!subject.classList.contains('picked') || pick && ['rhythm-detail','lyric-hyphen'].includes(pick.kind) && !effectivePicks().some(item=>appearanceKey(item)===appearanceKey(pick)))) {
     const last = lastClick;
     lastClick = null;
     lastTextClick = null;
@@ -9529,20 +15668,2985 @@ get('score').oncontextmenu = event => {
     lastClick = last;
     lastTextClick = null;
   }
-  const rhythms = rhythmContextItems(pick);
+  const rest=!!subject?.closest('.multi-rest')||!!subject?.querySelector('.multi-rest');
+  const rhythms=rest?[]:rhythmContextItems(pick).filter(item=>!item.disabled);
+  const singleToken=pick?.kind==='pitch'?pickToken(pick):undefined;
+  const possible=range||selectedItems?.length||singleToken&&!measureNoteHasContent(singleToken.note);
+  const canMerge=contextMeasure&&possible&&!rest&&foldPlan(true).indices.some(i=>!(score.measures[i].foldSettings?.enabled??score.rules?.collapsible));
+  const canExpand=contextMeasure&&(rest||!!(range||selectedItems?.length)&&foldPlan(false).indices.some(i=>score.measures[i].foldSettings?.enabled??score.rules?.collapsible));
+  const special = pasteMenuItems();
   const items = [
     { command: 'copy', label: '复制' },
     { command: 'cut', label: '剪切' },
     { command: 'paste', label: '粘贴' },
+    ...(special.length ? [{ label: '选择性粘贴 ›', children: special }] : []),
+    ...(commands['swap-clipboard'].enabled?.() ? [{ command: 'swap-clipboard', label: '与剪贴板交换' }] : []),
     ...rhythms,
-    ...(editableSelection() || selection?.kind === 'chord-symbol' || selection?.kind === 'route' ? [{ command: 'edit-element', label: '编辑记号' }] : []),
+    ...((pick?.kind==='mark'&&pick.field==='lyric')? [{command:'find-lyric',label:'搜索这段歌词'}]:
+       !rest&&(pick?.kind==='pitch'||pick?.kind==='extension')?[{label:'搜索选段 ›',children:[{command:'find-melody',label:'旋律'},{command:'find-rhythm',label:'节奏'}]}]:
+       pick?.kind==='time-mark'||pick?.kind==='mark'&&['dynamic','text'].includes(pick.field)||pick?.kind==='custom-symbol'?
+       [{command:'find-'+searchSubject(pick),label:'搜索此'+(searchSubject(pick)==='dynamic'?'力度记号':searchSubject(pick)==='symbol'?'符号':'文字')}]:[]),
+    ...(effectivePicks().length?[{command:'reset-looks',label:'清除局部格式'}]:[]),
+    ...(chosenGraphics().some(o=>o.shape)?[{command:'shape-save',label:'保存至自定义符号…'}]:[]),
+    ...(commands['edit-element'].enabled?.() ? [{ command: 'edit-element', label: '编辑记号' }] : []),
+    ...(pick?.kind === 'mark' && pick.field === 'lyric' ? [{command:'word-notes',label:'选择对应音符'}] : []),
     ...(contextSimilar ? [{ command: 'context-similar', label: '选择相似元素…' }] : []),
     { command: 'properties', label: '选中对象的属性' },
     ...(contextMeasure ? [{ command: 'measure-context', label: '小节属性…' }] : []),
-    ...(hasNoteTarget() ? [{ command: 'lyric-edit', label: '谱面填词' }] : []),
+    ...(canMerge?[{command:'fold-bars',label:'合并连续休止小节'}]:[]),
+    ...(canExpand?[{command:'unfold-bars',label:'展开多小节休止'}]:[]),
+    ...(hasNoteTarget() && !rest && pick?.kind==='pitch' ? [{ command: 'lyric-edit', label: '谱面填词' }] : []),
     { command: 'delete', label: '删除所选' }
   ];
   workbench.showContext(items, event.clientX, event.clientY);
 };
+function pageObject(id: string) { return score.pageObjects?.find(item => item.id === id); }
+function scorePoint(node: SVGGraphicsElement, event: { clientX: number; clientY: number }) {
+  return new DOMPoint(event.clientX, event.clientY).matrixTransform(node.getScreenCTM()!.inverse());
+}
+
+function objectBeat(pick?: ElementSelection | null) {
+  if (!pick || pick.kind === 'page-object' || pick.kind === 'layout-gap') return;
+  const row = displayedObjects().find(item => appearanceKey(item.pick) === appearanceKey(pick));
+  if (!row?.system || row.at === undefined) return;
+  return { at: row.at, lane: row.lane, node: row.node, page: Number(row.page) || 1 };
+}
+function resolvedObjectPage() {
+  const focused = selection && elementFor(selection)?.closest<SVGSVGElement>('.sheet');
+  return Number(focused?.dataset.page) || lastObjectPage;
+}
+let lastObjectPage = 1;
+let pendingObject: PageObject | undefined;
+let objectPreview: HTMLElement | undefined;
+let objectTargetSystem: Element | undefined;
+let objectTargetOrigin = { x: 0, y: 0 };
+let objectTargets: { node: SVGElement; y: number; x: number; at: number; lane?: string; page: number }[] = [];
+let pendingPicture: ((data: string, width: number, height: number) => void) | undefined;
+
+function newPageObject(kind: PageObject['kind'], mode: PageObjectMode): PageObject {
+  return { id: uid(), kind, mode, page: resolvedObjectPage(), at: cursor.at, x: 0, y: -21,
+    width: mode === 'row' ? 620 : 190, height: 90, layout: mode !== 'page', opacity: 100, layer: 1,
+    ...(kind === 'text' ? { runs: [] } : {}) };
+}
+function pageObjectSelection(id: string) {
+  selection = { kind: 'page-object', id };
+  selectedItems = range = rangeTip = lyricAnchor = lyricFocus = null;
+  signSelection = null;
+  input = repitch = false;
+  unfocused = false;
+  const obj=pageObject(id);if(obj?.group)selectGroup(obj);
+}
+function editPageText(id: string, fresh = false) {
+  const item = pageObject(id);
+  if (!item || item.kind !== 'text'||item.endPin) return;
+  pageTextSession?.finish();
+  const pick = { kind: 'page-object', id } as const;
+  const label = elementFor(pick);
+  const box = label?.querySelector<SVGGraphicsElement>('.page-object-hit');
+  if (!box || !label) return;
+  label.classList.add('page-object-editing');
+  pageTextSession = openPageTextEditor(item, box, value => {
+    pageTextSession = undefined;
+    syncStatusIcon();
+    label.classList.remove('page-object-editing');
+    if (value && pageObject(id) && JSON.stringify([item.runs, item.align]) !== JSON.stringify([value.runs, value.align]))
+      commit(() => Object.assign(pageObject(id)!, value), '', false, undefined, cursor, true);
+    else if (fresh && !item.runs?.some(run => run.text.trim())) {
+      commit(() => { score.pageObjects = score.pageObjects?.filter(object => object.id !== id); selection = null; }, '', false, undefined, cursor, true);
+    }
+  }, fontPicker);
+  syncStatusIcon();
+}
+function applyPageObject(item: PageObject) {
+  const shape=item.shape;if(shape)planRepeat({label:"插入形状",run:()=>startDraw(shape)});
+  const own = (score.pageObjects ?? []).filter(object => !object.decoration);
+  item.layer = Math.max(0, ...own.map(object => object.layer)) + 1;
+  commit(() => {
+    (score.pageObjects ??= []).push(item);
+    if (!item.decoration) pageObjectSelection(item.id);
+  }, '', true, undefined, cursor, true);
+  if (!item.decoration) {
+    workbench.setPanel('properties', false);
+    if (item.kind === 'text'&&!item.shape) editPageText(item.id, true);
+  }
+}
+function choosePagePicture(done: typeof pendingPicture) {
+  pendingPicture = done;
+  const control = get<HTMLInputElement>('page-object-file');
+  control.value = '';
+  control.click();
+}
+get<HTMLInputElement>('page-object-file').onchange = async event => {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  const done = pendingPicture;
+  pendingPicture = undefined;
+  if (!file || !done) return;
+  try {
+    const type = pictureType(new Uint8Array(await file.slice(0, 4).arrayBuffer()));
+    if (!type) throw Error('图片必须是 PNG 或 JPEG。');
+    const reader = new FileReader();
+    const data = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(new Blob([file], { type: 'image/' + type }));
+    });
+    const image = new Image();
+    image.src = data;
+    await image.decode();
+    if (!image.width || !image.height || image.width * image.height > 40_000_000) throw Error('图片像素过多，请先缩小再插入。');
+    done(data, image.width, image.height);
+  } catch (error) { get('status').textContent = error instanceof Error ? error.message : '无法读取图片。'; }
+};
+function cancelObjectPlacement() {
+  stopDraw();
+  retargetPageObject = undefined;
+  pendingObject = undefined;
+  objectTargets = [];
+  objectTargetSystem = undefined;
+  objectPreview?.remove();
+  objectPreview = undefined;
+}
+function beginObjectPlacement(kind: PageObject['kind'], mode: PageObjectMode) {
+  pageTextSession?.finish();
+  if (inline) finishInline(true);
+  cancelObjectPlacement();
+  const source = rawSelectedPicks();
+  const beat = source.length === 1 ? objectBeat(source[0]) : undefined;
+  const item = newPageObject(kind, mode);
+  const originalDocument = activeDocument, part = activePart;
+  const place = () => {
+    if (activeDocument !== originalDocument || activePart !== part) return;
+    if (beat && mode !== 'page' && (mode === 'row' || beat.at < prepared.measures.at(-1)!.end)) {
+      item.page = beat.page;
+      item.at = mode === 'row' ? measureAt(prepared.measures, beat.at)?.start ?? 0 : beat.at;
+      item.lane = mode === 'beat' ? beat.lane : undefined;
+      item.y = mode === 'row' ? 0 : -18;
+      applyPageObject(item);
+      return;
+    }
+    pendingObject = item;
+    objectPreview = document.createElement('div');
+    objectPreview.className = 'page-object-preview';
+    if (item.image) { const image = new Image(); image.src = item.image; objectPreview.append(image); }
+    objectPreview.hidden = true;
+    document.body.append(objectPreview);
+    focus();
+    get('status').textContent = mode === 'row' ? '点击小节边界插入行间文本框。Esc 取消。' :
+      mode === 'beat' ? '点击拍位放置。Esc 取消。' : '点击页面放置。Esc 取消。';
+  };
+  if (kind === 'text') place();
+  else choosePagePicture((data, width, height) => {
+    item.image = data;
+    item.width = Math.max(12, Math.min(item.width, 280 * width / height));
+    item.height = Math.max(1, Math.min(10000, item.width * height / width));
+    place();
+  });
+}
+function objectDrop(event: MouseEvent) {
+  const hit=document.elementFromPoint(event.clientX,event.clientY);
+  if(!hit)return;
+  const item = pendingObject;
+  if (!item) return;
+  const sheet = hit.closest<SVGSVGElement>('.sheet');
+  if (!sheet) return;
+  const page = Number(sheet.dataset.page) || 1;
+  const plane = pagePlane(sheet);
+  const scale = Math.abs(plane.getScreenCTM()?.a ?? 1);
+  if (item.mode === 'page') {
+    const p = scorePoint(plane, event);
+    return { page, lane: undefined, x: p.x, y: p.y, at: 0, screenX: event.clientX, screenY: event.clientY, scale };
+  }
+  let targetSystem = hit.closest('.score-system');
+  if (!targetSystem) {
+    let distance = Infinity;
+    for (const candidate of sheet.querySelectorAll('.score-system')) {
+      const rect = candidate.getBoundingClientRect();
+      const delta = Math.max(0, rect.top - event.clientY, event.clientY - rect.bottom);
+      if (delta < distance) { targetSystem = candidate; distance = delta; }
+    }
+  }
+  if (!targetSystem) return;
+  if (objectTargetSystem !== targetSystem) {
+    objectTargetSystem = targetSystem;
+    objectTargetOrigin = { x: desk.scrollLeft, y: desk.scrollTop };
+    objectTargets = displayedObjects().filter(row => row.system === targetSystem && row.at !== undefined &&
+      (item.mode === 'row' ? row.pick.kind === 'barline' :
+        row.pick.kind === 'pitch' || row.pick.kind === 'extension' || row.pick.kind === 'barline')).flatMap(row => {
+      if (row.at! >= prepared.measures.at(-1)!.end) return [];
+      const rect = row.node.getBoundingClientRect();
+      return [{ node: row.node, x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2,
+        at: row.at!, lane: row.pick.kind === 'barline' ? undefined : row.lane, page: Number(row.page) || 1 }];
+    });
+  }
+  const dx = objectTargetOrigin.x - desk.scrollLeft, dy = objectTargetOrigin.y - desk.scrollTop;
+  let nearest: typeof objectTargets[number] | undefined;
+  let distance = Infinity;
+  for (const target of objectTargets) {
+    if (target.page !== page || targetSystem && target.node.closest('.score-system') !== targetSystem) continue;
+    const d = Math.hypot(event.clientX - (target.x + dx), event.clientY - (target.y + dy));
+    if (d < distance) { distance = d; nearest = target; }
+  }
+  if (!nearest) return;
+  const rowBox = nearest.node.closest('.score-system')?.getBoundingClientRect();
+  return { page, at: nearest.at, lane: item.mode === 'beat' ? nearest.lane : undefined,
+    x: 0, y: item.mode === 'beat' ? -18 : 0, scale,
+    screenX: item.mode === 'row' ? sheet.getBoundingClientRect().left + 52 * scale : nearest.x + dx,
+    screenY: item.mode === 'row' ? rowBox?.top ?? nearest.y : nearest.y + dy - 18 * scale };
+}
+get('score').addEventListener('pointermove', event => {
+  if (!pendingObject || !objectPreview) return;
+  const point = objectDrop(event);
+  objectPreview.hidden = !point;
+  if (point) Object.assign(objectPreview.style, {
+    left: point.screenX + 'px', top: point.screenY + 'px',
+    width: pendingObject.width * point.scale + 'px',
+    height: (pendingObject.mode === 'row' ? 4 : pendingObject.kind === 'image' ? pendingObject.height : 25) * point.scale + 'px'
+  });
+});
+get('score').addEventListener('pointerleave', () => { if (objectPreview) objectPreview.hidden = true; });
+get('score').addEventListener('click', event => {
+  if (!pendingObject) return;
+  event.stopImmediatePropagation();
+  const point = objectDrop(event);
+  if (!point) return;
+  const item = pendingObject;
+  const { x, y, lane, page, at } = point;
+  Object.assign(item, { x, y, lane, page, at });
+  const retarget = retargetPageObject;
+  cancelObjectPlacement();
+  if (retarget) commit(() => {
+    Object.assign(pageObject(retarget)!, item);
+    pageObjectSelection(retarget);
+  }, '', true, undefined, cursor, true);
+  else applyPageObject(item);
+}, true);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && pendingObject) {
+    event.preventDefault(); event.stopImmediatePropagation(); cancelObjectPlacement(); controls(false);
+  }
+}, true);
+
+function pastePageObjects(items: PageObject[]) {
+  const source = rawSelectedPicks();
+  const beat = source.length === 1 ? objectBeat(source[0]) : undefined;
+  const page = resolvedObjectPage();
+  commitPaste(() => {
+    const pasted = writePastedPageObjects(score, cursor, items, page, beat, items[0].at);
+    pageObjectSelection(pasted[0].id);
+    if (pasted.length > 1) selectedItems = pasted.map(item => ({ kind: 'page-object', id: item.id }));
+  }, '已粘贴。', true, undefined, cursor, true);
+}
+function arrangePageObjects(move: 'up' | 'down' | 'top' | 'bottom') {
+  const ids = new Set(effectivePicks().flatMap(pick => pick.kind === 'page-object' ? [pick.id] : []));
+  if (!ids.size) return;
+  commit(() => {
+    const ordered: (PageObject | null)[] = (score.pageObjects ?? []).filter(item => !item.decoration).sort((a,b) => a.layer - b.layer);
+    const above = ordered.findIndex(item => item!.layer >= 0);
+    ordered.splice(above < 0 ? ordered.length : above, 0, null);
+    const picked = (item: PageObject | null) => !!item && ids.has(item.id);
+    if (move === 'top' || move === 'bottom') {
+      const moved = ordered.filter(picked), rest = ordered.filter(item => !picked(item));
+      ordered.splice(0, ordered.length, ...(move === 'top' ? [...rest, ...moved] : [...moved, ...rest]));
+    } else if (move === 'up') {
+      for (let i = ordered.length - 2; i >= 0; i--)
+        if (picked(ordered[i]) && !picked(ordered[i + 1])) [ordered[i], ordered[i + 1]] = [ordered[i + 1], ordered[i]];
+    } else for (let i = 1; i < ordered.length; i++)
+      if (picked(ordered[i]) && !picked(ordered[i - 1])) [ordered[i], ordered[i - 1]] = [ordered[i - 1], ordered[i]];
+    const scoreLayer = ordered.indexOf(null);
+    ordered.forEach((item, i) => { if (item) item.layer = i - scoreLayer; });
+  }, '', false, undefined, cursor, true);
+}
+function foldPlan(enable: boolean) {
+  const bars = prepared.measures, picks = effectivePicks(), focus = new Set<number>();
+  if (range) {
+    const { start, end } = selectedMeasures();
+    for (let i = start; i <= end; i++)
+      focus.add(i);
+  }
+  else if (picks.length > 1) {
+    const keys = new Set(picks.map(appearanceKey));
+    for (const row of displayedObjects())
+      if (row.at !== undefined && keys.has(appearanceKey(row.pick)))
+        focus.add(measureAt(bars, row.at)?.index ?? -1);
+  }
+  if (!focus.size)
+    focus.add(targetMeasure());
+  const content = bars.map(() => new Set<string>());
+  for (const t of prepared.tokens)
+    if (measureNoteHasContent(t.note))
+      content[t.measure].add(t.note.lane);
+  const blocked=foldBlocks(score,bars);
+  for(const t of prepared.tokens)if(t.bars||t.dots)content[t.measure].add(t.note.lane);
+  const reasons=bars.map((b,i)=>{
+    const found=content[i];
+    const shown=new Set(systemVisibility(score,i,i,b.start,b.end,l=>found.has(l.id)).visible.map(l=>l.id));
+    return blocked(i,shown)??([...shown].some(id=>found.has(id))?'可见声部有音符或记号':'');
+  });
+  const eligible=reasons.map(r=>!r);
+  let groups=0;
+  const indices: number[] = [];
+  for (let i = 0; i < bars.length;) {
+    const start = i++, b = bars[start];
+    if (!eligible[start])
+      continue;
+    while (i < bars.length && eligible[i] && eligible[start] && !score.measures[i].meter && !score.measures[i].key &&
+      !boundaryAt(score, i).break && !boundaryAt(score, i).fermata && boundaryAt(score, i).style === 'normal' && bars[i].length === b.length)
+      i++;
+    if (enable && i - start < (score.rules?.minRests ?? 2))
+      continue;
+    if (!enable && !score.rules?.collapsible && !score.measures.slice(start, i).some(m => m.foldSettings?.enabled))
+      continue;
+    let hit = false;
+    for (let j = start; j < i; j++)
+      if (focus.has(j))
+        hit = true;
+    if (hit)groups++;
+    if (hit)
+      for (let j = start; j < i; j++)
+        indices.push(j);
+  }
+  return {indices,focus,reasons,groups,bars};
+}
+function foldSelection(enable:boolean){
+  const {indices,focus,reasons,groups,bars}=foldPlan(enable);
+  if (!indices.length)
+    {
+      const obstacle=[...focus].flatMap(i=>[i,i-1,i+1]).find(i=>reasons[i]);
+      return clipboardFeedback(!enable?'焦点所在区域没有合并的休止小节。':obstacle!==undefined?'第 '+(obstacle+1)+' 小节有'+reasons[obstacle]+'，无法在此连续合并。':'当前连续完整休止未达到样式要求的 '+(score.rules?.minRests??2)+' 小节。');
+    }
+  commit(() => {
+    for (const i of indices) {
+      const m = score.measures[i];
+      m.foldSettings = { ...m.foldSettings, enabled: enable };
+    }
+    const at = bars[indices[0]].start;
+    const first = prepared.byLane.get(cursor.lane)?.find(t => t.at === at);
+    select({ ...cursor, at }, false, first ? { kind: 'pitch', id: first.note.id, at, index: 0 } : null);
+  }, (enable?'已合并':'已展开')+groups+' 段休止，共 '+indices.length+' 小节。');
+}
+
+function localNotation() {
+  const host = get('notation-local'), picks = effectivePicks(), p = picks[0];
+  host.replaceChildren();
+  host.hidden = true;
+  if (!p)
+    return;
+  function menu(label: string, values: Record<string, string>, current: string | undefined, run: (v: string) => void) {
+    const f = document.createElement('select');
+    f.add(new Option('跟随样式', ''));
+    for (const [v, t] of Object.entries(values))
+      f.add(new Option(t, v));
+    f.value = current ?? '';
+    f.onchange = () => commit(() => run(f.value), '', false);
+    host.append(choice(label, f));
+  }
+  if (p.kind === 'signature' && picks.every(k => k.kind === 'signature' && k.field === p.field)) {
+    const m = score.measures[p.index];
+    if (p.field === 'key') {
+      const keyField = (key: 'keyFormat' | 'pitchFormat' | 'keyPosition', label: string, values: Record<string, string>) => menu(label, values, m.keyStyle?.[key], v => {
+        for (const k of picks)
+          if (k.kind === 'signature') {
+            const style = score.measures[k.index].keyStyle ??= {};
+            if (v)
+              style[key] = v;
+            else
+              delete style[key];
+          }
+      });
+      keyField('keyFormat', '调号音位', { name: '仅音名', first: '第一声部完整音高', all: '各声部完整音高' });
+      keyField('pitchFormat', '音组写法', { science: '科学音高 C4', group: '传统音组 c¹' });
+      keyField('keyPosition', '调号位置', { auto: '默认位置', above: '谱组上方', inline: '各声部行内' });
+    }
+    else
+      menu('行末预示拍号', { yes: '显示', no: '隐藏' }, m.caution === undefined ? '' : m.caution ? 'yes' : 'no', v => { for (const k of picks)
+        if (k.kind === 'signature')
+          score.measures[k.index].caution = v ? v === 'yes' : undefined; });
+  }
+  const dynamic = (k: ElementSelection) => k.kind === 'mark' && k.field === 'dynamic' || k.kind === 'time-mark' && timeMark(k.id)?.kind === 'dynamic';
+  if (picks.every(k => k.kind === p.kind) || picks.every(dynamic)) {
+    const values: Record<string, string> | undefined = p.kind === 'ending' ? { roman: '罗马数字', arabic: '阿拉伯数字' } : p.kind === 'measure-number' ? { none: '无框', square: '方框', hex: '六角框' } : p.kind === 'route' || picks.every(dynamic) ? { above: '谱上', below: '谱下' } : undefined;
+    if (values)
+      menu(p.kind === 'ending' ? '房子段次' : p.kind === 'measure-number' ? '小节号外框' : '显示位置', values, appearanceOf(score, p)?.notation, v => picks.forEach(k => updateAppearance(k, { ...appearanceOf(score, k), notation: v || undefined })));
+  }
+  if (p.kind === 'lyric-hyphen' && p.part) {
+    const note = graceHost(p.id)!;
+    if (p.part === 'prefix') {
+      host.append(settingsButton('编辑歌词前缀', () => editPrefix(p.id, p.verse)));
+      const look = appearanceOf(score, p);
+      menu('斜体方式', { italic: '斜体', normal: '正体' }, look?.text?.italic === undefined ? '' : look.text.italic ? 'italic' : 'normal', v => setTextAppearance(p, { ...look?.text, italic: v ? v === 'italic' : undefined }));
+    }
+    else {
+      const look = appearanceOf(score, p);
+      for (const [key, label, n, max] of [['rows', '跨段数', verseFor(note, p.verse).rows ?? 2, MAX_LYRIC_VERSE], ['braceWidth', '宽度', look?.braceWidth ?? 7, 80], ['braceStroke', '线条粗细', look?.braceStroke ?? 1, 10]] as const) {
+        const f = numberInput(n, key === 'rows' ? 2 : 1, max);
+        f.onchange = () => { if (f.value && f.reportValidity())
+          commit(() => { if (key === 'rows')
+            verseFor(note, p.verse).rows = +f.value;
+          else
+            updateAppearance(p, { ...look, [key]: +f.value }); }, '', false); };
+        host.append(choice(label, f));
+      }
+    }
+  }
+  const fold = p.kind === 'pitch' && elementFor(p)?.querySelector<SVGGElement>('.multi-rest');
+  if (fold) {
+    const i = pickToken(p)?.measure ?? targetMeasure(), count = parseInt(fold.getAttribute('aria-label')!) || 1;
+    const cfg = score.measures[i].foldSettings;
+    const set = (delta: object) => { for (const m of score.measures.slice(i, i + count))
+      m.foldSettings = { ...m.foldSettings, enabled: true, ...delta }; };
+    const h = document.createElement('h3');
+    h.textContent = '多小节休止 · ' + (i + 1) + '–' + (i + count) + ' 小节';
+    host.append(h);
+    menu('显示数量', { yes: '显示', no: '隐藏' }, cfg?.count === false ? 'no' : 'yes', v => set({ count: v !== 'no' }));
+    for (const [key, label, n] of [['size', '数字字号', 15], ['width', '最小宽度', 52], ['stroke', '横线粗细', 4], ['x', '水平偏移', 0], ['y', '垂直偏移', 0]] as const) {
+      const f = numberInput(cfg?.[key] ?? n, n ? 1 : -500, 500);
+      f.step = 'any';
+      f.onchange = () => { if (f.value && f.reportValidity())
+        commit(() => set({ [key]: +f.value }), '', false); };
+      host.append(choice(label, f));
+    }
+    host.append(settingsButton('展开休止', () => foldSelection(false)), settingsButton('恢复默认', () => commit(() => { for (const m of score.measures.slice(i, i + count))
+      m.foldSettings = { enabled: true }; })));
+  }
+  host.hidden = !host.children.length;
+}
+
+function objectControls() {
+  localNotation();
+  renderObjectProperties();
+  renderDirectionalGaps();
+}
+function renderObjectProperties() {
+  const host = get('page-object-properties');
+  const current = selectedPicks();
+  const picks = current.every(pick => pick.kind === 'page-object') ? current : [];
+  host.hidden = !picks.length;
+  if (!picks.length || host.contains(document.activeElement)) return;
+  const items = picks.flatMap(pick => pageObject(pick.id) ?? []);
+  if (!items.length) return;
+  const heading = document.createElement('h3');
+  heading.textContent = items.length > 1 ? '图文对象属性' : selectionTypeLabel(selectionType(picks[0]));
+  const actions = document.createElement('div');
+  actions.className = 'buttons';
+  for (const [move, label] of [['up','上移一层'],['down','下移一层'],['top','移到顶层'],['bottom','移到底层']] as const)
+    actions.append(settingsButton(label, () => arrangePageObjects(move)));
+  host.replaceChildren(heading, actions);
+  const item = items[0];
+  const fields = document.createElement('div');
+  fields.className = 'gap-fields';
+  for (const [key, label, min, max] of [['x','横向位置',-2000,2000],['y','纵向位置',-2000,2000],
+    ['width','宽度',12,5000],['opacity','不透明度（%）',0,100]] as const) {
+    if(key==='width'&&items.some(o=>o.endPin))continue;
+    if (items.length > 1 && (key === 'x' || key === 'y')) continue;
+    const shared = commonValue(items.map(entry => entry[key]));
+    const control = numberInput(shared ?? item[key], min, max);
+    control.step = 'any';
+    if (shared === undefined) { control.value = ''; control.placeholder = '混合'; }
+    control.onchange = () => {
+      if (!control.value || !control.reportValidity()) return;
+      const next = control.valueAsNumber;
+      commit(() => {
+        for (const entry of items) {
+          if ((entry.kind === 'image' && entry.ratio!==false||entry.shape&&entry.ratio) && key === 'width') entry.height=Math.max(1,Math.min(10000,entry.height*next/entry.width));
+          entry[key] = next;
+        }
+      }, '', false, undefined, cursor, true);
+    };
+    fields.append(choice(label, control));
+  }
+  host.append(fields);
+  graphicProps(host,items);
+  if (items.length !== 1) return;
+  if (item.kind === 'text'&&!item.shape) host.append(settingsButton('编辑文本', () => editPageText(item.id)));
+  if(!item.pin){
+  const modes = document.createElement('select');
+  modes.append(new Option('固定到页面','page'), new Option('跟随拍位','beat'));
+  if (item.kind === 'text') modes.append(new Option('独占一行','row'));
+  modes.value = item.mode;
+  modes.onchange = () => {
+    const mode = modes.value as PageObjectMode;
+    if (mode === 'page') {
+      const element = elementFor(picks[0])?.querySelector<SVGGraphicsElement>('[data-page-object-origin]');
+      const sheet = element?.closest<SVGSVGElement>('svg.sheet');
+      if (!element || !sheet) return;
+      const rect = element.querySelector('.page-object-hit')!.getBoundingClientRect();
+      const p = scorePoint(pagePlane(sheet), {clientX: rect.left, clientY: rect.top});
+      commit(() => { Object.assign(item, { mode, page: Number(sheet.dataset.page), x: p.x, y: p.y }); delete item.lane; }, '', false, undefined, cursor, true);
+    } else beginObjectRetarget(item, mode);
+  };
+  host.append(choice('放置方式', modes));
+  if (item.mode !== 'page') host.append(settingsButton('重新选锚点', () => beginObjectRetarget(item, item.mode)));
+  }
+  if (item.kind === 'image') host.append(settingsButton('设为本页背景', () => {
+    commit(() => {
+      delete item.pin;delete item.group;Object.assign(item, { decoration: 'background', mode: 'page', page: resolvedObjectPage(), scope: 'page', fit: 'cover', layout: false });
+      selection = null;
+    }, '', true, undefined, cursor, true);
+  }));
+}
+let retargetPageObject: string | undefined;
+function beginObjectRetarget(item: PageObject, mode: PageObjectMode) {
+  const oldPicks = selectedItems;
+  const old = selection;
+  selectedItems = null;
+  selection = null;
+  beginObjectPlacement('text', mode);
+  selection = old;
+  selectedItems = oldPicks;
+  if (!pendingObject) return;
+  pendingObject = { ...item, mode, x: 0, y: mode === 'row' ? 0 : -18 };
+  retargetPageObject = item.id;
+  if (item.image && objectPreview) { const img = new Image(); img.src = item.image; objectPreview.append(img); }
+}
+
+type Direction = 'left' | 'right' | 'up' | 'down';
+function directionalGapForSelection(direction: Direction) {
+  const pick = propertyPick();
+  const view = pick ? elementFor(pick) : undefined;
+  if (!directionCache || directionCache.pick !== pick || directionCache.view !== view || directionCache.score !== score)
+    directionCache = { pick, view, score, candidates: new Map() };
+  const map = directionCache.candidates;
+  if (!map.has(direction)) map.set(direction, pick ? directionalGap(pick, direction) : undefined);
+  return map.get(direction);
+}
+function insertDirectionalGap(direction: Direction, exact: boolean, requested?:number) {
+  const candidate = directionalGapForSelection(direction);
+  if (!candidate) return;
+  const group = relatedGaps(candidate);
+  const previous = group.find(item => sameGapPosition(item, candidate) && item.exact === exact);
+  if (previous) {
+    if(requested!==undefined){applyGap(previous,requested,exact);return;}
+    selection = { kind: 'layout-gap', id: previous.id };
+    range = rangeTip = selectedItems = null;
+    controls(false);
+  } else {
+    const resolved = resolveGapConstraints(group.filter(item => appearanceOf(score, { kind: 'layout-gap', id: item.id })?.layout !== false));
+    const value = exact ? resolved.fixed?.value ?? (group.length ? resolved.value : candidate.value) :
+      group.some(item => !item.exact) ? resolved.minimum : group.length ? resolved.value : candidate.value;
+    const item = { ...candidate, id: uid(), exact, value:requested??value };
+    commit(() => {
+      const gaps = score.layoutGaps ??= [];
+      gaps.push(item);
+      selection = { kind: 'layout-gap', id: item.id };
+      range = rangeTip = selectedItems = null;
+    }, '', true, undefined, cursor, true);
+  }
+  workbench.setPanel('properties');
+}
+function buildGapPalette() {
+  const host = get('directional-gaps');
+  host.classList.add('gap-command-grid');
+  for (const { entry } of gapSymbols) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.dataset.command = entry.command;
+    button.textContent = entry.title;
+    host.append(button);
+  }
+}
+function relatedGaps(candidate: LayoutGap) {
+  const gaps = score.layoutGaps ?? [];
+  if (candidate.axis === 'system') {
+    const boundary = (gap: Extract<LayoutGap, { axis: 'system' }>) => {
+      const bar = measureAt(prepared.measures, gap.at);
+      const system = bar && systemAtIndex(bar.index);
+      const page = system?.root.closest<SVGSVGElement>('svg.sheet')?.dataset.page ?? '';
+      const at = !system || !gap.side ? gap.at :
+        gap.side === 'top' ? prepared.measures[system.first].start : prepared.measures[system.last].end;
+      return page + ':' + at;
+    };
+    const at = boundary(candidate);
+    return gaps.filter(item => item.axis === 'system' && boundary(item) === at);
+  }
+  if (candidate.axis === 'horizontal') {
+    const same = (a: GapAnchor, b: GapAnchor) => a.kind === b.kind && a.at === b.at && a.lane === b.lane;
+    return gaps.filter(item => item.axis === 'horizontal' && item.edge === candidate.edge && item.staff === candidate.staff &&
+      same(item.from, candidate.from) && same(item.to, candidate.to));
+  }
+  const bar = measureAt(prepared.measures, candidate.at);
+  const system = bar && systemAtIndex(bar.index);
+  let start = system ? prepared.measures[system.first].start : bar?.start ?? candidate.at;
+  let end = system ? prepared.measures[system.last].end : bar?.end ?? candidate.at + 1;
+  const upper = score.lanes.find(lane => lane.id === candidate.upper);
+  const lower = score.lanes.find(lane => lane.id === candidate.lower);
+  if (upper && lower && (upper.parent ?? upper.id) === (lower.parent ?? lower.id)) {
+    const root = upper.parent ?? upper.id;
+    for (const lane of score.lanes) if (lane.parent === root) for (const edge of [lane.start, lane.end]) {
+      if (edge === undefined) continue;
+      if (edge <= candidate.at) start = Math.max(start, edge);
+      else end = Math.min(end, edge);
+    }
+  }
+  return gaps.filter(item => item.axis === 'voice' && item.upper === candidate.upper && item.lower === candidate.lower &&
+    item.at >= start && item.at < end);
+}
+function sameGapPosition(item: LayoutGap, candidate: LayoutGap) {
+  if (!!item.reverse !== !!candidate.reverse || item.axis !== candidate.axis) return false;
+  if (item.axis === 'horizontal' && candidate.axis === 'horizontal') return item.lane === candidate.lane;
+  if (item.axis === 'voice' && candidate.axis === 'voice') return item.at === candidate.at;
+  if (item.axis === 'system' && candidate.axis === 'system') return item.side === candidate.side && item.at === candidate.at;
+  return true;
+}
+function gapGuide(item: LayoutGap) {
+  return elementFor({ kind: 'layout-gap', id: item.id })?.querySelector<SVGGElement>('.layout-gap');
+}
+function directionalGap(pick: ElementSelection, direction: Direction): LayoutGap | undefined {
+  const beat = objectBeat(pick);
+  const node = elementFor(pick);
+  const system = node?.closest<SVGGElement>('.score-system');
+  if (!system || !node) return;
+  const first = Number(system.dataset.systemFirst);
+  const last = Number(system.dataset.systemLast);
+  const from = prepared.measures[first]?.start, to = prepared.measures[last]?.end;
+  const reverse = direction === 'left' || direction === 'up';
+  const base = { id: '', value: 0, exact: false, reverse };
+  const matrix = system.getScreenCTM();
+  if (!matrix) return;
+  const localScale = Math.abs(matrix.a);
+  const sheet = system.closest<SVGSVGElement>('svg.sheet')!;
+  const plane = pagePlane(sheet);
+  const leftMargin = Number(system.dataset.leftMargin), rightMargin = Number(system.dataset.rightMargin);
+  const midpointX = (ink: Element) => {
+    const box = ink.getBoundingClientRect();
+    return scorePoint(plane, { clientX: (box.left + box.right) / 2, clientY: box.top }).x;
+  };
+  if (direction === 'left' || direction === 'right') {
+    if (pick.kind === 'staff-guide' || pick.kind === 'staff-bracket') {
+      const staffX = node.getAttribute('data-spacing-x');
+      if (staffX === null || !system.dataset.firstNoteX) return;
+      const firstNote = Number(system.dataset.firstNoteX), x = Number(staffX);
+      return { ...base, axis: 'horizontal', edge: reverse ? 'left-margin' : 'first-note',
+        staff: pick.kind === 'staff-guide' ? 'staff-guide' : pick.id,
+        from: { kind:'bar', at:from }, to: { kind:'beat', at:from },
+        value: Math.max(0, Math.round((reverse ? x - leftMargin : firstNote - x) * 10) / 10) };
+    }
+    if (!beat) return;
+    if (!reverse && (pick.kind === 'pitch' || pick.kind === 'extension') && system.dataset.lastNoteAt && beat.at === Number(system.dataset.lastNoteAt)) {
+      const ink = node.querySelector('.digit, .extension') ?? node;
+      return { ...base, axis: 'horizontal', edge: 'right-margin', lane: beat.lane,
+        from: { kind: 'beat', at: beat.at }, to: { kind: 'bar', at: to },
+        value: Math.max(0, Math.round((rightMargin - midpointX(ink)) * 10) / 10) };
+    }
+    const bar = measureAt(prepared.measures, beat.at);
+    const isBar = pick.kind === 'barline';
+    const adjacentBar = isBar && reverse ? prepared.measures[(bar?.index ?? prepared.measures.length) - 1] : bar;
+    if (!adjacentBar || adjacentBar.start < from || adjacentBar.end > to) return;
+    const guide = system.querySelector<SVGElement>('[data-guide-boundaries]');
+    const boundaries = JSON.parse(guide?.dataset.guideBoundaries || '[]') as [number, number][];
+    const slots = new Map<string, { anchor: GapAnchor; x: number }>();
+    for (const [at, x] of boundaries) if (at === adjacentBar.start || at === adjacentBar.end)
+      slots.set('bar:' + at, { anchor: { kind: 'bar', at }, x });
+    const independent = new Map<string, Set<number>>();
+    for (const voice of system.querySelectorAll<SVGGElement>('.voice-row')) independent.set(voice.dataset.lane!,
+      new Set((JSON.parse(voice.dataset.guideColumns || '[]') as [number, number][]).map(([at]) => at)));
+    const privateColumn = (lane: string | undefined, at: number) => lane && independent.get(lane)?.has(at) ? lane : undefined;
+    for (const row of displayedObjects()) if (row.system === system && row.at !== undefined &&
+      row.at >= adjacentBar.start && row.at < adjacentBar.end && (row.pick.kind === 'pitch' || row.pick.kind === 'extension')) {
+      const lane = privateColumn(row.lane, row.at);
+      if (lane && lane !== beat.lane) continue;
+      const ink = row.node.querySelector('.digit, .extension') ?? row.node;
+      const rect = ink.getBoundingClientRect();
+      const x = scorePoint(system, { clientX: (rect.left + rect.right) / 2, clientY: rect.top }).x;
+      const key = JSON.stringify(['beat', row.at, lane]);
+      if (!slots.has(key) || row.lane === beat.lane) slots.set(key, { anchor: { kind: 'beat', at: row.at, lane }, x });
+    }
+    const sorted = [...slots.values()].sort((a, b) => a.anchor.at - b.anchor.at ||
+      Number(b.anchor.kind === 'bar') - Number(a.anchor.kind === 'bar') || a.x - b.x);
+    const targetLane = isBar ? undefined : privateColumn(beat.lane, beat.at);
+    const index = sorted.findIndex(slot => slot.anchor.kind === (isBar ? 'bar' : 'beat') &&
+      slot.anchor.at === beat.at && slot.anchor.lane === targetLane);
+    const other = sorted[index + (reverse ? -1 : 1)];
+    if (index < 0 || !other) return;
+    const target = sorted[index];
+    return { ...base, axis: 'horizontal', lane: beat.lane, value: Math.round(Math.abs(other.x - target.x) * 10) / 10,
+      from: reverse ? other.anchor : target.anchor, to: reverse ? target.anchor : other.anchor };
+  }
+  const group = [...system.querySelectorAll<SVGGElement>('.voice-row')].filter(row => {
+    const lane = score.lanes.find(item => item.id === row.dataset.lane);
+    return lane && (!lane.parent || (beat && lane.start! <= beat.at && lane.end! > beat.at));
+  });
+  const i = group.findIndex(row => row.dataset.lane === beat?.lane);
+  const other = group[i + (reverse ? -1 : 1)];
+  if (pick.kind === 'staff-guide' || pick.kind === 'staff-bracket' || pick.kind === 'measure-number' ||
+      !beat?.lane || i >= 0 && !other) {
+    let sibling = reverse ? system.previousElementSibling : system.nextElementSibling;
+    while (sibling && !sibling.matches('.score-system')) sibling = reverse ? sibling.previousElementSibling : sibling.nextElementSibling;
+    const top = (element: Element) => Number((element as SVGGElement).transform.baseVal.getItem(0).matrix.f);
+    const bottom = (element: Element) => top(element) + Number((element as SVGGElement).dataset.systemHeight);
+    const distance = reverse ? top(system) - (sibling ? bottom(sibling) : 0) :
+      (sibling ? top(sibling) : Number(system.dataset.pageHeight)) - bottom(system);
+    return { ...base, axis: 'system', at: beat && beat.at >= from && beat.at < to ? beat.at : from,
+      side: reverse ? 'top' : 'bottom', value: Math.max(0, Math.round(distance * 10) / 10) };
+  }
+  if (!beat || i < 0 || !other) return;
+  const focused = group[i];
+  const y = (row: SVGGElement) => {
+    const bands = JSON.parse(row.dataset.guideBands || '[]') as [number,number,number][];
+    const offset = bands.find(([from,to]) => at >= from && at < to)?.[2] ?? 0;
+    return row.getScreenCTM()!.f / localScale + offset;
+  };
+  const at = beat.at;
+  return { ...base, axis: 'voice', at, upper: (reverse ? other : focused).dataset.lane!,
+    lower: (reverse ? focused : other).dataset.lane!, value: Math.round(Math.abs(y(other) - y(focused)) * 10) / 10 };
+}
+function applyGap(candidate: LayoutGap, value: number | undefined, exact = candidate.exact) {
+  if(value!==undefined){
+    const dir=candidate.axis==='horizontal'?(candidate.reverse?'left':'right'):(candidate.reverse?'up':'down');
+    planRepeat({label:'设置间距',run:()=>insertDirectionalGap(dir,exact,value)});
+  }
+  commit(() => {
+    const items = score.layoutGaps ?? [];
+    const previous = items.find(item => item.id === candidate.id);
+    if (!previous) return;
+    if (value === undefined) {
+      score.layoutGaps = items.filter(item => item.id !== previous.id);
+      if (selection?.kind === 'layout-gap' && selection.id === previous.id) selection = null;
+    } else {
+      // Switching to fixed joins the back of the fixed constraints' priority order.
+      if (exact && !previous.exact) score.layoutGaps = [...items.filter(item => item.id !== previous.id), previous];
+      Object.assign(previous, { value, exact });
+    }
+  }, '', false, undefined, cursor, true);
+  const gap=gapGuide(candidate);
+  if(gap?.classList.contains('unmet')){message=gapReason(gap)??'';get('status').textContent=message;}
+}
+function gapReason(el:Element){
+  const d=(el as SVGElement).dataset;
+  return d.gapReason==='低于最小间距'?'最小间距 '+d.minimum+'，固定间距 '+d.requested+' 无法满足':d.gapReason;
+}
+function gapFields(host: HTMLElement, entries: [string, LayoutGap | undefined][]) {
+  const grid = document.createElement('div');
+  grid.className = 'gap-fields';
+  for (const [name, candidate] of entries) {
+    const block = document.createElement('div');
+    const current = candidate;
+    const element = current && gapGuide(current);
+    const guide = element && !element.classList.contains('inactive') ? element : undefined;
+    const actual = element?.dataset.gapDistance === undefined ? undefined : Number(element.dataset.gapDistance);
+    const amount = numberInput(current?.value ?? candidate?.value ?? 0, 0, 3000);
+    amount.step = '.1';
+    amount.required = false;
+    amount.placeholder = actual === undefined ? '' : '自动 · ' + actual.toFixed(1);
+    if (!current) amount.value = '';
+    const mode = document.createElement('select');
+    mode.setAttribute('aria-label', name + '间距方案');
+    mode.append(new Option('最小','min'),new Option('固定','exact'));
+    mode.value = current?.exact ? 'exact' : 'min';
+    amount.disabled = mode.disabled = !candidate;
+    const change = (modeChanged: boolean) => {
+      if (!candidate || !amount.reportValidity()) return;
+      const value = amount.value === '' ? modeChanged ? candidate.value : undefined : amount.valueAsNumber;
+      amount.blur();
+      mode.blur();
+      applyGap(candidate, value, mode.value === 'exact');
+    };
+    amount.onchange = () => change(false);
+    mode.onchange = () => change(true);
+    block.append(choice('约束方式',mode),choice('设定距离',amount));
+    block.setAttribute('aria-label',name);
+    if (current) {
+      const caption = document.createElement('small');
+      const reason = element&&gapReason(element);
+      const location=document.createElement('span');location.textContent=gapLocation(current,element);block.append(choice('约束对象',location));
+      caption.textContent = [
+        actual === undefined ? '当前端点不相邻' : actual.toFixed(1), reason].filter(Boolean).join(' · ');
+      block.append(choice('实际距离',caption));
+      if (guide?.classList.contains('unmet')) caption.className = 'gap-warning';
+      block.onpointerenter = () => guide?.classList.add('gap-highlight');
+      block.onpointerleave = () => guide?.classList.remove('gap-highlight');
+      const remove = settingsButton('↶ 删除约束', () => applyGap(candidate!, undefined));
+      remove.title = '删除局部约束';
+      block.append(remove);
+    }
+    grid.append(block);
+  }
+  host.replaceChildren(grid);
+}
+function renderDirectionalGaps() {
+  const properties = get('layout-gap-properties');
+  const current = selectedPicks();
+  const items = current.every(pick => pick.kind === 'layout-gap') ? current.flatMap(pick => layoutGap(pick.id) ?? []) : [];
+  properties.hidden = !items.length;
+  if (!items.length || properties.contains(document.activeElement)) return;
+  if (items.length === 1) {
+    gapFields(properties, [[gapName(items[0]).title, items[0]]]);
+    return;
+  }
+  const amount = numberInput(items[0].value, 0, 3000);
+  amount.step = '.1';
+  if (commonValue(items.map(item => item.value)) === undefined) { amount.value = ''; amount.placeholder = '混合'; }
+  amount.onchange = () => {
+    if (!amount.value || !amount.reportValidity()) return;
+    commit(() => items.forEach(gap => { gap.value = amount.valueAsNumber; }), '', false, undefined, cursor, true);
+  };
+  const mode = document.createElement('select');
+  mode.append(new Option('混合', ''), new Option('最小间距', 'min'), new Option('固定间距', 'fixed'));
+  const shared = commonValue(items.map(item => item.exact));
+  mode.value = shared === undefined ? '' : shared ? 'fixed' : 'min';
+  mode.onchange = () => {
+    if (!mode.value) return;
+    const fixed = mode.value === 'fixed';
+    commit(() => {
+      if (fixed) {
+        const incoming = new Set(items.filter(item => !item.exact).map(item => item.id));
+        const all = score.layoutGaps ?? [];
+        score.layoutGaps = [...all.filter(gap => !incoming.has(gap.id)), ...all.filter(gap => incoming.has(gap.id))];
+      }
+      items.forEach(gap => { gap.exact = fixed; });
+    }, '', false, undefined, cursor, true);
+  };
+  properties.replaceChildren(choice('约束方式',mode),choice('设定距离',amount));
+}
+
+get('score').addEventListener('pointerdown', event => {
+  const target=stackPress?.target;
+  const node = target?.querySelector('[data-page-object-origin]')??target??event.target as Element;
+  const sheet = node.closest<SVGSVGElement>('svg.sheet');
+  if (sheet) lastObjectPage = Number(sheet.dataset.page) || 1;
+  if (!sheet || pendingObject || event.button !== 0) return;
+  const pick = elementFrom(node);
+  const endpoint = node.closest<SVGCircleElement>('[data-gap-end]');
+  const media = node.closest<SVGGElement>('[data-page-object-origin]');
+  if (pick?.kind === 'layout-gap' && endpoint) {
+    const gap = score.layoutGaps?.find(item => item.id === pick.id);
+    const group = endpoint.closest<SVGGElement>('.layout-gap');
+    if (!gap || !group) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const plane = pagePlane(sheet);
+    const inverse = plane.getScreenCTM()!.inverse();
+    const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const coords = group.dataset.gapPoints!.split(',').map(Number);
+    const toward = gap.axis === 'horizontal' ? Math.sign(coords[2] - coords[0]) : Math.sign(coords[3] - coords[1]);
+    const multiplier = endpoint.dataset.gapEnd === 'start' ? -toward : toward;
+    const before = gap.value;
+    const actual = Number(group.dataset.gapDistance) || before;
+    let proposed = before;
+    let frame = 0, moved = false;
+    const onMove = (next: PointerEvent) => {
+      const point = new DOMPoint(next.clientX, next.clientY).matrixTransform(inverse);
+      const delta = (gap.axis === 'horizontal' ? point.x - start.x : point.y - start.y) * multiplier;
+      if (!moved && Math.abs(delta) < 1) return;
+      moved = true;
+      proposed = Math.max(0, Math.min(3000, Math.round((actual + delta) * 10) / 10));
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        gap.value = proposed;
+        render(true, undefined, true);
+      });
+    };
+    const finish = (end: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      cancelAnimationFrame(frame);
+      gap.value = before;
+      if (!moved) return;
+      suppressClick();
+      if (end.type === 'pointercancel') render(true, undefined, true);
+      else applyGap(gap, proposed);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  } else if (pick?.kind === 'page-object' && media && !event.ctrlKey && (!event.shiftKey || node.closest('[data-page-object-resize]'))) {
+    const item = pageObject(pick.id);
+    if (!item) return;
+    event.stopImmediatePropagation();
+    const inverse = pagePlane(sheet).getScreenCTM()!.inverse();
+    const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const transform = media.getAttribute('transform') ?? '';
+    const edge = node.closest<SVGElement>('[data-page-object-resize]')?.dataset.pageObjectResize as ResizeEdge | undefined;
+    const box = media.querySelector<SVGRectElement>('.page-object-hit')!;
+    const width = Number(box.getAttribute('width')), height = Number(box.getAttribute('height'));
+    const handle=media.querySelector<SVGRectElement>('[data-page-object-resize="se"]');
+    const vector=handle&&item.endPin ? pt(handle.x.baseVal.value+3.5,handle.y.baseVal.value+3.5) : undefined;
+    const companions=(!edge&&item.group?score.pageObjects??[]:[]).flatMap(other=>{
+      if(other===item||other.group!==item.group)return [];
+      const g=elementFor({kind:'page-object',id:other.id})?.querySelector<SVGGraphicsElement>('[data-page-object-origin]');
+      return g?[{g,base:g.getAttribute('transform')??''}]:[];
+    });
+    const metrics = edge && item.kind === 'text' ? document.createElement('canvas').getContext('2d') : null;
+    let dx = 0, dy = 0, moved = false, frame = 0, proportional: boolean = event.shiftKey;
+    let preview: SVGGElement | undefined;
+    const size = () => {
+      const resized = resizePageBox(width, height, edge!, dx, dy, proportional);
+      if (item.kind !== 'text'||item.shape) return { ...resized, minimum: undefined };
+      const minimum = edge!.includes('n') || edge!.includes('s') ? resized.height : item.minHeight;
+      const measured = layoutPageText({ ...item, minHeight: minimum }, resized.width, metrics).height;
+      return { ...resized, height: measured, y: edge!.includes('n') ? height - measured : 0, minimum };
+    };
+    const paint = () => {
+      frame = 0;
+      if (!edge) {
+        const shift='translate('+dx+' '+dy+') ';
+        media.setAttribute('transform',shift+transform);
+        for(const {g,base} of companions)g.setAttribute('transform',shift+base);
+        return;
+      }
+      const next = size();
+      if (item.kind === 'image') {
+        media.setAttribute('transform', transform + ' translate(' + next.x + ' ' + next.y + ') scale(' +
+          next.width / width + ' ' + next.height / height + ')');
+        return;
+      }
+      if (!preview) {
+        preview = document.createElementNS(media.namespaceURI, 'g') as SVGGElement;
+        preview.classList.add('page-resize-preview');
+        preview.setAttribute('transform', transform);
+        media.after(preview);
+        media.style.visibility = 'hidden';
+      }
+      if(vector){
+        const atStart=edge==='nw',sign=atStart?-1:1;
+        preview.setAttribute('transform',(atStart?'translate('+dx+' '+dy+') ':'')+transform);
+        preview.innerHTML=artwork(item,vector.x+sign*dx,vector.y+sign*dy);
+      }else preview.innerHTML = drawPageObject({ ...item, angle:0, minHeight: next.minimum }, next.x, next.y, next.width, next.height, metrics, true);
+    };
+    const onMove = (next: PointerEvent) => {
+      const point = new DOMPoint(next.clientX, next.clientY).matrixTransform(inverse);
+      dx = point.x - start.x; dy = point.y - start.y; proportional = next.shiftKey||(item.ratio??item.kind==='image');
+      if (!moved && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 4) return;
+      moved = true;
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const finish = (end: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      cancelAnimationFrame(frame);
+      preview?.remove();
+      media.style.removeProperty('visibility');
+      media.setAttribute('transform', transform);
+      for(const {g,base} of companions)g.setAttribute('transform',base);
+      if (!moved) return;
+      suppressClick();
+      if (end.type === 'pointercancel') return;
+      commit(() => {
+        if(item.endPin && edge){
+      const endPoint=edge==='se'?item.endPin:item;
+      endPoint.x=Math.min(10000,Math.max(-10000,endPoint.x+dx));
+      endPoint.y=Math.min(10000,Math.max(-10000,endPoint.y+dy));
+    } else if (edge) {
+      const next = size();
+      item.width = next.width;
+          if (item.kind === 'image'||item.shape) item.height = next.height;
+          else item.minHeight = next.minimum;
+          const shift=item.pin?refPoint(next.width-width,next.height-height,item.pin.own,item.pin.mode==='attach'?item.shape:undefined):pt(0,0);
+      item.x+=next.x+shift.x;item.y+=next.y+shift.y+(!item.pin&&item.mode==='beat'&&item.layout?next.height-height:0);
+        } else {
+          const moving=(score.pageObjects??[]).filter(obj=>obj===item||item.group&&obj.group===item.group);
+          const keys=new Set(moving.map(o=>artKey(o.id)));
+          for(const obj of moving)moveGraphic(obj,dx,dy,keys);
+        }
+        pageObjectSelection(item.id);
+      }, '', true, undefined, cursor, true);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  }
+}, true);
+
+buildGapPalette();
+function addDecoration(kind: 'background' | 'watermark', type: PageObject['kind']) {
+  const item = newPageObject(type, 'page');
+  Object.assign(item, { decoration: kind, layout: false, x: 0, y: 0, scope: 'all',
+    angle: kind === 'watermark' ? -30 : 0, opacity: kind === 'watermark' ? 16 : 100,
+    width: kind === 'watermark' ? 340 : 540, align: 'center', fit: 'cover' });
+  const owner = activeDocument;
+  const save = () => {
+    if (owner !== activeDocument) return;
+    applyPageObject(item);
+    renderDecorations();
+  };
+  if (type === 'text') { item.runs = [{ text: '内部试唱', size: 48, bold: true }]; save(); }
+  else choosePagePicture((data, width, height) => {
+    item.image = data; item.height = Math.max(1, Math.min(10000, item.width * height / width)); save();
+  });
+}
+for (const [id, layer, type] of [['add-page-background','background','image'],['add-text-watermark','watermark','text'],
+  ['add-image-watermark','watermark','image']] as const) button(id).onclick = () => addDecoration(layer, type);
+function renderDecorations() {
+  const host = get('page-decorations');
+  host.replaceChildren();
+  for (const item of score.pageObjects?.filter(object => object.decoration) ?? []) {
+    const group = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = item.decoration === 'background' ? '页面背景图' : item.kind === 'text' ? '文字水印' : '图片水印';
+    const grid = document.createElement('div');
+    grid.className = 'style-fields';
+    const write = (edit: () => void) => commit(edit, '', false, undefined, cursor, true);
+    if (item.kind === 'text') {
+      const text = document.createElement('input');
+      text.maxLength = 300;
+      text.value = (item.runs ?? []).map(run => run.text).join('');
+      text.onchange = () => write(() => { item.runs = [{ ...item.runs?.[0], text: text.value }]; });
+      grid.append(choice('文字', text));
+    }
+    const scope = document.createElement('select');
+    scope.append(new Option('全谱','all'), new Option('仅首页','first'), new Option('指定页','page'));
+    scope.value = item.scope ?? 'page';
+    const page = numberInput(item.page, 1, 10000);
+    page.disabled = scope.value !== 'page';
+    scope.onchange = () => {
+      write(() => item.scope = scope.value as PageObject['scope']);
+      page.disabled = scope.value !== 'page';
+    };
+    page.onchange = () => { if (page.reportValidity()) write(() => item.page = page.valueAsNumber); };
+    grid.append(choice('适用范围',scope), choice('页码',page));
+    if (item.decoration === 'background') {
+      const fit = document.createElement('select');
+      fit.append(new Option('铺满','cover'),new Option('适应','contain'));
+      fit.value = item.fit ?? 'cover';
+      fit.onchange = () => write(() => item.fit = fit.value as PageObject['fit']);
+      grid.append(choice('覆盖方式', fit));
+    }
+    for (const [key, label, low, high] of [['opacity','不透明度（%）',0,100],['angle','旋转角度',-360,360],
+      ['width','图片宽度',12,1500]] as const) {
+      if (item.decoration === 'background' && key !== 'opacity' || key === 'width' && item.kind !== 'image') continue;
+      const field = numberInput(item[key] ?? 0, low, high);
+      field.step = 'any';
+      field.onchange = () => {
+        if (!field.reportValidity()) return;
+        write(() => {
+          if (key === 'width') item.height *= field.valueAsNumber / item.width;
+          item[key] = field.valueAsNumber;
+        });
+      };
+      grid.append(choice(label,field));
+    }
+    if (item.kind === 'text') {
+      const size = numberInput(item.runs?.[0]?.size ?? 48, 7, 144);
+      size.onchange = () => {
+        if (size.reportValidity()) write(() => item.runs = [{ text: item.runs?.[0]?.text ?? '', ...item.runs?.[0], size: size.valueAsNumber }]);
+      };
+      grid.append(choice('字号',size));
+    }
+    group.append(legend, grid, settingsButton('移除', () => {
+      write(() => { score.pageObjects = score.pageObjects?.filter(object => object !== item); });
+      renderDecorations();
+    }));
+    host.append(group);
+  }
+}
+
+type DrawMode = Pin['mode'];
+let temporaryMode: DrawMode | undefined;
+let trace: {
+  start: Endpoint;
+  points: Point[];
+  matrix: DOMMatrix;
+  last: Point;
+  time: number;
+} | undefined;
+
+function pathPreview(e: MouseEvent, add: boolean) {
+  if (!trace || !ghost || !pendingObject)
+    return;
+  const mouse = pt(e.clientX, e.clientY);
+  if (add && Math.hypot(mouse.x - trace.last.x, mouse.y - trace.last.y) > 2) {
+    trace.points.push(mouse);
+    trace.last = mouse;
+  }
+  ghost.innerHTML = '<polyline points="' + [...trace.points, mouse].map(p => p.x + ',' + p.y).join(' ') + '" fill="none" stroke="#3773c1" stroke-width="2"/>';
+  get('status').textContent = '拖动绘制，松开完成　Esc 返回';
+}
+
+function finishPath() {
+  if (!trace || !pendingObject)
+    return;
+  if (trace.points.length < 2) {
+    trace = undefined;
+    drawStatus();
+    return;
+  }
+  const pts = trace.points.map(p => gfx(p, trace!.matrix)), xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const w = Math.max(12, Math.max(...xs) - left), h = Math.max(1, Math.max(...ys) - top);
+  const start = trace.start;
+  start.x += left - pts[0].x;
+  start.y += top - pts[0].y;
+  start.own = 0;
+  Object.assign(pendingObject, { width: w, height: h, points: pts.map(p => pt((p.x - left) / w, (p.y - top) / h)) });
+  trace = undefined;
+  finalizePoint(start);
+}
+type DrawStep = {
+  mode: DrawMode;
+  chosen?: boolean;
+  target?: ElementSelection;
+  pin?: Pin;
+  first?: Endpoint;
+  nodes?:DrawNode[];
+  explicit?:boolean;
+};
+let draw: DrawStep | undefined, historySteps: DrawStep[] = [], lastDir = -1;
+let ghost: SVGSVGElement | undefined, drawDown: PointerEvent | undefined, drawLast: PointerEvent | undefined;
+const drawNames = { beat: '拍位', page: '自由', attach: '附着' };
+const pinNames = ['左上', '上', '右上', '左', '中心', '右', '左下', '下', '右下'];
+
+function wouldLoop(key: string, id: string, seen = new Set<string>()): boolean {
+  if (key === artKey(id))
+    return true;
+  if (seen.has(key))
+    return false;
+  seen.add(key);
+  const p = score.pageObjects?.find(o => artKey(o.id) === key);
+  return !!p && [p.pin, p.endPin,...p.vertices?.map(v=>v.pin)??[]].some(k => k?.key && wouldLoop(k.key, id, seen));
+}
+let suppressContextUntil = 0;
+
+function stopDraw() { nodeEditor.cancel();bezierDown=undefined;lastVertexTime=0;trace = undefined; temporaryMode = undefined; if (draw)
+  suppressContextUntil = performance.now() + 400; firstXY = undefined; ghost?.remove(); draw = ghost = drawDown = drawLast = undefined; lastDir = -1; historySteps = []; }
+
+function startDraw(id: string, mode?: DrawMode, drag = false, existing?: PageObject, endpoint = false) {
+  if(id==='custom'&&!existing)id='bend';
+    const selected = rawSelectedPicks().filter(p => elementFor(p));
+  if (!mode)
+    mode = !drag && selected.length ? 'attach' : localStorage.getItem('draw-mode') as DrawMode || 'page';
+  if (!['beat', 'page', 'attach'].includes(mode))
+    mode = 'page';
+  const item = existing ? structuredClone(existing) : newPageObject(id === 'image' ? 'image' : 'text', 'page');
+  if (!existing && id !== 'text' && id !== 'image')
+    Object.assign(item, { shape: id, width: linear(id) ? 96 : 72, height: linear(id) ? 1 : 48, align: 'center' });
+  const launch = () => {
+    cancelObjectPlacement();
+    if (inline)
+      finishInline(true);
+    pageTextSession?.finish();
+    item.layout = existing?.layout ?? false;
+    pendingObject = item;
+    retargetPageObject = existing?.id;
+    draw = { mode: mode!, target: !drag && !existing && mode === 'attach' && selected.length === 1 ? selected[0] : undefined,
+      first: endpoint && item.pin ? { ...item.pin, x: item.x, y: item.y } : undefined };
+    ghost = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    ghost.classList.add('draw-preview');
+    document.body.append(ghost);
+    if (draw?.first && existing) {
+      const el = elementFor({ kind: "page-object", id: existing.id })?.querySelector<SVGGraphicsElement>("[data-page-object-origin]");
+      if (el)
+        draw.first.page = Number(el.closest<SVGSVGElement>('.sheet')!.dataset.page);
+      if (el)
+        firstXY = gfx(pt(0, 0), pagePlane(el.closest<SVGSVGElement>(".sheet")!).getScreenCTM()!.inverse().multiply(el.getScreenCTM()!));
+    }
+    focus();
+    drawStatus();
+  };
+  if (id === 'image' && !existing)
+    choosePagePicture((data, w, h) => {
+      item.image = data;
+      item.width = Math.max(12, Math.min(200, 240 * w / h));
+      item.height = Math.max(1, Math.min(10000, item.width * h / w));
+      launch();
+    });
+  else
+    launch();
+}
+
+function drawStatus() {
+  if (!draw)
+    return;
+  const s=pendingObject?.shape;
+    const part=draw.nodes ? (arcShape(s)?draw.nodes.length===2?'弧上点':'终点':s==='leader'?draw.nodes.length===1?'拐点':'终点':'第 '+(draw.nodes.length+1)+' 点')+' · ':linear(s)?draw.first?'终点 · ':'起点 · ':'';
+    get('status').textContent = part + drawNames[draw.mode] + ' · ' +
+    (draw.pin ? '确定相对位置' : draw.mode === 'page' ? '点击放置' : draw.mode === 'beat' ? '选择拍位' : draw.target ? '选择约束点' : '选择附着对象') +
+    '　' + ['page', 'beat', 'attach', 'accept', 'back'].map((k, i) => { const v = shortcuts.keys('drawing-' + k)[0]; return v ? '[' + v + '] ' + ['自由', '拍位', '附着', '确认推荐', '返回'][i] : ''; }).join('　') + (multi(s)||arcShape(s)?'　'+(multi(s)?'双击或 ':'')+(shortcuts.keys('drawing-finish')[0]||'')+' 完成':'　右键自由　中键拍位');
+}
+
+function anchorPick(e: MouseEvent) {
+  const n = document.elementFromPoint(e.clientX, e.clientY);
+  return n ? elementFrom(n) : undefined;
+}
+
+function drawPoint(e: MouseEvent, recommend = false): Endpoint | undefined {
+  if (!draw || !pendingObject || !ghost)
+    return;
+  const o = pendingObject, line = linear(o.shape);
+  let pin = draw.pin && { ...draw.pin };
+  const hover = draw.mode === 'attach' && !draw.target ? anchorPick(e) : undefined;
+  const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest<SVGGraphicsElement>('[data-element]');
+  const pickedNode=draw.target?pickedRegion:hit;
+  const target=draw.target??hover;
+  const el=target?(pickedNode?.isConnected&&elementFrom(pickedNode)&&appearanceKey(elementFrom(pickedNode)!)===appearanceKey(target)?pickedNode:target.kind==='barline'?indexedElements().get(appearanceKey(target))?.find(n=>n.closest<SVGGElement>('.voice-row')?.dataset.lane===segmentLane)??elementFor(target):elementFor(target)) as SVGGraphicsElement:undefined;
+  const sheet = el?.closest<SVGSVGElement>('.sheet') ?? document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGSVGElement>('.sheet');
+  if (!sheet) {
+    ghost.innerHTML = '';
+    return;
+  }
+  const plane = pagePlane(sheet), m = plane.getScreenCTM()!, inv = m.inverse(), page = Number(sheet.dataset.page);
+  const pointer = pt(e.clientX, e.clientY), pos = gfx(pointer, inv);
+  if (!Number.isFinite(pos.x))
+    return;
+  let anchor = pt(0, 0), dots = '', guides = '';
+  if (!pin)
+    pin = { mode: draw.mode, own: 0, ref: 4, at: 0, page };
+  const noTarget=draw.mode==='attach'&&!el;
+    if(noTarget&&!draw.first&&!nodeEditor.rebinding()){
+    const rough = o.shape ? artwork(o, o.width, line ? 0 : o.height) : '<rect width="' + o.width + '" height="' + (o.image ? o.height : 26) + '" fill="#daeafa" stroke="#21578e"/>';
+    ghost.innerHTML = '<g opacity=".48" transform="translate(' + pointer.x + ' ' + pointer.y + ') scale(' + m.a + ')">' + rough + '</g>';
+    return;
+  }
+  if (draw.mode === 'attach' && el && (draw.target || hover)) {
+    const picked = draw.target ?? hover!;
+    const box = boundsOf(el, plane), c = gfx(pt(box.x + box.w / 2, box.y + box.h / 2), m), row = objectBeat(picked);
+    const parent = picked.kind === 'page-object' ? pageObject(picked.id) : undefined;
+    if (!draw.pin) {
+      const angle = -(parent?.angle ?? 0) * Math.PI / 180, dx = pointer.x - c.x, dy = pointer.y - c.y;
+      lastDir = pin.ref = recommend ? 4 : sector((parent?.width ?? box.w) * m.a, (parent?.height ?? box.h) * m.a, dx * Math.cos(angle) - dy * Math.sin(angle), dx * Math.sin(angle) + dy * Math.cos(angle), lastDir);
+      pin.key = appearanceKey(picked);
+      pin.at = row?.at ?? parent?.at ?? 0;
+      pin.lane = el.closest<SVGGElement>('.voice-row')?.dataset.lane??row?.lane??parent?.lane;
+      const instances=indexedElements().get(pin.key);
+      if(instances&&instances.length>1) pin.occurrence=Math.max(0,instances.findIndex(n=>n===el));
+      pin.own = line ? 0 : 8 - pin.ref;
+      if ((linear(parent?.shape) || ['span', 'generated-tie', 'tempo-line', 'extension'].includes(picked.kind)) && el.querySelector('path,line')) {
+        let best = Infinity;
+        for (let i = 0; i <= 40; i++) {
+          const p = pinSite(el, plane, { ...pin, path: i / 40 }, score), d = Math.hypot(p.x - pos.x, p.y - pos.y);
+          if (d < best) {
+            best = d;
+            pin.path = i / 40;
+          }
+        }
+        if (Math.abs(pin.path! * 4 - Math.round(pin.path! * 4)) < .13)
+          pin.path = Math.round(pin.path! * 4) / 4;
+      }
+    }
+    anchor = pinSite(el, plane, pin, score);
+    for (let j = 0; j < 9; j++) {
+      const q = gfx(pinSite(el, plane, { ...pin, ref: j, path: pin.path === undefined ? undefined : j / 8 }, score), m);
+      dots += '<circle cx="' + q.x + '" cy="' + q.y + '" r="3" stroke="#225da3" fill="white"/>';
+    }
+  }
+  else if (draw.mode === 'beat') {
+    if (!draw.pin) {
+      o.mode = 'beat';
+      const drop = objectDrop(e);
+      if (!drop)
+        return;
+      pin.at = drop.at;
+      pin.lane = drop.lane;
+      anchor = gfx(pt(drop.screenX, drop.screenY + 18 * drop.scale), inv);
+      const nearest = objectTargets.find(t => t.at === pin!.at && t.lane === pin!.lane);
+      if (nearest) {
+        const p = elementFrom(nearest.node);
+        if (p)
+          pin.key = appearanceKey(p);
+      }
+    }
+    else {
+      const n = objectTargets.find(t => t.at === pin!.at && t.lane === pin!.lane)?.node;
+      if (n)
+        anchor = pinSite(n as SVGGraphicsElement, plane, pin, score);
+    }
+  }
+  const h = o.shape || o.image ? o.height : 26, w = o.width, threshold = 6 / m.a;
+  if (!e.altKey && draw.first && firstXY) {
+    const prev=draw.nodes?.at(-1)??firstXY;
+    if(e.shiftKey){
+      const dx=pos.x-prev.x,dy=pos.y-prev.y,len=Math.hypot(dx,dy),a=Math.round(Math.atan2(dy,dx)*4/Math.PI)*Math.PI/4;
+      pos.x=prev.x+len*Math.cos(a);pos.y=prev.y+len*Math.sin(a);
+    }else{
+      if(Math.abs(pos.x-prev.x)<threshold)pos.x=prev.x;
+      if(Math.abs(pos.y-prev.y)<threshold)pos.y=prev.y;
+    }
+  }
+  if (recommend && draw.mode!=='page' || draw.mode === 'beat' && !draw.pin) {
+    pos.x = anchor.x;
+    pos.y = anchor.y;
+  }
+  
+  if (!e.altKey && draw.mode !== 'page') {
+    if (draw.mode === 'beat' && !line && draw.pin) {
+      const x = [0, w / 2, w].findIndex(t => Math.abs(pos.x + t - anchor.x) < threshold);
+      const y = [0, h / 2, h].findIndex(t => Math.abs(pos.y + t - anchor.y) < threshold);
+      pin.own = Math.max(0, x) + 3 * Math.max(0, y);
+      if (x >= 0)
+        pos.x = anchor.x;
+      if (y >= 0)
+        pos.y = anchor.y;
+    }
+    if (Math.abs(pos.x - anchor.x) < threshold)
+      pos.x = anchor.x;
+    if (Math.abs(pos.y - anchor.y) < threshold)
+      pos.y = anchor.y;
+  }
+  const a = gfx(anchor, m), b = gfx(pos, m);
+  if (draw.mode !== 'page'&&!noTarget) guides = '<path stroke="#3577b7" stroke-dasharray="4 3" d="M' + a.x + ' ' + a.y + 'L' + b.x + ' ' + b.y + '"/><circle cx="' + a.x + '" cy="' + a.y + '" r="5" fill="#115bb6"/>';
+  const own = refPoint(w, h, pin.own, pin.mode === 'attach' ? o.shape : undefined);
+  if (draw.first && !firstXY)
+    return;
+  const currentNode=nodeEditor.preview(pos,m);
+  const preview = currentNode?.shape ?? (draw.nodes ? vertexPreview(o,pos) : draw.first ? artwork(o, pos.x - firstXY!.x, pos.y - firstXY!.y) : line ? artwork(o, w, 0) : o.shape ? artwork(o, w, h) : o.image ? '' : '<rect width="' + w + '" height="26" fill="#badeff" stroke="#245a98"/>');
+  const q = currentNode?.origin??gfx(draw.first ? firstXY! : pt(pos.x - own.x, pos.y - own.y), m);
+  const transform = 'translate(' + q.x + ' ' + q.y + ') scale(' + m.a + ')';
+  if (o.image) {
+    // Keep the original image node while moving a large preview.
+    if (!ghost.querySelector('image')) {
+      ghost.innerHTML = '<g opacity=".58"><image width="' + w + '" height="' + h + '"/></g><g/>';
+      ghost.querySelector('image')!.setAttribute('href', o.image);
+    }
+    ghost.firstElementChild!.setAttribute('transform', transform);
+    ghost.lastElementChild!.innerHTML = dots + guides;
+  }
+  else
+    ghost.innerHTML = '<g opacity=".58" transform="' + transform + '">' + preview + '</g>' + dots + guides;
+  const result = { ...pin, x: pos.x - anchor.x, y: pos.y - anchor.y };
+  lastXY = pt(pos.x, pos.y);
+  drawStatus();
+  if (draw.pin)
+    get('status').textContent += '　Δ ' + result.x.toFixed(1) + ' / ' + result.y.toFixed(1) + '　Alt 暂停吸附';
+  return noTarget?undefined:result;
+}
+let firstXY: Point | undefined, lastXY: Point | undefined;
+let lastVertexTime=0, bezierDown:DrawNode|undefined, finishingDouble=false;
+function vertexPreview(o:PageObject,node:DrawNode){
+  const nodes=draw!.nodes??[], start=nodes[0];
+  if(!start)return '';
+  const pts=arcShape(o.shape)&&nodes.length===2?[start,node,nodes[1]]:[...nodes,node];
+  const local=pts.map(p=>({...p,x:p.x-start.x,y:p.y-start.y}));
+  const dots=local.map(p=>'<circle r="2.6" fill="white" stroke="#1a60ad" cx="'+p.x+'" cy="'+p.y+'"/>').join('');
+  return artwork(o,0,0,local)+dots;
+}
+function completeVertices(nodes=draw?.nodes,closed=false){
+  const o=pendingObject;
+  if(!draw||!o||!nodes)return;
+  if(nodes.length<(o.shape==='closed'||o.shape==='leader'||closed?3:2)){
+    get('status').textContent='还需添加节点。';return;
+  }
+  if(o.shape==='closed'||closed)o.closed=true;
+  if(arcShape(o.shape)&&nodes.length===2){
+    const [a,b]=nodes,dx=b.x-a.x,dy=b.y-a.y,r=10/(Math.hypot(dx,dy)||1);
+    nodes=[a,pt((a.x+b.x)/2+dy*r,(a.y+b.y)/2-dx*r),b];
+  }
+  o.vertices=vertices(nodes);
+  const end=nodes.at(-1)!;
+  lastXY=pt(end.x,end.y);
+  finalizePoint(end.pin??{...lastXY,mode:'page',page:draw.first!.page,at:0,own:0,ref:4},true);
+}
+function addVertex(p:Endpoint,node:DrawNode){
+  const d=draw!,o=pendingObject!;
+  const prior=d.nodes??[];
+  if(d.first&&d.first.page!==p.page){
+    get('status').textContent='节点请放在同一页。';return;
+  }
+  if(prior.length&&Math.hypot(prior.at(-1)!.x-node.x,prior.at(-1)!.y-node.y)<.001){
+    get('status').textContent='请移动鼠标再添加下一点。';return;
+  }
+  const end={...node,pin:!prior.length||d.explicit||p.mode!=='page'?p:undefined};
+  const nodes=[...prior,end];
+  if(arcShape(o.shape)&&prior.length===2){completeVertices([prior[0],end,prior[1]]);return;}
+  if(o.shape==='leader'&&prior.length===2){completeVertices(nodes);return;}
+  pushDraw();
+  if(!prior.length)firstXY=pt(node.x,node.y);
+  const first=d.first??p;
+  draw={mode:arcShape(o.shape)&&nodes.length===2?'page':first.mode,first,nodes};
+  temporaryMode=undefined;lastDir=-1;
+  lastVertexTime=performance.now();
+  drawStatus();
+  if(ghost){
+    const sheet=document.querySelector<SVGSVGElement>('.sheet[data-page="'+p.page+'"]');
+    if(sheet){
+      const m=pagePlane(sheet).getScreenCTM()!,a=gfx(firstXY!,m);
+      const local=nodes.map(n=>({...n,x:n.x-firstXY!.x,y:n.y-firstXY!.y}));
+      ghost.innerHTML='<g opacity=".65" transform="translate('+a.x+' '+a.y+') scale('+m.a+')">'+
+        (local.length>1?artwork(o,0,0,local):'')+local.map(n=>'<circle r="2.6" fill="#1769d2" cx="'+n.x+'" cy="'+n.y+'"/>').join('')+'</g>';
+    }
+  }
+}
+function stepBack(){
+  draw=historySteps.pop();
+  if(draw?.nodes)firstXY=draw.nodes[0];
+  if(!draw?.first)firstXY=undefined;
+  lastDir=-1;bezierDown=undefined;drawDown=undefined;temporaryMode=undefined;
+  if(drawLast)drawPoint(drawLast);
+  drawStatus();
+}
+
+function pushDraw() { historySteps.push({...draw!}); }
+
+function finalizePoint(p: Endpoint,done=false,node?:DrawNode) {
+  const o = pendingObject!;
+  if(!done&&!retargetPageObject&&usesNodes(o.shape)&&lastXY){addVertex(p,node??lastXY);return;}
+    if (linear(o.shape) && !draw!.first && !o.endPin) {
+    pushDraw();
+    firstXY = lastXY;
+      draw = { mode: p.mode, first: p };
+      if (ghost&&drawLast) ghost.innerHTML='<circle r="4" cx="'+drawLast.clientX+'" cy="'+drawLast.clientY+'" fill="#1769d2"/>';
+    temporaryMode = undefined;
+    lastDir = -1;
+    drawStatus();
+    return;
+  }
+  const start = draw!.first ?? p;
+  if (draw!.first) {
+    if (draw!.first.page !== p.page) {
+      get('status').textContent = '线条两端请放在同一页。';
+      return;
+    }
+    o.endPin = p;
+    if (firstXY && lastXY) {
+      o.width = Math.max(12, Math.abs(firstXY.x - lastXY.x));
+      o.height = Math.max(1, Math.abs(firstXY.y - lastXY.y));
+    }
+  }
+  if (o.endPin && !draw!.first && retargetPageObject) {
+    const sheet = elementFor({ kind: 'page-object', id: retargetPageObject })?.closest<SVGSVGElement>('.sheet');
+    if (sheet && Number(sheet.dataset.page) !== start.page) {
+      get('status').textContent = '线条两端请放在同一页。';
+      return;
+    }
+  }
+  if(retargetPageObject&&lastXY&&nodeEditor.bind(o,p,lastXY)){
+    const id=retargetPageObject;
+    cancelObjectPlacement();suppressClick();
+    commit(()=>{pageObject(id)!.vertices=o.vertices;});return;
+  }
+  const { x, y, ...pin } = start;
+  Object.assign(o, { x, y, pin, page: pin.page, lane: pin.lane, at: pin.at, mode: pin.mode === 'page' || !pin.lane ? 'page' : 'beat' });
+  const old = retargetPageObject;
+  cancelObjectPlacement();
+  suppressClick();
+  if (old)
+    commit(() => { Object.assign(pageObject(old)!, o); pageObjectSelection(old); });
+  else
+    applyPageObject(o);
+}
+
+function switchDraw(mode: DrawMode) { if (draw) {
+  draw = { mode, first: draw.first,nodes:draw.nodes,explicit:true };
+  lastDir = -1;
+  objectTargetSystem = undefined;
+  drawStatus();
+} }
+
+function chooseDrawTarget(e: MouseEvent) {
+  const p = anchorPick(e);
+  if (!p || wouldLoop(appearanceKey(p), pendingObject!.id)) {
+    get('status').textContent = '请选择其他谱面元素，不能循环附着。';
+    return false;
+  }
+  pushDraw();
+  pickedRegion=document.elementFromPoint(e.clientX,e.clientY)?.closest<SVGGraphicsElement>('[data-element]')??null;
+  draw!.target = p;
+  return true;
+}
+
+function placementKey(e: KeyboardEvent) {
+  if (!draw)
+    return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const action = shortcuts.find(e, 'draw')?.id.slice(8);
+  if (!action || e.repeat)
+    return;
+  if(action==='finish'&&draw.nodes){completeVertices();return;}
+    if (trace && action === 'finish') {
+    finishPath();
+    return;
+  }
+  if (trace && action === 'back') {
+    if (trace.points.length > 1) {
+      trace.points.pop();
+      trace.last = trace.points.at(-1)!;
+      if (drawLast)
+        pathPreview(drawLast, false);
+    }
+    else {
+      trace = undefined;
+      drawStatus();
+    }
+    return;
+  }
+  if (action === 'back' || action === 'exit') {
+    if (action === 'back' && historySteps.length) {
+      stepBack();
+    }
+    else {
+      cancelObjectPlacement();
+      controls(false);
+    }
+    return;
+  }
+  if (trace)
+    return;
+  if (action === 'page' || action === 'beat' || action === 'attach') {
+    temporaryMode = undefined;
+    switchDraw(action);
+    if (drawLast)
+      drawPoint(drawLast);
+  }
+  if (action === 'accept') {
+    const r = draw.target && elementFor(draw.target)?.getBoundingClientRect();
+    const v = r ? new MouseEvent('click', { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }) : drawLast;
+    if (!v || draw.mode === 'attach' && !draw.target && !chooseDrawTarget(v))
+      return;
+    const p = drawPoint(v, true);
+    if (p && (!['free', 'custom'].includes(pendingObject?.shape ?? '') || retargetPageObject))
+      finalizePoint(p);
+  }
+}
+
+function drawingPointer(e: PointerEvent) {
+  if (!draw || !pendingObject)
+    return;
+  const n = document.elementFromPoint(e.clientX, e.clientY);
+  if (!n?.closest('#score') && !drawDown)
+    return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+  drawLast = e;
+  if(draw.nodes&&multi(pendingObject.shape)&&e.type==='pointerdown'&&e.button===0&&!draw.pin&&!draw.target){
+    const sheet=n?.closest<SVGSVGElement>('.sheet'),nodes=draw.nodes;
+    if(sheet&&Number(sheet.dataset.page)===draw.first?.page){
+      const matrix=pagePlane(sheet).getScreenCTM()!;
+      const near=(p:Point)=>{const q=gfx(p,matrix);return Math.hypot(e.clientX-q.x,e.clientY-q.y)<6;};
+      const close=nodes.length>=3&&near(nodes[0]);
+      if(close||nodes.length>=2&&performance.now()-lastVertexTime<420&&near(nodes.at(-1)!)){
+        finishingDouble=true; completeVertices(nodes,close);return;
+      }
+    }
+  }
+  if(bezierDown&&drawDown&&e.type!=='pointerdown'){
+    const a=bezierDown,sheet=document.querySelector<SVGSVGElement>('.sheet[data-page="'+a.pin!.page+'"]');
+    if(!sheet){bezierDown=drawDown=undefined;return;}
+    const m=pagePlane(sheet).getScreenCTM()!,p=gfx(pt(e.clientX,e.clientY),m.inverse());
+    const dx=p.x-a.x,dy=p.y-a.y;
+    if(Math.hypot(e.clientX-drawDown.clientX,e.clientY-drawDown.clientY)>4){
+      a.incoming=pt(-dx,-dy);a.outgoing=pt(dx,dy);a.smooth=true;
+    }
+    if(e.type==='pointermove'){
+      const q=gfx(firstXY??a,m),r=gfx(a,m);
+      ghost!.innerHTML='<g opacity=".7" transform="translate('+q.x+' '+q.y+') scale('+m.a+')">'+vertexPreview(pendingObject,a)+'</g>'+
+        '<path stroke="#287bcf" d="M'+(2*r.x-e.clientX)+' '+(2*r.y-e.clientY)+'L'+e.clientX+' '+e.clientY+'"/><circle cx="'+r.x+'" cy="'+r.y+'" r="3" fill="#287bcf"/>';
+    }else{
+      drawDown=undefined;bezierDown=undefined;finalizePoint(a.pin!,false,a);
+    }
+    return;
+  }
+  if (trace) {
+    if (e.type === 'pointermove')
+      pathPreview(e, pendingObject.shape === 'free' && !!drawDown);
+    else if (e.type === 'pointerdown') {
+      if (e.button === 2) {
+        finishPath();
+        return;
+      }
+      drawDown = e;
+      if (performance.now() - trace.time < 350 && Math.hypot(e.clientX - trace.last.x, e.clientY - trace.last.y) < 5) {
+        finishPath();
+        return;
+      }
+      trace.time = performance.now();
+      pathPreview(e, true);
+    }
+    else {
+      drawDown = undefined;
+      pathPreview(e, true);
+      if (pendingObject.shape === 'free' && trace.points.length > 1)
+        finishPath();
+    }
+    return;
+  }
+  const path = !retargetPageObject && ['free', 'custom'].includes(pendingObject.shape ?? '');
+  if (e.type === 'pointerdown') {
+    drawDown = e;
+    if (e.button)
+      temporaryMode = draw.mode;
+    if (e.button === 2) {
+      if (draw.mode === 'page') {
+        if (historySteps.length) stepBack();
+        else
+          cancelObjectPlacement();
+        drawDown = undefined;
+        return;
+      }
+      switchDraw('page');
+    }
+    if (e.button === 1)
+      switchDraw('beat');
+    if (draw.mode === 'attach' && !draw.target && !chooseDrawTarget(e)) {
+      drawDown = undefined;
+      return;
+    }
+    const start = drawPoint(e);
+    if(start&&lastXY&&pendingObject.shape==='curve'&&!retargetPageObject&&(draw.mode==='page'||draw.pin)){
+          bezierDown={...lastXY,pin:start};return;
+        }
+        if (path && start && (draw.mode === 'page' || draw.pin)) {
+      const sheet = n?.closest<SVGSVGElement>('.sheet');
+      if (sheet) {
+        const m = pagePlane(sheet).getScreenCTM()!, first = gfx(lastXY!, m);
+        trace = { start, points: [first], matrix: m.inverse(), last: first, time: performance.now() };
+        pathPreview(e, false);
+      }
+    }
+    return;
+  }
+  if (e.type === 'pointermove') {
+    const r = desk.getBoundingClientRect();
+    desk.scrollBy(e.clientX < r.left + 18 ? -10 : e.clientX > r.right - 18 ? 10 : 0, e.clientY < r.top + 18 ? -10 : e.clientY > r.bottom - 18 ? 10 : 0);
+    drawPoint(e);
+    return;
+  }
+  const start = drawDown;
+  drawDown = undefined;
+  if (!start)
+    return;
+  const dropped = !start.target;
+  const fast = start.button !== 1 && !dropped && Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 5;
+  if (draw.mode === 'attach' && !draw.target && !chooseDrawTarget(e))
+    return;
+  if (draw.mode === 'beat' && !draw.pin && fast) {
+    const p = drawPoint(start);
+    if (p) {
+      pushDraw();
+      draw.pin = p;
+    }
+  }
+  const p = drawPoint(e);
+  if (!p)
+    return;
+  if (path && draw.mode === 'page') {
+    drawStatus();
+    return;
+  }
+  if (!path && (draw.mode === 'page' || draw.pin || fast)) {
+    finalizePoint(p);
+    return;
+  }
+  if (draw.mode === 'attach' && historySteps.at(-1)?.target === undefined && historySteps.at(-1)?.mode === 'attach' && !draw.chosen) {
+    draw.chosen = true;
+    return;
+  }
+  pushDraw();
+  draw.pin = p;
+  drawStatus();
+}
+window.addEventListener('pointerup',()=>{if(finishingDouble){finishingDouble=false;suppressClick();}},true);
+window.addEventListener('keydown', placementKey, true);
+for (const event of ['pointerdown', 'pointermove', 'pointerup'] as const)
+  window.addEventListener(event, drawingPointer, true);
+window.addEventListener('contextmenu', e => { if (!nativeTextTarget(e)&&(draw || performance.now() < suppressContextUntil)) {
+  e.stopImmediatePropagation();
+  e.preventDefault();
+} }, true);
+window.addEventListener('click', e => { if (draw && (e.target as Element).closest('#score')) {
+  e.stopImmediatePropagation();
+  e.preventDefault();
+} }, true);
+document.addEventListener('pointerdown', e => {
+  const control = (e.target as Element).closest<HTMLElement>('[data-command^="draw:"]');
+  if (!control || e.button || e.altKey || control.closest('.menu'))
+    return;
+  const id = control.dataset.command!.slice(5);
+  const move = (v: PointerEvent) => {
+    if (!document.elementFromPoint(v.clientX, v.clientY)?.closest('#score'))
+      return;
+    cleanup();
+    startDraw(id, undefined, true);
+    drawLast = v;
+    if (draw) {
+      drawPoint(v);
+      drawDown = new PointerEvent('pointerdown', { clientX: v.clientX, clientY: v.clientY });
+    }
+  };
+  function cleanup() { window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', cleanup, true); }
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', cleanup, true);
+}, true);
+
+function chosenGraphics() {
+  return effectivePicks().flatMap(p => p.kind === 'page-object' ? pageObject(p.id) ?? [] : []);
+}
+
+function selectGroup(item: PageObject) {
+  selectedItems = score.pageObjects?.filter(o => o.group === item.group).map(o => ({ kind: 'page-object', id: o.id })) ?? null;
+}
+
+function moveGraphic(o: PageObject, x: number, y: number, moving?: Set<string>) {
+  for (const p of [o, o.endPin,...o.vertices?.map(v=>v.pin)??[]])
+    if (p) {
+      const pin = p === o ? o.pin : p as Pin;
+      if (pin?.key && moving?.has(pin.key))
+        continue;
+      p.x = Math.max(-10000, Math.min(10000, p.x + x));
+      p.y = Math.max(-10000, Math.min(10000, p.y + y));
+    }
+}
+
+function groupGraphics(on: boolean) {
+  const items = chosenGraphics();
+  if (items.length < (on ? 2 : 1))
+    return;
+  const id = on ? uid() : undefined;
+  commit(() => { for (const o of items)
+    o.group = id; }, '', false);
+}
+
+function graphicFrame(o: PageObject) {
+  const node = elementFor({ kind: 'page-object', id: o.id })?.querySelector<SVGGraphicsElement>(o.endPin ? '.graphic' : '.page-object-hit');
+  const page = node?.closest<SVGSVGElement>('.sheet');
+  if (!node || !page)
+    return;
+  return { ...boundsOf(node, pagePlane(page)), page, o };
+}
+
+function alignGraphics(items: PageObject[], index: number) {
+  const frames = items.flatMap(o => graphicFrame(o) ?? []);
+  if (frames.length !== items.length || frames.some(f => f.page !== frames[0].page)) {
+    message = '请选择同页的图文对象。';
+    controls();
+    return;
+  }
+  const vert = index >= 3 && index < 6 || index === 7, axis = vert ? 'y' : 'x', size = vert ? 'h' : 'w';
+  const left = Math.min(...frames.map(f => f[axis])), right = Math.max(...frames.map(f => f[axis] + f[size]));
+  const gap = (right - left - frames.reduce((t, f) => t + f[size], 0)) / (frames.length - 1);
+  let next = left;
+  commit(() => {
+    for (const f of frames.sort((a, b) => a[axis] - b[axis])) {
+      const d = index >= 6 ? next : index % 3 === 0 ? left : index % 3 === 1 ? (left + right - f[size]) / 2 : right - f[size];
+      moveGraphic(f.o, vert ? 0 : d - f.x, vert ? d - f.y : 0);
+      next += gap + f[size];
+    }
+  }, '', false);
+}
+
+function saveGraphic() {
+  const items = chosenGraphics().filter(o => o.shape);
+  if (!items.length)
+    return;
+  const frames = items.flatMap(o => graphicFrame(o) ?? []);
+  if (!frames.length)
+    return;
+  const left = Math.min(...frames.map(f => f.x)) - 3, top = Math.min(...frames.map(f => f.y)) - 3;
+  const w = Math.max(...frames.map(f => f.x + f.w)) - left + 3, h = Math.max(...frames.map(f => f.y + f.h)) - top + 3;
+  let body = '';
+  for (const { o, page } of frames) {
+    const node = elementFor({ kind: 'page-object', id: o.id })?.querySelector<SVGGraphicsElement>('.graphic');
+    if (!node)
+      continue;
+    const m = pagePlane(page).getScreenCTM()!.inverse().multiply(node.getScreenCTM()!);
+    body += '<g transform="matrix(' + [m.a, m.b, m.c, m.d, m.e - left, m.f - top].join(' ') + ')">' + node.outerHTML.replace('class="graphic"', '') + '</g>';
+  }
+  try {
+    designSymbol({ name: items.length > 1 ? '组合形状' : shapes[items[0].shape!][1], search: '', size: 14, side: 'above', align: 'center',
+      vector: readSymbolSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '">' + body + '</svg>') });
+  }
+  catch (err) {
+    message = soundError(err);
+    controls();
+  }
+}
+
+function graphicProps(host: HTMLElement, items: PageObject[]) {
+  const item = items[0], buttons = document.createElement('div');
+  buttons.className = 'buttons';
+  host.append(buttons);
+  const btn = (label: string, fn: () => void) => buttons.append(settingsButton(label, fn));
+  if(items.length===1)nodeEditor.properties(item,btn);
+  if (items.length > 1) {
+    btn('组合', () => groupGraphics(true));
+    ['左对齐', '水平居中', '右对齐', '顶对齐', '垂直居中', '底对齐', '横向等距', '纵向等距'].slice(0, items.length > 2 ? 8 : 6).forEach((name, i) => btn(name, () => alignGraphics(items, i)));
+  }
+  if (items.some(o => o.group))
+    btn('取消组合', () => groupGraphics(false));
+  if (items.every(o => o.shape))
+    btn('保存至自定义符号…', () => saveGraphic());
+  const grid = document.createElement('div');
+  grid.className = 'gap-fields';
+  host.append(grid);
+  const change = (update: (o: PageObject) => void) => {
+    (document.activeElement as HTMLElement)?.blur();
+    commit(() => items.forEach(update), '', false, undefined, cursor, true);
+  };
+  const field = (label: string, value: number, min: number, max: number, update: (o: PageObject, n: number) => void) => {
+    const c = numberInput(value, min, max);
+    c.step = 'any';
+    c.onchange = () => { if (c.value && c.reportValidity())
+      change(o => update(o, +c.value)); };
+    grid.append(choice(label, c));
+  };
+  const menu = (label: string, data: Record<string, string>, v: string, update: (o: PageObject, k: string) => void) => {
+    const c = document.createElement('select');
+    for (const [k, t] of Object.entries(data))
+      c.add(new Option(t, k));
+    c.value = v;
+    c.onchange = () => change(o => update(o, c.value));
+    grid.append(choice(label, c));
+  };
+  const tick = (label: string, v: boolean | undefined, update: (o: PageObject, b: boolean) => void) => {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.checked = !!v;
+    c.onchange = () => change(o => update(o, c.checked));
+    grid.append(choice(label, c));
+  };
+  if (!items.some(o => o.endPin)) {
+    if (items.every(o => o.shape || o.image))
+      field('高度', item.height, 1, 10000, (o, v) => o.height = v);
+    tick('锁定比例', item.ratio ?? item.kind === 'image', (o, v) => o.ratio = v);
+    field('旋转角度', item.angle ?? 0, -360, 360, (o, v) => o.angle = v);
+  }
+  menu('鼠标点击', { auto: '自动', box: '整个区域', edge: '仅轮廓', pass: '允许穿透' }, item.hit ?? 'auto', (o, v) => o.hit = v);
+  if (items.every(o => o.shape)) {
+    for (const key of ['ink', 'fill'] as const) {
+      const name=key==='ink'?'线条颜色':'填充颜色';
+      const swatch=inkControl(name,color=>change(o=>{if(color)o[key]=color;else delete o[key];}),'',key==='fill');
+      swatch.update(item[key],items.some(i=>i[key]!==item[key]));
+      grid.append(choice(name,swatch.button));
+    }
+    field('线宽', item.weight ?? 1.4, .1, 24, (o, n) => o.weight = n);
+    menu('线型', { solid: '实线', dash: '虚线', dot: '点线' }, item.dash ?? (['dash', 'dot'].includes(item.shape!) ? item.shape! : 'solid'), (o, v) => o.dash = v);
+    if (item.endPin) {
+      tick('起点箭头', item.startArrow ?? item.shape === 'both', (o, b) => o.startArrow = b);
+      tick('终点箭头', item.endArrow ?? ['both', 'arrow', 'arch', 'leader'].includes(item.shape!), (o, b) => o.endArrow = b);
+    }
+    if (['wave', 'zig'].includes(item.shape!))
+      field('波长', item.pitchSize ?? 6, 1, 200, (o, n) => o.pitchSize = n);
+    if (!item.vertices&&['round', 'polygon', 'top', 'bottom', 'cap', 'up', 'down', 'wave', 'zig', 'curve', 'arc', 'arch', 'wedge', 'bend', 'leader'].includes(item.shape!))
+      field(item.shape === 'polygon' ? '边数' : item.shape === 'round' ? '圆角' : '幅度', item.param ?? (item.shape === 'polygon' ? 6 : 10), 1, 200, (o, n) => o.param = n);
+  }
+  if (items.length !== 1)
+    return;
+  if (elementFor({ kind: 'page-object', id: item.id })?.hasAttribute('data-unresolved'))
+    grid.append('找不到同页锚点，请重新定位。');
+  if (!item.pin) {
+    btn('重新附着', () => startDraw(item.kind, 'attach', false, item));
+    return;
+  }
+  for (const pin of [item.pin, item.endPin]) {
+    if (!pin)
+      continue;
+    const end = pin === item.endPin;
+    const head = document.createElement('strong');
+    head.style.gridColumn = '1/-1';
+    head.textContent = (item.endPin ? (end ? '终点' : '起点') : '放置方式') + ' · ' + drawNames[pin.mode];
+    grid.append(head);
+    for (const mode of ['page', 'beat', 'attach'] as const)
+      grid.append(settingsButton('改为' + drawNames[mode], () => startDraw(item.shape ?? item.kind, mode, false, item, end)));
+    if (end && item.endPin) {
+      field('终点 X', item.endPin.x, -10000, 10000, (o, n) => o.endPin!.x = n);
+      field('终点 Y', item.endPin.y, -10000, 10000, (o, n) => o.endPin!.y = n);
+    }
+    function nine(label: string, key: 'ref' | 'own') {
+      const div = document.createElement('div');
+      div.className = 'nine';
+      pinNames.forEach((name, i) => {
+        const b = settingsButton(['↖', '↑', '↗', '←', '●', '→', '↙', '↓', '↘'][i], () => change(() => pin![key] = i));
+        b.title = name;
+        b.setAttribute('aria-label', label + ' · ' + name);
+        b.setAttribute('aria-pressed', String(i === pin![key]));
+        div.append(b);
+      });
+      const wrap = document.createElement('div');
+      wrap.append(label, div);
+      grid.append(wrap);
+    }
+    if (pin.mode === 'attach') {
+      if (pin.path !== undefined)
+        field('沿线位置（%）', pin.path * 100, 0, 100, (_, n) => pin.path = n / 100);
+      else {
+        nine('附着点', 'ref');
+        menu('取点方式', { outline: '形状轮廓', box: '外接矩形' }, pin.boundary ?? 'outline', (_, v) => pin.boundary = v);
+      }
+      tick('跟随隐藏', pin.hide !== false, (_, v) => pin.hide = v);
+      if (!item.endPin) {
+        tick('跟随尺寸', pin.follow, (_, v) => pin.follow = v);
+        tick('跟随旋转', pin.turn, (_, v) => pin.turn = v);
+        if (pin.follow)
+          field('外扩边距', pin.pad ?? 0, -100, 200, (_, n) => pin.pad = n);
+      }
+    }
+    if (!item.endPin)
+      nine('自身参考点', 'own');
+  }
+}
+
+function graphicGuides() {
+  const items = score.pageObjects;
+  if (!items?.length)
+    return;
+  const active = new Set(effectivePicks().map(appearanceKey)), nodes = drawTargets(get('score'), score, elementFrom, prepared);
+  for (const o of items) {
+    const g = nodes.get(artKey(o.id))?.querySelector<SVGGraphicsElement>('[data-page-object-origin]');
+    const sheet = g?.closest<SVGSVGElement>('.sheet');
+    if (!g || !sheet || !g.getScreenCTM())
+      continue;
+    const plane = pagePlane(sheet);
+    for (const p of [o.pin, o.endPin,...o.vertices?.map(v=>v.pin)??[]]) {
+      if (!p || p.mode === 'page')
+        continue;
+      const anchor = resolvePinNode(nodes,p) ?? nodes.get('beat:' + p.at + ':' + p.lane);
+      const host = anchor && elementFrom(anchor);
+      if (!anchor || !host || sheet !== anchor.closest('.sheet') || !active.has(artKey(o.id)) && !active.has(appearanceKey(host)))
+        continue;
+      const start = pinSite(anchor, plane, p, score);
+      const end = p !== o.pin ? pt(start.x + (p as Endpoint).x, start.y + (p as Endpoint).y) :
+        o.endPin ? pt(start.x+o.x,start.y+o.y) : pinSite(g.parentElement as unknown as SVGGraphicsElement, plane, { ...p, path: undefined, key: artKey(o.id), ref: p.own }, score);
+      const sign = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      sign.setAttribute('class', 'anchor-guides');
+      sign.setAttribute('pointer-events', 'none');
+      sign.innerHTML = '<path stroke="#7260ad" stroke-width="1.5" stroke-dasharray="4 3" d="M' + start.x + ' ' + start.y + 'L' + end.x + ' ' + end.y + '"/><circle cx="' + start.x + '" cy="' + start.y + '" r="3" fill="#7260ad"/><circle cx="' + end.x + '" cy="' + end.y + '" r="3" fill="white" stroke="#7260ad"/>';
+      plane.append(sign);
+    }
+  }
+}
+// An intentionally transparent shape needs a way back into selection.
+// Probe actual paint order, including pass-through artwork, only on Alt presses.
+let stackPress:{x:number;y:number;nodes:SVGGraphicsElement[];target?:SVGGraphicsElement}|undefined;
+let lastStack:{x:number;y:number;key:string;order:string[]}|undefined;
+window.addEventListener('pointerdown',e=>{
+  stackPress=undefined;
+  if(!e.altKey || e.button || draw || inline || !(e.target as Element).closest('#score') ||
+     (e.target as Element).closest('.span-handle,.page-object-resize,[data-gap-end],[data-staff-end]')){lastStack=undefined;return;}
+  const root=get('score'),nodes:SVGGraphicsElement[]=[],keys=new Set<string>();
+  root.classList.add('alt-probe');
+  try{
+    for(const n of document.elementsFromPoint(e.clientX,e.clientY)){
+      if(!root.contains(n))continue;
+      const el=n.closest<SVGGraphicsElement>('[data-element],[data-signature]');
+      const p=el&&elementFrom(el);
+      if(!p||!el)continue;
+      const key=appearanceKey(p);
+      if(!keys.has(key)){keys.add(key);nodes.push(el);}
+    }
+  }finally{root.classList.remove('alt-probe');}
+  if(!nodes.length)return;
+  const target=selection?nodes.find(n=>appearanceKey(elementFrom(n)!)===appearanceKey(selection!)):undefined;
+  stackPress={x:e.clientX,y:e.clientY,nodes,target};
+},true);
+window.addEventListener('pointercancel',()=>stackPress=undefined,true);
+window.addEventListener('pointerup',e=>{
+  const press=stackPress; stackPress=undefined;
+  if(!press||e.button||Math.hypot(e.clientX-press.x,e.clientY-press.y)>=3||visualDrag?.moved)return;
+  if(visualDrag)cancelVisualDrag();
+  const {nodes,x,y}=press;
+  const order=nodes.map(n=>appearanceKey(elementFrom(n)!));
+  const keep=lastStack&&Math.hypot(x-lastStack.x,y-lastStack.y)<=4&&lastStack.order.every(k=>order.includes(k))&&lastStack.order.length===order.length;
+  const ids=keep?lastStack!.order:order;
+  const prev=keep?lastStack!.key:selection?appearanceKey(selection):'';
+  const i=ids.indexOf(prev),index=i<0?(e.shiftKey?ids.length-1:0):(i+(e.shiftKey?-1:1)+ids.length)%ids.length;
+  lastStack={x,y,order:ids,key:ids[index]};
+  const node=nodes[order.indexOf(ids[index])],pick=elementFrom(node)!;
+  const row=displayedObjects().find(r=>r.node===node);
+  pickedRegion=node;segmentLane=row?.lane??'';
+  captureSystem(node,pick);
+  suppressClick();
+  if(input)mode(false);
+  select({lane:row?.lane??cursor.lane,at:row?.at??cursor.at},false,pick);
+  workbench.setPanel('properties',false);
+  if(ids.length>1)get('status').textContent='叠置元素 '+(index+1)+' / '+ids.length+' · '+get('status').textContent;
+},true);
+window.addEventListener('pointercancel', () => { if (draw) {
+  cancelObjectPlacement();
+  controls(false);
+} }, true);
+
+
+const nodeEditor=createNodeEditor({
+  origin:id=>elementFor({kind:'page-object',id})?.querySelector<SVGGraphicsElement>('[data-page-object-origin]'),
+  item:pageObject,
+  change:f=>commit(f,'',true,undefined,cursor,true),
+  refresh:()=>controls(false),
+  relocating:(item,_index,mode)=>startDraw(item.shape!,mode,false,item),
+  active:()=>!draw&&!document.querySelector('dialog:modal'),
+  suppress:suppressClick
+});
 render();
 focus();
+recoveryBadge(recoveryStatus);
+if((chooseRecovery&&preferences.recover&&preferences.startup==='restore')||recoveryIssues.length)
+  queueMicrotask(()=>void recoveryPanel().catch(reportToolError));
+
+function renderLocalBar(pick?:ElementSelection){
+  let root=document.getElementById('local-bar');
+  if(!root){root=document.createElement('div');root.id='local-bar';get('boundary-properties').append(root);}
+  root.replaceChildren();root.hidden=pick?.kind!=='barline';
+  if(pick?.kind!=='barline') return;
+  const index=pick.index;
+  const lane=score.lanes.find(l=>l.id===segmentLane)??score.lanes.find(l=>l.id===cursor.lane)??score.lanes[0];
+  const seg=score.boundaries?.[index]?.segments?.[lane.id]??{};
+  const list=document.createElement('select');
+  list.replaceChildren(...score.lanes.map(l=>new Option(l.name,l.id)));list.value=lane.id;
+  list.onchange=()=>{segmentLane=list.value;renderLocalBar(pick)};
+  const style=document.createElement('select');
+  for(const [v,l] of [['','跟随整体'],['normal','普通'],['double','双细线'],['dashed','虚线'],['final','终止线'],['hide','隐藏']])style.add(new Option(l,v));
+  style.value=seg.hidden?'hide':seg.style??'';
+  const fields=['上延伸','下延伸'].map((name,i)=>{const f=document.createElement('input');f.type='number';f.min='-8';f.max='80';f.value=String((i?seg.bottom:seg.top)??0);f.title=name;return f});
+  const width=document.createElement('input'),join=document.createElement('input');
+  let localColor=seg.color;
+  const color=inkControl('本声部小节线颜色',v=>{localColor=v;apply();});
+  color.update(localColor);
+  width.type='number';width.min='.25';width.max='5';width.step='.25';width.value=String(seg.width??1);
+  join.type='checkbox';join.checked=seg.join??systemBrackets(score,Math.max(0,index-1),Math.max(0,index-1)).items.some(b=>b.piano&&b.top===lane.id&&b.type==='brace');
+  const apply=(all=false)=>commit(()=>{
+    const b=(score.boundaries??={})[index]??={};
+    for(const l of all?score.lanes:[lane]){
+      const [top,bottom]=fields.map(f=>Math.min(80,Math.max(-8,Number(f.value)||0)));
+      (b.segments??={})[l.id]={top,bottom,width:Math.min(5,Math.max(.25,Number(width.value)||1)),color:localColor,join:join.checked,hidden:style.value==='hide',style:(style.value==='hide'||!style.value?undefined:style.value) as typeof seg.style};
+    }
+    const config=structuredClone(b.segments![lane.id]);
+    planRepeat({label:'本声部小节线外观',run:()=>{
+      const target=propertyPick();if(target?.kind!=='barline')return;
+      commit(()=>{const edge=(score.boundaries??={})[target.index]??={};
+        (edge.segments??={})[segmentLane||cursor.lane]={...config};});
+    }});
+  },'已调整小节线外观。');
+  for(const f of [style,width,join,...fields])f.onchange=()=>apply();
+  const all=document.createElement('button');all.textContent='应用到所有声部';all.onclick=()=>apply(true);
+  const reset=settingsButton('跟随整体',()=>commit(()=>{const b=score.boundaries?.[index];if(b?.segments)delete b.segments[lane.id];}));
+  const head=document.createElement('strong');head.textContent='本声部小节线';root.append(head);
+  [list,style,...fields,width,color.button,join].forEach((c,i)=>{
+    const label=document.createElement('label');label.textContent=['声部','线型','上延伸','下延伸','粗细','颜色','向下贯通'][i];
+    label.htmlFor=c.id='local-bar-'+i;root!.append(label,c);
+  });
+  const actions=document.createElement('div');reset.textContent='恢复默认';actions.append(reset,all);root.append(actions);
+}
+
+function musicExtent(){
+  if(unfocused||input&&!hasBatchSelection())return;
+  const bounds=passageBounds();
+  if(bounds&&bounds.end>bounds.start)return bounds;
+  const picks=selectedPicks();
+  if(!picks.length)return;
+  let start=Infinity,end=-Infinity;
+  const keys=new Set(picks.map(appearanceKey));
+  for(const row of displayedObjects()){
+    if(!keys.has(appearanceKey(row.pick))||row.at===undefined)continue;
+    const interval=rhythmPickInterval(row.pick)??passageInterval({lane:row.lane??cursor.lane,at:row.at});
+    start=Math.min(start,interval.start);
+    end=Math.max(end,interval.end>interval.start?interval.end:interval.start+QUARTER);
+    if(row.pick.kind==='span'){
+      const line=score.spans[row.pick.index],tail=score.notes.find(n=>n.id===line?.to);
+      if(tail)end=Math.max(end,line.toAt??tickEnd(tail));
+    }
+  }
+  end=Math.min(end,prepared.measures.at(-1)?.end??0);
+  return end>start?{start,end}:undefined;
+}
+function refreshLoop(){
+  const mode=selectField('loop-kind').value;
+  const span=mode==='bars'||mode==='all'?undefined:loopSpan;
+  if(span){
+    field('loop-from').value=String(prepared.measures.findIndex(b=>b.end>span.start)+1);
+    field('loop-to').value=String(prepared.measures.findIndex(b=>b.end>=span.end)+1);
+  }
+  const info=mode==='bars'?'按起止小节':span?beatLabel(span.start)+' 至 '+beatLabel(span.end):'全曲';
+  get('loop-limits').hidden=mode!=='bars';
+  get('loop-info').textContent=mode==='bars'||mode==='all'?'':span?info:'无选区时循环全曲';
+  button('loop-toggle').title='循环 · '+info;
+  paintLoopRange();
+}
+function paintLoopRange(){
+  const root=get('score');
+  root.querySelectorAll('.loop-edge').forEach(n=>n.remove());
+  if(!field('loop').checked)return;
+  const mode=selectField('loop-kind').value,bars=prepared.measures;
+  const area=mode==='bars'?{start:bars[Number(field('loop-from').value)-1]?.start,end:bars[Number(field('loop-to').value)-1]?.end}:
+    mode==='all'?undefined:loopSpan;
+  if(!area||!(area.end>area.start))return;
+  for(const first of [true,false]){
+    const at=first?area.start:area.end;
+    const bar=bars.find(b=>first?b.end>at:b.end>=at);
+    const line=root.querySelector('[data-play-measure="'+bar?.index+'"]')?.closest('.score-system')?.querySelector<SVGLineElement>('.playhead');
+    if(!line)continue;
+    const points:[number,number][]=JSON.parse(line.dataset.playAnchors??'[]');
+    const i=points.findIndex(p=>p[0]>=at),b=points[i]??points.at(-1),a=points[i-1]??b;
+    if(!a||!b)continue;
+    const x=a[1]+(b[1]-a[1])*(at-a[0])/(b[0]-a[0]||1),y=Number(line.getAttribute('y1'));
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('class','loop-edge');path.setAttribute('d','M'+x+' '+(y+3)+'v-12h'+(first?10:-10)+'l'+(first?-10:10)+' 6');
+    line.after(path);
+  }
+}
+function beatLabel(at:number){
+  const bar=prepared.measures.find(b=>b.end>at);
+  if(!bar)return '谱尾';
+  return bar.number+' 小节 '+Number((1+(at-bar.start)*(bar.actualMeter??bar.meter).denominator/(4*QUARTER)).toFixed(2))+' 拍';
+}
+function performanceTimes(){
+  if(!timeCache||timeCache.doc!==activeDocument||timeCache.part!==activePart||timeCache.revision!==activeDocument.revision)
+    timeCache={doc:activeDocument,part:activePart,revision:activeDocument.revision,value:playTimes(score)};
+  return timeCache.value;
+}
+function minutes(seconds:number){const t=Math.round(seconds);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');}
+function idleClock(){
+  if(player.active||pausedAt!==undefined)return;
+  const at=pendingStart?.focus===playbackFocusKey()?pendingStart.at:playbackFocus().at;
+  const times=performanceTimes(), point=planTick(times.played,at);
+  const clock=point===undefined?times.straight:times.clock;
+  const t=Math.round(clock.secondsAt(point??at)*10);
+  get('playing').textContent=String(Math.floor(t/600)).padStart(2,'0')+':'+(t%600/10).toFixed(1).padStart(4,'0');
+  get('playing').title='起播位置 · '+(unfocused?'谱首':'当前焦点');
+  get('transport-tempo').textContent='♩='+Number((clock.bpmAt(point??at)*Number(selectField('speed').value)).toFixed(1));
+  get('play-status').hidden=false;
+}
+function drawStats(){
+  const panel=get('stats-info');
+  try{
+    const times=performanceTimes();
+    idleClock();
+    if(panel.hidden)return;
+    const area=musicExtent(), bounds=passageBounds(), picks=selectedPicks();
+    const keys=new Set(picks.map(appearanceKey));
+    const lanes=new Set(bounds?.lanes??displayedObjects().flatMap(r=>r.lane&&keys.has(appearanceKey(r.pick))?[r.lane]:[]));
+    const selectedNotes=new Set(picks.flatMap(p=>p.kind==='pitch'||p.kind==='extension'?[p.id]:[]));
+    const candidates=prepared.tokens.map(t=>t.note);
+    const notes=[...new Set(area?candidates.filter(n=>(!lanes.size||lanes.has(n.lane))&&n.at<area.end&&tickEnd(n)>area.start&&
+      (bounds||!selectedNotes.size||selectedNotes.has(n.id))):candidates)];
+    const data=countMusic(score,notes);
+    const duration=area?times.straight.secondsAt(area.end)-times.straight.secondsAt(area.start):times.duration;
+    const bars=prepared.measures.filter(b=>!area||b.start<area.end&&b.end>area.start);
+    const table=document.createElement('table'),heading=document.createElement('strong');
+    heading.textContent=area?'选区 · '+beatLabel(area.start)+' 至 '+beatLabel(area.end):'全谱统计';
+    const rows=[['小节数',bars.length],[area?'选区时长':'谱面时长',minutes(duration)],['全曲演奏',minutes(times.total)],
+      ['节奏位置',notes.length],['记谱音',data.tones],['发音数（约）',data.attacks],['休止符',data.rests],['待填音',data.pending],['歌词字数',data.words]];
+    if(data.high>=data.low)rows.push(['最低实音',midiLabel(data.low)],['最高实音',midiLabel(data.high)]);
+    for(const [k,v] of rows){const tr=table.insertRow();tr.insertCell().textContent=String(k);tr.insertCell().textContent=String(v);}
+    panel.replaceChildren(heading,table);
+    panel.style.left=Math.max(8,Math.min(innerWidth-panel.offsetWidth-8,get('statistics').getBoundingClientRect().left))+'px';
+  }catch{get('statistics').textContent='统计';panel.textContent='无法计算时长，请检查反复路径。';}
+}
+get('statistics').onmouseenter=()=>{get('stats-info').hidden=false;drawStats();};
+get('statistics').onmouseleave=()=>{if(!statsOpen)get('stats-info').hidden=true;};
+get('statistics').onclick=()=>{statsOpen=!statsOpen;get('stats-info').hidden=!statsOpen;drawStats();};
+document.addEventListener('pointerdown',e=>{if(!(e.target as Element).closest('#statistics,#stats-info')){statsOpen=false;get('stats-info').hidden=true;}});
+function trail(name:string){
+  let map=trails.get(activeDocument);
+  if(!map){map=new Map();trails.set(activeDocument,map);}
+  const key=name+' '+activePart;
+  if(!map.has(key))map.set(key,{spots:[],index:-1});
+  return map.get(key)!;
+}
+function saveSpot(name:string,spot:SavedSpot){
+  if(returning)return;
+  const log=trail(name),last=log.spots[log.index];
+  if(last&&last.cursor.at===spot.cursor.at&&last.cursor.lane===spot.cursor.lane&&last.selection===spot.selection&&last.selectedItems===spot.selectedItems&&
+    last.range?.at===spot.range?.at&&last.range?.lane===spot.range?.lane&&last.rangeTip?.at===spot.rangeTip?.at&&last.rangeTip?.lane===spot.rangeTip?.lane)return;
+  log.spots.length=log.index+1;
+  log.spots.push(spot);if(log.spots.length>40)log.spots.shift();
+  log.index=log.spots.length-1;
+}
+function revisit(name:string,step:number){
+  const log=trail(name);
+  if(name==='edit'&&step<0&&log.index===log.spots.length-1)saveSpot(name,captureEditorFocus());
+  const item=log.spots[log.index+step];
+  if(!item){get('status').textContent='没有更早或更晚的位置。';return;}
+  log.index+=step;
+  returning=true;
+  try{
+    const bar=prepared.measures.find(b=>b.end>item.cursor.at)??prepared.measures.at(-1)!;
+    const valid=score.lanes.some(l=>l.id===item.cursor.lane)&&item.cursor.at<bar.end;
+    if(name==='selection'&&valid&&(!item.selection||elementFor(item.selection))&&(!item.selectedItems||item.selectedItems.every(p=>elementFor(p)))){
+      restoreEditorFocus(item);controls(false);locateSelected(false);
+    }else navigateTo(bar.index,item.cursor.lane,valid?item.cursor.at:bar.start);
+  }finally{returning=false;}
+}
+function toolWindow(title:string,html:string){
+  const dialog=document.createElement('dialog');dialog.className='desk-tool';
+  dialog.innerHTML='<h2></h2>'+html;
+  dialog.querySelector('h2')!.textContent=title;
+  if(!['查找与替换','快速跳转','选择历史','校对高亮'].includes(title))dialog.append(settingsButton('关闭',()=>dialog.close()));
+  dialog.onclose=()=>dialog.remove();
+  dialog.id='tool-'+title;
+  const old=document.getElementById(dialog.id) as HTMLDialogElement|null;
+  if(old){old.close();old.remove();}
+  dialog.setAttribute('data-auto-height','');
+  document.body.append(dialog);
+  if(title==='恢复个人设置') dialog.showModal();else dialog.show();
+  queueMicrotask(()=>{if(dialog.open)dialog.dispatchEvent(new Event('mount-tool',{bubbles:true}));});
+  return dialog;
+}
+function jumpBox(){
+  const d=toolWindow('快速跳转','<form class="nav-top"><input required aria-label="跳转位置" placeholder="输入位置" autofocus><button class="primary">跳转</button></form><output></output><p class="layout-help">12 第 12 小节　12.3 第 12 小节第 3 拍<br>+8 向后 8 小节　-4 向前 4 小节<br>P2 第 2 页　A 排练标记　1:30 演奏时间</p>');
+  d.oninput=()=>d.querySelector('output')!.textContent='';
+  d.querySelector('form')!.onsubmit=e=>{
+    e.preventDefault();
+    d.querySelector('output')!.textContent='';
+    const term=d.querySelector('input')!.value.trim(),bars=prepared.measures;
+    const page=/^p(\d+)$/i.exec(term),time=/^(\d+):([0-5]\d)$/.exec(term);
+    let at:number|undefined,lane:string|undefined;
+    if(page){
+      const sheet=get('score').querySelectorAll('.sheet')[Number(page[1])-1];
+      if(sheet){
+        const item=displayedObjects().find(r=>r.pick.kind==='pitch'&&sheet.contains(r.node));
+        if(item?.at!==undefined){navigateTo(bars.findIndex(b=>b.end>item.at!),item.lane,item.at,item.pick);return;}
+        sheet.scrollIntoView({block:'start'});sheet.animate([{outline:'3px solid #8241ee'},{outline:'3px solid transparent'}],700);return;}
+    }else if(time){
+      const times=performanceTimes(),seconds=Number(time[1])*60+Number(time[2]);
+      if(seconds<times.total)at=times.played.positionAt(times.clock.tickAt(seconds));
+    }else if(/^[+-]\d+$/.test(term))at=bars[bars.findIndex(b=>b.end>cursor.at)+Number(term)]?.start;
+    else if(/^\d+(\.\d+)?$/.test(term)){
+      const [num,beat=1]=term.split('.').map(Number),bar=bars.find(b=>Number(b.number)===num);
+      if(bar&&beat>0){at=bar.start+(beat-1)*4*QUARTER/(bar.actualMeter??bar.meter).denominator;if(at>=bar.end)at=undefined;}
+    }else{
+      const rehearsal=collectNavigation().outline.find(e=>e.pick?.kind==='mark'&&e.pick.field==='rehearsal'&&e.text.toLowerCase()==='排练标记 '+term.toLowerCase());
+      if(rehearsal?.index!==undefined){
+        navigateTo(rehearsal.index,rehearsal.lane,rehearsal.at,rehearsal.pick);
+        d.querySelector('input')!.select();return;
+      }
+    }
+    if(at===undefined){d.querySelector('output')!.textContent='未找到该位置。';return;}
+    navigateTo(bars.findIndex(b=>b.end>at!),lane,at);d.querySelector('input')!.select();
+  };
+}
+
+function homeTools(){
+  const d=toolWindow('新建与打开','<div class="tool-list"></div>');
+  const row=d.querySelector('div')!;
+  for(const [id,name] of [['new','新建乐谱'],['open','打开工程'],['import','导入乐谱'],['sample','四季流转'],['tutorial','数谱教程乐谱'],['help','入门使用']])
+    row.append(settingsButton(name,()=>{d.close();commands[id].run();}));
+  for(const doc of [...documents].reverse())row.append(settingsButton('已打开 · '+doc.master.title,()=>{d.close();activateDocument(doc);}));
+}
+function showTrail(){
+  const d=toolWindow('选择历史','<div class="tool-list"></div>');
+  const area=d.querySelector('.tool-list')!;
+  const refresh=()=>{area.replaceChildren(); const log=trail('selection');
+  log.spots.forEach((s,i)=>{
+    const lane=score.lanes.find(l=>l.id===s.cursor.lane);
+    area.prepend(settingsButton((i===log.index?'当前 · ':'')+(lane?.name??'')+' · '+beatLabel(s.cursor.at)+(s.range?' — '+beatLabel(s.range.at):''),()=>{revisit('selection',i-log.index);refresh();}));
+  });
+  if(!log.spots.length)area.textContent='暂无选择记录';};refresh();d.addEventListener('refresh',refresh);
+}
+function repeatLook(key:'visible'|'layout',value:boolean){
+  const targets=effectivePicks().filter(p=>key!=='layout'||usesLayout(p));
+  if(targets.length)commit(()=>targets.forEach(p=>manualLook(p,key,value)));
+}
+function resetLooks(mode:string){
+  const picks=effectivePicks().filter(p=>appearanceOf(score,p)||p.kind==='pitch'||p.kind==='extension'||p.kind==='barline'||p.kind==='page-object');
+  if(!picks.length||unfocused)return;
+  commit(()=>{
+    for(const p of picks){
+      const a={...appearanceOf(score,p)};
+      if(mode==='all'||mode==='position'){
+        delete a.placement;delete a.independentPosition;
+        if(p.kind==='pitch'||p.kind==='extension'){
+          const {separate,item}=rhythmPosition(p);
+          if(separate&&item){
+            const rhythm={...appearanceOf(score,item.target)};
+            delete rhythm.placement;updateAppearance(item.target,rhythm);
+          }else delete score.columns?.[p.at];
+        }
+        if(p.kind==='barline'&&mode==='all'){
+          const b=score.boundaries?.[p.index];if(b?.segments)delete b.segments[segmentLane||cursor.lane];
+        }
+      }
+      if(mode==='all'||mode==='stack'){delete a.stackOrder;delete a.arcSide;}
+      if(mode==='all'||mode==='text')delete a.text;
+      if(mode==='all'||mode==='layout'){delete a.layout;delete a.alignDynamics;delete a.alignment;}
+      if(mode==='all'){delete a.color;delete a.visible;delete a.arcShape;delete a.braceWidth;delete a.braceStroke;}
+      if(p.kind==='page-object'){
+        const item=pageObject(p.id);
+        if(item&&mode==='all'){
+          delete item.visible;delete item.textBackground;delete item.textColor;
+          const existing=score.appearance?.[appearanceKey(p)];
+          if(existing)delete existing.color;
+        }
+        if(item&&(mode==='all'||mode==='layout'))item.layout=item.mode!=='page';
+        continue;
+      }
+      updateAppearance(p,a);
+    }
+  },'已恢复局部外观，保留音乐内容和播放设置。');
+}
+function partialReset(){
+  const d=toolWindow('分别恢复外观','<div class="tool-list"></div>');
+  for(const [id,label] of [['position','自动位置'],['text','默认文字格式'],['stack','默认层级'],['layout','默认排版'],['all','全部局部格式']])
+    d.querySelector('div')!.append(settingsButton(label,()=>resetLooks(id)));
+}
+function rangeWarning(n:Note){
+  const lane=score.lanes.find(l=>l.id===n.lane);
+  const limits=(lane?.parent?score.lanes.find(l=>l.id===lane.parent):lane)?.pitchRange;
+  if(!limits||!n.pitches.length)return;
+  const numbers=n.pitches.map(p=>sound(p,tonicAt(score,n.at,prepared.measures))+(limits.written?0:instrumentShift(score,n.lane)));
+  const outside=numbers.find(v=>v<limits.min||v>limits.max);
+  const other=outside??numbers.find(v=>v<limits.low||v>limits.high);
+  if(other!==undefined)return (outside!==undefined?'超出极限音域':'超出建议音域')+' · '+midiLabel(other);
+}
+function voiceRanges(){
+  openVoices();
+  voiceDialog.querySelectorAll('details.pitch-settings').forEach(d=>d.setAttribute('open',''));
+}
+function pitchSettings(lane:Lane){
+  const d=document.createElement('details');d.className='pitch-settings';
+  const r=lane.pitchRange;
+  d.innerHTML='<summary>音域</summary><div><label class="check-option"><input type="checkbox">音域提示</label><select aria-label="音域基准"><option>实音</option><option>记谱</option></select></div>';
+  const active=d.querySelector('input')!,sel=d.querySelector('select')!;
+  active.checked=!!r;sel.selectedIndex=r?.written?1:0;
+  const inputs=[r?.min??36,r?.low??48,r?.high??76,r?.max??84].map((v,i)=>{
+    const box=document.createElement('input'),host=document.createElement('label');
+    box.value=midiLabel(v);box.title='音名与八度，如 C#4、Db4、♯B3、♭C5';
+    host.append(['极限低音','建议低音','建议高音','极限高音'][i],box);
+    d.querySelector('div')!.append(host);return box;
+  });
+  const update=()=>{
+    sel.disabled=!active.checked;
+    const values=inputs.map(box=>parsePitchName(box.value));
+    inputs.forEach((box,i)=>{
+      box.disabled=!active.checked;
+      box.setCustomValidity(!active.checked?'':values[i]===undefined?'请输入音名和八度，如 C#4 或 ♭D4':i&&values[i]!<values[i-1]!?'四个音高应从低到高排列':'');
+      box.oninvalid=()=>d.open=true;
+    });
+    if(inputs.some(box=>!box.validity.valid))return;
+    const [min,low,high,max]=values as number[];
+    lane.pitchRange=active.checked?{min,low,high,max,written:!!sel.selectedIndex}:undefined;
+    d.querySelector('summary')!.textContent='音域'+(active.checked?'　'+midiLabel(min)+' – '+midiLabel(max):'');
+  };
+  d.oninput=update;update();return d;
+}
+function reviewOptions(){
+  const d=toolWindow('校对高亮','<div class="tool-list"></div><p>仅编辑画面高亮，详细位置可在小节导航与校对中查看。</p>');
+  for(const [id,name] of [['','关闭高亮'],['hidden','隐藏的元素'],['pending','待填音'],['manual','手动位置'],['style','局部属性'],['layout','不参与排版'],['mute','不影响播放'],['conflict','约束与重叠'],['lane','区分声部'],['range','超出音域']]){
+    const b=settingsButton(name,()=>{reviewMode=id;d.querySelectorAll('.tool-list button').forEach(c=>c.setAttribute('aria-pressed',String(c===b)));paintReview();});
+    b.setAttribute('aria-pressed',String(reviewMode===id));d.querySelector('div')!.append(b);
+  }
+}
+function paintReview(){
+  const root=get('score');
+  root.querySelectorAll<SVGElement>('[data-review]').forEach(n=>n.removeAttribute('data-review'));
+  if(!reviewMode)return;
+  const notes=new Map(score.notes.map(n=>[n.id,n]));
+  for(const {pick,node,lane} of displayedObjects()){
+    const a=appearanceOf(score,pick),note=pick.kind==='pitch'?notes.get(pick.id):undefined;
+    const on=reviewMode==='hidden'?a?.visible===false||node.classList.contains('score-invisible')||node.querySelector('.score-invisible'):
+      reviewMode==='pending'?note?.placeholder:reviewMode==='manual'?a?.placement:
+      reviewMode==='style'?a&&Object.keys(a).length:reviewMode==='layout'?a?.layout===false:
+      reviewMode==='mute'?a?.playback===false:reviewMode==='conflict'?node.matches('[data-unresolved]')||node.querySelector('.manual-mark-overlap,.unmet,[data-unresolved]'):
+      reviewMode==='range'?note&&rangeWarning(note):lane;
+    if(on)node.dataset.review=reviewMode==='lane'?String(score.lanes.findIndex(l=>l.id===lane)%4):'yes';
+  }
+}
+const invalidPictures=new Set<string>();
+let lastResourceScan:{doc:ScoreDocument;revision:number;part:string}|undefined;
+function resourceFonts(){
+  const names=new Map<string,string>();
+  function inspect(o:unknown){
+    if(!o||typeof o!=='object')return;
+    for(const [k,v] of Object.entries(o)){
+      if(k==='linkedParts'||k==='image'||k==='vector')continue;
+      if((k==='font'||k==='cjkFont')&&typeof v==='string'&&validFont(v))names.set(fontKey(v),v);
+      else if(typeof v==='object')inspect(v);
+    }
+  }
+  inspect(score);
+  return names;
+}
+function collectResources(rows:NavigationEntry[]){
+  const add=(text:string,action:()=>void)=>rows.push({text,action,group:'resources'});
+  for(const l of primaryLanes())if(l.playbackSound&&!knownSound(l.playbackSound))
+    add(l.name+' · 缺少音色库，暂用内置音色。单击重新导入',()=>commands['sf-import'].run());
+  const fonts=localFontKeys();
+  if(fonts)for(const [key,name] of resourceFonts())if(!fonts.has(key))
+    add('本机列表未找到「'+name+'」，单击选择替代字体',()=>replaceTypeface(name));
+  if(lastResourceScan?.doc===activeDocument&&lastResourceScan.revision===activeDocument.revision&&lastResourceScan.part===activePart)
+    for(const id of invalidPictures)rows.push({group:'resources',text:'图片无法解码，请更换图片',index:0,pick:{kind:'page-object',id}});
+  for(const n of score.notes)for(const m of n.customMarks??[])if(!validDefinition(m))
+    rows.push({text:'自定义符号异常 · '+m.name,group:'resources',at:n.at,lane:n.lane,index:measureAt(prepared.measures,n.at).index,pick:{kind:'custom-symbol',note:n.id,id:m.id}});
+}
+function replaceTypeface(name:string){
+  const owner=activeDocument,part=activePart;
+  const d=toolWindow('替换字体','<p></p>'),input=document.createElement('input');
+  d.querySelector('p')!.textContent='替换当前谱本中明确指定的「'+name+'」';
+  d.append(fontPicker(input),settingsButton('替换',()=>{
+    if(owner!==activeDocument||part!==activePart){d.close();return;}
+    if(!validFont(input.value.trim())){input.focus();return;}
+    const walk=(obj:unknown)=>{
+      if(!obj||typeof obj!=='object')return;
+      for(const [k,v] of Object.entries(obj)){
+        if(k==='linkedParts'||k==='vector')continue;
+        if((k==='font'||k==='cjkFont')&&typeof v==='string'&&fontKey(v)===fontKey(name))Object.assign(obj,{[k]:input.value.trim()});
+        else if(typeof v==='object')walk(v);
+      }
+    };
+    commit(()=>walk(score),'已替换字体。');d.close();
+  }));
+}
+async function checkResources(){
+  const owner=activeDocument,revision=owner.revision,part=activePart;
+  const d=toolWindow('工程资源','<p></p><div></div>'),text=d.querySelector('p')!,list=d.querySelector('div')!;
+  text.textContent='正在检查图片与音色…';
+  const bad:string[]=[];
+  for(const o of score.pageObjects??[])if(o.kind==='image'){
+    const img=new Image();img.src=o.image??'';
+    try{await img.decode();}catch{bad.push(o.id);}
+  }
+  if(owner!==activeDocument||revision!==owner.revision||part!==activePart||!d.open){d.close();return;}
+  invalidPictures.clear();bad.forEach(id=>invalidPictures.add(id));lastResourceScan={doc:owner,revision,part};
+  const rows:NavigationEntry[]=[];collectResources(rows);
+  text.textContent='发现 '+rows.length+' 项需复核。'+(localFontKeys()?'已对照本机字体列表。':'本机字体尚未确认。');
+  for(const row of rows)list.append(settingsButton(row.text,()=>{if(owner!==activeDocument||part!==activePart)return;if(row.action)row.action();else navigateTo(row.index??0,row.lane,row.at,row.pick);}));
+  d.append(settingsButton('读取本机字体',async()=>{await readFonts();if(d.open)void checkResources();}),settingsButton('重新检查',()=>void checkResources()));
+  if(navigationDialog.open)drawNavigation();
+}
+function collectReview(issues:NavigationEntry[],review:NavigationEntry[]){
+  const bars=prepared.measures;
+  for(const note of score.notes){
+    const text=rangeWarning(note);if(!text)continue;
+    const token=markedToken(note.id);
+    review.push({text,group:'notation',lane:note.lane,at:note.at,index:bars.findIndex(b=>note.at<b.end),pick:token&&rhythmPick(token,token.at)});
+  }
+  const pages=new Map<Element,DOMRect>();
+  for(const {node,pick,lane,at,system,page} of displayedObjects()){
+    const gap=node.querySelector<SVGGElement>('.layout-gap.unmet');
+    const text=gap?'间距要求未满足 · '+gapReason(gap):
+      node.matches('[data-unresolved]')||node.querySelector('[data-unresolved]')?'附着对象失效':
+      node.querySelector('.manual-mark-overlap')?'手动位置重叠':'';
+    const index=at===undefined?Number(system?.getAttribute('data-system-first')??0):bars.findIndex(b=>b.end>at);
+    const dest={index:Math.max(0,index),lane,at,pick};
+    if(text)issues.push({...dest,text,group:'layout'});
+    if(pick.kind==='layout-gap'||node.closest('.score-invisible,.layout-mark')||node.querySelector('.score-invisible'))continue;
+    const sheet=node.closest('.sheet');if(!sheet)continue;
+    if(!pages.has(sheet))pages.set(sheet,sheet.getBoundingClientRect());
+    const box=pages.get(sheet)!,rect=node.getBoundingClientRect();
+    if(rect.width&&rect.height&&(rect.left<box.left-2||rect.right>box.right+2||rect.top<box.top-2||rect.bottom>box.bottom+2))
+      issues.push({...dest,text:'第 '+page+' 页 · 对象超出纸张边界',group:'layout'});
+  }
+}
+
+function reportToolError(error:unknown){get('status').textContent=error instanceof Error?error.message:String(error);}
+let lastReset:{ids:Set<string>;inverse:Awaited<ReturnType<typeof resetData>>}|undefined;
+async function rereadSettings(ids:Set<string>){
+  if(ids.has('prefs')){
+    const raw=localStorage.getItem(preferenceStore);
+    preferences=raw?parsePreferences(raw):{...defaults};
+    followInterrupted=false;
+    applyInterface(preferences);applyExpression();timeCache=undefined;
+    viewChoice=preferences.view;zoom=defaultZoom();
+  }
+  if(ids.has('click')){field('click-level').value=localStorage.getItem('shupu-click-level')??'55';updateClick();}
+  if(ids.has('format'))lastExportFormat=localStorage.getItem('shupu-last-export-format')??'';
+  if(ids.has('audio')){
+    audioPrefs=JSON.parse(localStorage.getItem('shupu-audio-options')??'{}');
+    delete selectField('audio-rate').dataset.format;
+  }
+  if(ids.has('nav')){
+    navWidths.splice(0,3,...JSON.parse(localStorage.getItem('shupu-nav-columns')??'[30,40,30]'));
+    sizeNavigation();
+  }
+  if(ids.has('recentSymbols'))recentIds=JSON.parse(localStorage.getItem('shupu-recents')??'[]');
+  if(ids.has('recentBar'))showRecent=localStorage.getItem('shupu-recent-visible')!=='false';
+  if(ids.has('stars')){
+    nativeFavorites.clear();
+    for(const id of JSON.parse(localStorage.getItem('shupu-native-favorites')??'[]'))nativeFavorites.add(id);
+  }
+  if(ids.has('banks')){
+    clearImportedSounds();
+    for(const {data,name} of (await readBanks()).values())addSoundFont(data,name);
+    updateMix();
+  }
+  if(mixPanel.open)drawMixer();
+  reloadSettings(ids);
+  if(ids.has('stars')||ids.has('symbols'))await refreshSymbolCatalog();
+  else refreshCustomPalette();
+  render();updateZoom();recoveryBadge();
+}
+const resetCenter=mountReset({
+  async describe(){
+    await refreshSymbolCatalog();
+    const stats:Record<string,string>={
+      symbols:symbolCatalog.length+' 个符号 · '+symbolPartitions.length+' 个分区',
+      stars:nativeFavorites.size+symbolCatalog.filter(s=>s.favorite).length+' 个',
+      recentSymbols:recentIds.length+' 个',
+      colors:JSON.parse(localStorage.getItem('shupu-recent-colors')??'[]').length+' 种',
+      fonts:JSON.parse(localStorage.getItem(fontStarsKey)??'[]').length+' 种',
+      recentFonts:JSON.parse(localStorage.getItem(fontHistoryKey)??'[]').length+' 种'
+    };
+    for(const {id} of specs){
+      if(!(id in stats)&&!['sessions','banks','history'].includes(id)&&!localChanges(new Set([id]),localStorage,recoveryPrefix).size)
+        stats[id]='已是默认';
+    }
+    const saved=await recoveryList();
+    stats.sessions=saved.filter(s=>!s.previous).reduce((n,s)=>n+s.items.length,0)+' 份乐谱';
+    stats.history=saved.filter(s=>s.previous).length+' 份快照';
+    stats.banks=await bankSummary();
+    return stats;
+  },
+  dirty:()=>documents.filter(dirtyDocument).length,
+  async save(){
+    const pending=documents.filter(dirtyDocument);
+    const desktop=(window as Window & {desktopScore?:FileSaveHost}).desktopScore;
+    // Browsers may silently block subsequent downloads from one click.
+    if(!desktop?.saveProject && pending.length>1){
+      const files=[];
+      for(const doc of pending){
+        validateSaveKeys(doc);
+        const saved=await writeProjectFile(doc.master);
+        const name=projectFilename(documentLabel(doc).slice(0,80)).replace(/[\x00-\x1f]/g,'_');
+        files.push({name:(files.length+1)+'-'+name,blob:typeof saved==='string'?new Blob([saved]):saved});
+      }
+      downloadSheet(await packPages(files),'数谱未保存工程.zip');
+      return '已请求下载「数谱未保存工程.zip」，请解压核对其中的 '+files.length+' 份乐谱后再继续。';
+    }
+    for(const doc of pending)if(!await saveDocument(doc))throw Error('已中止保存，请检查乐谱文件。');
+  },
+  backup:backupPersonal,
+  undoIds:()=>lastReset?.ids,
+  async change(ids,action){
+    await exclusiveChange(async()=>{
+      stopPlayback();
+      flushScheduledRecovery();await flushRecovery();
+      if(action==='undo'){
+        if(!lastReset)return;
+        await undoReset(lastReset.inverse,ids);
+        discardInverse(lastReset.inverse);lastReset=undefined;
+      }else{
+        const inverse=await resetData(ids,(await symbolDatabase)?.database);
+        discardInverse(lastReset?.inverse);
+        lastReset={ids,inverse};
+        if(action==='factory'){
+          discardInverse(inverse);lastReset=undefined;
+          factoryReload=true;
+          clearTimeout(recoveryTimer);recoveryTimer=undefined;
+          clearRecoveryTab();
+          location.reload();return;
+        }
+      }
+      if(ids.has('sessions'))protectRecovery();
+      await rereadSettings(ids);
+      get('status').textContent=action==='undo'?'已撤销上次恢复。':'已恢复所选项目。可在「恢复默认设置」中撤销一次。';
+    });
+  }
+});
+function openResetCenter(){
+  if(inline)finishInline(true);
+  pageTextSession?.finish();
+  resetCenter.open();
+}
+
+function knownProfileKeys(parts=new Set(backupParts.map(([id])=>id))){
+  return profileKeys(parts,symbolGroups.map(g=>g.title));
+}
+async function backupPersonal(parts:Set<BackupPart>){
+  if(parts.has('symbols')||parts.has('personal'))await refreshSymbolCatalog(false);
+  const values=Object.fromEntries(knownProfileKeys(parts).flatMap(key=>{
+    const item=localStorage.getItem(key);return item===null?[]:[[key,item]];
+  }));
+  const symbols=parts.has('symbols')?await packLibrary('all'):[];
+  if(parts.has('symbols')&&symbols.length!==symbolCatalog.length)throw Error('部分符号数据无法读取，请检查符号库后再备份。');
+  if(!parts.has('personal'))for(const s of symbols)s.favorite=false;
+  const banks=parts.has('banks')?[...(await readBanks()).values()]:[];
+  const profile={format:'shupu-profile',version:1,values,symbols,
+    symbolIds:parts.has('symbols')?symbolCatalog.map(s=>s.id):[],
+    partitions:parts.has('symbols')?symbolPartitions.map(({id,name})=>({id,name})):[],
+    favorites:parts.has('personal')?symbolCatalog.filter(s=>s.favorite).map(s=>s.id):[],
+    banks:banks.map(b=>b.name)};
+  const raw=JSON.stringify(profile);
+  const file=banks.length?await writeProjectZip([{name:'profile.json',bytes:new TextEncoder().encode(raw),compress:true},
+    ...banks.map((b,i)=>({name:'sound-'+i+'.sf2',bytes:new Uint8Array(b.data)}))]):
+    new Blob([raw],{type:'application/json'});
+  downloadSheet(file,'数谱个人设置.shupuprofile');
+  get('status').textContent='已请求下载个人设置备份。工程和恢复记录请另行保管。';
+}
+function restorePersonal(){
+  const input=document.createElement('input');input.type='file';input.accept='.shupuprofile';
+  input.onchange=async()=>{
+    try{
+      const file=input.files?.[0];if(!file)return;
+      const zip=(await file.slice(0,2).text())==='PK'?await readProjectZip(file,Math.max(file.size+268435456,536870912)):undefined;
+      const data=JSON.parse(zip?new TextDecoder().decode(await zip('profile.json',268435456)):await file.text());
+      if(data?.format!=='shupu-profile'||data.version!==1||!data.values||!Array.isArray(data.symbols))throw Error('不是有效的个人设置备份。');
+      const banks=new Map<string,Bank>();
+      if(data.banks!==undefined){
+        if(!Array.isArray(data.banks))throw Error('无效的音色库清单。');
+        for(const [i,name] of data.banks.entries()){
+          if(!zip||typeof name!=='string')throw Error('音色库文件缺失。');
+          const bytes=await zip('sound-'+i+'.sf2');
+          const buffer=bytes.buffer as ArrayBuffer;
+          banks.set(bankKey(buffer,name),{name,data:buffer});
+        }
+      }
+      const partitionNames:string[]=(data.partitions??[]).map((p:SymbolPartition)=>{
+        if(!p||typeof p.name!=='string'||!p.name.trim()||p.name.length>80)throw Error('无效的符号分区。');
+        return p.name;
+      });
+      const stars:string[]=data.favorites??[];
+      if(!Array.isArray(stars)||stars.some(id=>typeof id!=='string'))throw Error('无效的符号收藏。');
+      const entries=data.symbols.length?unpackSymbols({format:'shupu-symbols',version:2,symbols:data.symbols},'个人符号'):[];
+      const patches=new Map<string,string>();
+      for(const k of knownProfileKeys()){
+        if(!Object.hasOwn(data.values,k))continue;
+        const v=data.values[k];if(typeof v!=='string')throw Error('无效的设置内容。');
+        if(k===preferenceStore)parsePreferences(v);
+        else if(k==='shupu-last-export-format'){if(!['pdf','png','svg','wav','mp3','musicxml','jpwabc','midi'].includes(v))throw Error('无效的导出格式。');}
+        else if(k==='shupu-click-level'){if(!Number.isFinite(+v)||+v<0||+v>399)throw Error('无效的节拍器音量。');}
+        else if(k==='shupu-shortcuts-v1')parseBindings(v,new Map(shortcutCatalog.map(s=>[s.id,s])));
+        else if(k==='draw-mode'){if(!['page','beat','attach'].includes(v))throw Error('无效的形状放置模式。');}
+        else if(k==='draw-floating'||k==='shupu-recent-visible'){if(v!=='true'&&v!=='false')throw Error('无效的显示选项。');}
+        else if(k==='draw-box'){
+          const box=v.split(',').map(Number);
+          if(box.length!==4||box.some(n=>!Number.isFinite(n))||box[2]<=0||box[3]<=0)throw Error('无效的形状面板位置。');
+        }
+        else if(k!=='jianpu-palette-order'){
+          const parsed=JSON.parse(v);
+          if(k==='shupu-nav-columns'&&(!Array.isArray(parsed)||parsed.length!==3||parsed.some(n=>!Number.isFinite(n)||n<=0)))throw Error('无效的导航栏宽。');
+          if(k==='shupu-recent-colors'&&(!Array.isArray(parsed)||!parsed.every(validInk)))throw Error('无效的最近颜色。');
+          if ((k===fontHistoryKey || k===fontStarsKey) && (!Array.isArray(parsed) || !parsed.every(validFont))) throw Error('无效的字体列表。');
+          if(k==='shupu-recents'||k==='shupu-native-favorites'||k.startsWith('shupu.more.')){
+            if(!Array.isArray(parsed)||parsed.some(x=>typeof x!=='string'))throw Error('无效的符号列表。');
+          }
+          if(k==='shupu-palette-symbol-order'&&Object.values(parsed).some(value=>!Array.isArray(value)||value.some(x=>typeof x!=='string')))throw Error('无效的符号顺序。');
+          if(k!=='shupu-recent-visible'&&(!parsed||typeof parsed!=='object'))throw Error('无效的面板设置。');
+        }
+        patches.set(k,v);
+      }
+      const d=toolWindow('恢复个人设置','<p></p><output></output>');
+      d.querySelector('p')!.textContent='将覆盖备份中包含的设置，合并 '+entries.length+' 个符号和 '+banks.size+' 个音色库。不会替换工程。请保存工作并重新打开程序，使设置全部生效。';
+      const apply=settingsButton('恢复',async()=>{
+        const changes=new Map<string,string>();
+        apply.disabled=true;
+        try{
+          const db=entries.length||partitionNames.length||stars.length?await requireSymbolDatabase():undefined;
+          const ids=new Map<string,string>();
+          await refreshSymbolCatalog(false);
+          const existing=await packLibrary('all');
+          const known=new Map(existing.map((e,i)=>[JSON.stringify(e.definition),{id:symbolCatalog[i]?.id,favorite:e.favorite}]));
+          const records=entries.map((entry,i)=>{
+            const match=known.get(JSON.stringify(entry.definition)),id=match?.id??uid();
+            const original=data.symbolIds?.[i];
+            if(typeof original==='string')ids.set(original,id);
+            return {...entry,id,favorite:entry.favorite||!!match?.favorite};
+          });
+          // Partition names survive export, IDs can differ after a rename or merge.
+          const partitions=structuredClone(symbolPartitions);
+          const orderKeys=new Map<string,string>();
+          for(const [i,name] of partitionNames.entries()){
+            const dest=partitionNamed(partitions,name);
+            const old=data.partitions[i].id;
+            if(typeof old==='string')orderKeys.set('custom:'+old,'custom:'+dest.id);
+          }
+          for(const [k,v] of patches){
+            const updated=['shupu-palette-symbol-order','shupu-recents'].includes(k)?
+              JSON.stringify(JSON.parse(v),(_k,x)=>typeof x==='string'&&x.startsWith(customCommandPrefix)?
+                customCommandPrefix+(ids.get(x.slice(customCommandPrefix.length))??x.slice(customCommandPrefix.length)):x):v;
+            if(k==='shupu-palette-symbol-order'&&orderKeys.size){
+              const rows=Object.entries(JSON.parse(updated)).map(([key,list])=>[orderKeys.get(key)??key,list]);
+              changes.set(k,JSON.stringify(Object.fromEntries(rows)));
+            }else changes.set(k,updated);
+          }
+          await importProfile(changes,banks,async()=>{
+            if(db)await db.save(records,true,partitionNames,stars.map(id=>ids.get(id)??id));
+          });
+          if(db)await refreshSymbolCatalog();
+          for(const bank of banks.values())addSoundFont(bank.data,bank.name);
+          d.close();get('status').textContent='个人设置已恢复。请保存后重新打开程序。';
+        }catch(error){
+          d.querySelector('output')!.textContent=String(error);apply.disabled=false;
+        }
+      });d.append(apply);
+    }catch(err){reportToolError(err);}
+  };input.click();
+}
+async function copyDiagnostics(){
+  let storage='不可用';try{void localStorage.length;storage='可读取';}catch{}
+  const info=['数谱 1.2.0 · '+(location.protocol==='file:'?'离线':'网页'),navigator.userAgent,
+    '本地存储 '+storage+' · '+(input?'录入':'常规编辑')+' · 焦点 '+(selection?.kind??'无'),
+    '视口 '+innerWidth+' × '+innerHeight+' · 像素比 '+devicePixelRatio,
+    '小节 '+score.measures.length+' · 声部 '+score.lanes.length+' · 音符 '+score.notes.length,
+    '谱页 '+get('score').querySelectorAll('.sheet').length+' · 导入提示 '+(score.importNotices?.length??0)].join('\n');
+  try{await navigator.clipboard.writeText(info);get('status').textContent='已复制环境与规模信息，不含标题、歌词和谱面内容。';}
+  catch{const d=toolWindow('复制诊断信息','<textarea readonly rows="7"></textarea>');const a=d.querySelector('textarea')!;a.value=info;a.select();}
+}
+function recentOptions(){
+  const d=toolWindow('最近使用的符号','<label><input type="checkbox">在收藏下方显示最近使用的符号</label>');
+  const box=d.querySelector('input')!;box.checked=showRecent;
+  box.onchange=()=>{showRecent=box.checked;refreshCustomPalette();try{localStorage.setItem('shupu-recent-visible',String(showRecent));}catch{}};
+  d.append(settingsButton('清空记录',()=>{recentIds=[];refreshCustomPalette();try{localStorage.removeItem('shupu-recents');}catch{}d.close();}));
+}
+document.addEventListener('shupu-before-run',event=>{
+  const id=(event as CustomEvent<string>).detail;
+  if(!/^(breath|breath-comma)$|^(tempo-line|custom-symbol|tech):/.test(id))return;
+  const entry=nativePaletteEntries.find(e=>e.command===id)??personalGroup.entries.find(e=>e.command===id);
+  planRepeat({label:entry?.title??'添加记号',run:()=>commands[id]?.run(),enabled:()=>commands[id]?.enabled?.()??true});
+});
+document.addEventListener('shupu-run',event=>{
+  const id=(event as CustomEvent<string>).detail;
+  const entry=nativePaletteEntries.find(e=>e.command===id)??personalGroup.entries.find(e=>e.command===id);
+  if(!entry)return;
+  if(recentIds[0]===id)return;
+  recentIds=[id,...recentIds.filter(v=>v!==id)].slice(0,12);
+  try{localStorage.setItem('shupu-recents',JSON.stringify(recentIds));}catch{}
+  if(showRecent)queueMicrotask(()=>refreshCustomPalette());
+});
+let moveMatch:((step:number)=>void)|undefined;
+function searchSubject(p:ElementSelection){
+  if(p.kind==='custom-symbol')return 'symbol';
+  if(p.kind==='time-mark'){
+    const m=score.timeMarks?.find(v=>v.id===p.id);return m?.kind==='comment'?m.explanation?'explanation':'comment':m?.kind??'comment';
+  }
+  return p.kind==='mark'&&p.field==='dynamic'?'dynamic':'expression';
+}
+function presentation(){
+  const preview=document.createElement('dialog');
+  preview.id='presentation';
+  const pages=document.createElement('div');
+  applyScoreStyles(pages.style,score);
+  pages.append(...scorePages());
+  const back=settingsButton('退出演示 · Esc',()=>preview.close());
+  preview.append(pages,back);
+  preview.onclose=()=>{preview.remove();focus();};
+  preview.onkeydown=e=>{
+    if(shortcuts.find(e,'edit')?.id==='presentation'||e.key==='Escape'){e.preventDefault();preview.close();}
+    else if(e.key===' '){e.preventDefault();if(!e.repeat)togglePlayback();}
+  };
+  document.body.append(preview);preview.showModal();
+  const page=Math.max(0,Array.from(get('score').querySelectorAll('.sheet')).findIndex(n=>n.getBoundingClientRect().bottom>get('desk').getBoundingClientRect().top+15));
+  pages.children[page]?.scrollIntoView({block:'start'});
+}
+function findMusic(readKind?:number,replaceMode=false){
+  const old=document.getElementById('tool-查找与替换') as HTMLDialogElement|null;
+  if(old?.open){
+    const box=old.querySelector<HTMLDetailsElement>('.replace-tools')!;
+    if(replaceMode&&box.hidden){const k=old.querySelector('select')!;k.selectedIndex=0;k.dispatchEvent(new Event('change'));}
+    box.open=replaceMode;
+    const q=old.querySelector('textarea')!;q.focus();q.select();
+    if(readKind!==undefined)old.dispatchEvent(new CustomEvent('read-selection',{detail:readKind}));
+    return;
+  }
+  const d=toolWindow('查找与替换','<form class="find-form"><select aria-label="搜索类型"><option>歌词</option><option>表情文字</option><option>声部名称</option><option>力度记号</option><option>旋律</option><option>节奏</option><option>自定义符号</option><option>说明文字</option><option>拍位批注</option></select><select aria-label="查找范围"><option>全谱</option><option>当前声部</option><option>当前选区</option></select><div class="find-row"><textarea rows="1" aria-label="查找内容" autofocus placeholder="查找歌词，可跨音符"></textarea><button type="button" title="上一处">↑</button><button type="submit" title="下一处">↓</button></div></form><details class="replace-tools"><summary>替换</summary><div class="find-row"><input placeholder="替换为"><button>替换</button><button>全部替换</button></div></details><output></output><details class="matches" open><summary>查找结果</summary><div class="tool-list"></div></details>');
+  d.querySelector<HTMLDetailsElement>('.replace-tools')!.open=replaceMode;
+  const form=d.querySelector('form')!,[kind,scope]=d.querySelectorAll('select'),query=d.querySelector('textarea')!,replacement=d.querySelector('input')!;
+  const output=d.querySelector('output')!,result=d.querySelector('.tool-list')!,summary=d.querySelector('.matches summary')!;
+  const [previous,next,one,all]=d.querySelectorAll('button');
+  type Match={lane:string;at:number;label:string;picks:ElementSelection[];apply?:()=>void};
+  const hits:Match[]=[];
+  const pickedIds=()=>new Set(noteTargets().flatMap(t=>[t.id,t.note.id]));
+  let current=-1,stamp=0,owner=activeDocument,revision=owner.revision,part=activePart,laneId=cursor.lane,section=musicExtent(),picked=pickedIds();
+  function capture(){laneId=cursor.lane;section=musicExtent();picked=pickedIds();}
+  let cache:ReturnType<typeof musicIndex>|undefined,version=-1,fromSelection=false;
+  function index(){
+    if(!cache||version!==activeDocument.revision||cache.s!==score){
+      cache=musicIndex(score,prepared);version=activeDocument.revision;
+    }
+    return cache;
+  }
+  const tools=mountFindOptions(form,kind,query,()=>{
+    const k=kind.selectedIndex,picks=effectivePicks(),one=picks[0];
+    const lyrics=picks.filter(p=>p.kind==='mark'&&p.field==='lyric');
+    const selected=new Map<string,Set<number>>();
+    for(const {token,index} of digitTargets()){
+      const set=selected.get(token.id)??new Set<number>();
+      set.add(index);selected.set(token.id,set);
+    }
+    const ids=new Set([...digitTargets().map(t=>t.token.note.id),...picks.flatMap(p=>p.kind==='mark'?[p.id]:[])]);
+    const notes=score.notes.filter(n=>ids.has(n.id)).sort((a,b)=>a.at-b.at);
+    const n=notes[0],lane=n?.lane??cursor.lane;
+    const from=[...digitTargets()].sort((a,b)=>a.token.at-b.token.at)[0]?.token.at??n?.at;
+    const b=from===undefined?undefined:measureAt(prepared.measures,from);
+    scope.selectedIndex=0;fromSelection=true;
+    tools.source.bar=b&&{length:b.length,meter:b.meter,actualMeter:b.actualMeter,pickup:b.pickup};
+    tools.source.offset=b&&from!==undefined?from-b.start:undefined;
+    tools.source.meter=b?b.meter.numerator+'/'+b.meter.denominator:undefined;
+    if(k===4||k===5)return selectedText(index(),selected,k===5);
+    const tm=one?.kind==='time-mark'?score.timeMarks?.find(m=>m.id===one.id):undefined;
+    if(k===0){
+      const first=lyrics[0],verse=first?.kind==='mark'?first.verse??1:verseNumber;
+      const row=first?.kind==='mark'?score.notes.find(n=>n.id===first.id)?.lane:lane;
+      return notes.filter(v=>v.lane===row&&(!lyrics.length||lyrics.some(l=>l.kind==='mark'&&l.id===v.id&&(l.verse??1)===verse))).map(v=>noteVerses(v).find(w=>w.number===verse)?.text??'').join('');
+    }
+    if(k===1)return n?noteTextValue(n,'text',one?.kind==='mark'?one.extension:undefined)??'':'';
+    if(k===2)return score.lanes.find(l=>l.id===lane)?.name??'';
+    if(k===3)return tm?.kind==='dynamic'?tm.text:n?.dynamic??'';
+    if(k===6)return tm?.kind==='symbol'?tm.symbol.name:one?.kind==='custom-symbol'?score.notes.flatMap(n=>allMarks(n)).find(m=>m.id===one.id)?.name??'':'';
+    return tm?.kind==='comment'?tm.text:'';
+  },()=>search(true),output);
+  const clear=()=>document.querySelectorAll('.match-ink').forEach(n=>n.remove());
+  function paint(){
+    clear();
+    const keys=new Map<string,boolean>();
+    hits.forEach((h,i)=>h.picks.forEach(p=>{const key=appearanceKey(p);keys.set(key,i===current||!!keys.get(key));}));
+    const boxes:{node:SVGGraphicsElement;x:number;y:number;width:number;height:number;active:boolean}[]=[];
+    for(const [key,active] of keys)for(const node of indexedElements().get(key)??[]){
+      const b=(node as SVGGraphicsElement).getBBox();
+      if(b.width&&b.height)boxes.push({node:node as SVGGraphicsElement,...{x:b.x,y:b.y,width:b.width,height:b.height},active});
+    }
+    for(const b of boxes){
+      const el=document.createElementNS('http://www.w3.org/2000/svg','rect');
+      el.setAttribute('class','match-ink'+(b.active?' current':''));
+      for(const [key,val] of Object.entries({x:b.x-1.5,y:b.y-1,width:b.width+3,height:b.height+2,rx:1.5}))el.setAttribute(key,''+val);
+      b.node.prepend(el);
+    }
+  }
+  function list(){
+    const start=Math.max(0,Math.floor(current/120)*120);
+    d.querySelector<HTMLElement>('.matches')!.hidden=!query.value.trim();
+    summary.textContent=hits.length?'查找结果　'+(current>=0?(current+1)+' / ':'')+hits.length:query.value.trim()?'没有找到匹配内容':'查找结果';
+    previous.disabled=next.disabled=!hits.length;one.disabled=!hits[current]?.apply;all.disabled=!hits.some(h=>h.apply);
+    const items=hits.slice(start,start+120).map((h,i)=>{
+      const b=settingsButton(beatLabel(h.at)+' · '+(score.lanes.find(l=>l.id===h.lane)?.name??'')+' · '+h.label,()=>go(i+start));
+      b.setAttribute('aria-current',String(i+start===current));return b;
+    });
+    result.replaceChildren(...items);
+    if(start)result.prepend(settingsButton('上一组',()=>go(start-1)));
+    if(start+120<hits.length)result.append(settingsButton('下一组',()=>go(start+120)));
+    items[current-start]?.scrollIntoView({block:'nearest'});
+  }
+  function go(index:number){
+    if(owner!==activeDocument||part!==activePart||revision!==owner.revision)search(true);
+    if(!hits.length)return;
+    tools.remember();current=(index+hits.length)%hits.length;
+    const h=hits[current],active=document.activeElement;
+    navigateTo(prepared.measures.findIndex(b=>b.end>h.at),h.lane,h.at,h.picks[0]);
+    list();paint();
+    if(active===query||active===replacement)(active as HTMLInputElement).focus({preventScroll:true});
+  }
+  function search(reset=false){
+    clear();hits.length=0;output.textContent='';
+    if(reset)current=-1;
+    if(!d.open)return;
+    if(owner!==activeDocument||part!==activePart){owner=activeDocument;part=activePart;capture();current=-1;}
+    revision=owner.revision;
+    tools.fit();
+    const k=kind.selectedIndex;
+    const filter=k===0&&/\p{Script=Latin}/u.test(query.value)?(s:string)=>tools.clean(s).replace(/\s/gu,''):
+      [0,1,2,7,8].includes(k)?tools.clean:(s:string)=>s;
+    const term=filter(query.value.trim());
+    tools.preview([]);
+    function replaceText(value:string){
+      const chars=Array.from(value),kept=chars.map((c,i)=>({c,i})).filter(v=>filter(v.c)),target=Array.from(term);
+      const ranges:number[][]=[];
+      for(let i=0;i<=kept.length-target.length;i++){
+        if(!target.every((c,j)=>kept[i+j].c===c))continue;
+        ranges.push(kept.slice(i,i+target.length).map(c=>c.i));i+=target.length-1;
+      }
+      for(const row of ranges.reverse())for(let i=row.length-1;i>=0;i--)chars.splice(row[i],1,...(i?[]:[replacement.value]));
+      return chars.join('');
+    }
+    if(!term){list();return;}
+    const hit=(lane:string,at:number,label:string,picks:ElementSelection[],apply?:()=>void)=>hits.push({lane,at,label,picks,apply});
+    const inScope=(lane:string,at:number)=>scope.selectedIndex===0||(scope.selectedIndex===1?lane===laneId:!!section&&at>=section.start&&at<section.end&&(!('lanes' in section)||section.lanes.includes(lane)));
+    if(k===4||k===5){
+      try{
+        const opt=tools.options(),lines=parseMusic(term,opt.numeric);
+        const focus=measureAt(prepared.measures,cursor.at)??prepared.measures[0];
+        const bar=tools.source.bar??focus;
+        tools.preview(lines,{meter:bar.pickup?bar.meter:bar.actualMeter??bar.meter,
+          offset:(tools.source.offset??0)+(bar.pickup&&bar.length?meterLength(bar.meter)-bar.length:0),font:score.textStyles?.digit?.font});
+        const idx=index();
+        for(const h of matchMusic(idx,lines,opt,n=>inScope(n.lane,n.at)&&(scope.selectedIndex!==2||picked.has(n.id))))hits.push(h);
+      }catch(e){output.textContent=(e as Error).message;}
+    }else
+    for(const lane of score.lanes){
+      const notes=score.notes.filter(n=>n.lane===lane.id&&inScope(n.lane,n.at)&&(scope.selectedIndex!==2||picked.has(n.id))).sort((a,b)=>a.at-b.at);
+      if(k===2&&inScope(lane.id,notes[0]?.at??0)&&(scope.selectedIndex!==2||notes.length)){
+        const label=lane.groupLabel??lane;
+        const row=displayedObjects().find(r=>r.pick.kind==='lane-name'&&r.pick.lane===lane.id);
+        if(filter(label.name).includes(term)&&(!lane.groupLabel||row)){
+          hit(lane.id,notes[0]?.at??0,label.name,row?[row.pick]:[],()=>{
+            const name=replaceText(label.name);
+            if(lane.groupLabel) {
+              for(const member of score.lanes)if(member.groupLabel?.id===lane.groupLabel.id)member.groupLabel.name=name;
+            } else lane.name=name;
+          });
+        }
+      }
+      if(k===0){
+        const rows=new Set(notes.flatMap(n=>noteVerses(n).map(v=>v.number)));
+        for(const verse of rows){
+          const chars=notes.flatMap(n=>Array.from(noteVerses(n).find(v=>v.number===verse)?.text??'',(c,i)=>({c,i,n}))).filter(g=>filter(g.c));
+          const letters=Array.from(term);
+          for(let i=0;i<=chars.length-letters.length;i++){
+            if(!letters.every((v,j)=>v===chars[i+j].c))continue;
+            const group=chars.slice(i,i+letters.length),base=group[0],same=group.at(-1)!.n===base.n&&group.at(-1)!.i===base.i+group.length-1;
+            const picks=[...new Set(group.map(g=>g.n))].map(n=>({kind:'mark',field:'lyric',verse,id:n.id} as const));
+            hit(lane.id,base.n.at,'第 '+verse+' 段 · '+chars.slice(Math.max(0,i-4),i+letters.length+5).map(c=>c.c).join(''),picks,()=>{
+              const text=Array.from(replacement.value);
+              if(!same&&text.length!==group.length)throw Error('跨音符替换须保持字数一致，以保留配位。');
+              for(const [j,{n,i}] of group.entries()){
+                const line=n.verses?.find(v=>v.number===verse),source=Array.from((line?line.text:n.lyric)??'');
+                source.splice(i,same?group.length:1,...(same?text:[text[j]]));
+                setVerseText(n,verse,source.join(''));
+                if(same)break;
+              }
+            });i+=letters.length-1;
+          }
+        }
+      }
+      for(const n of notes){
+        if(k===1){
+          const add=(value?:string,extension?:number)=>{
+            if(!value||!filter(value).includes(term))return;
+            const at=n.at+(extension??0),pick={kind:'mark',field:'text',id:n.id,extension} as const;
+            if(!inScope(n.lane,at))return;
+            hit(n.lane,at,value,[pick],()=>{
+              const next=replaceText(value);
+              if(next.length>300)throw Error('表情文字最多 300 字。');
+              writeNoteText(n,'text',next,extension);
+              const format=appearanceOf(score,pick)?.text;
+              if(format?.runs)setTextAppearance(pick,faceAfterEdit(format,value,next));
+            });
+          };
+          add(n.text);
+          for(const [offset,words] of Object.entries(n.extensionText??{}))add(words.text,Number(offset));
+        }
+        if(k===3&&n.dynamic===term)hit(n.lane,n.at,term,[{kind:'mark',field:'dynamic',id:n.id}]);
+        if(k===6)for(const mark of allMarks(n))if(mark.name.includes(term))hit(n.lane,n.at,mark.name,[{kind:'custom-symbol',id:mark.id,note:n.id}]);
+      }
+    }
+    for(const m of score.timeMarks??[])if(inScope(m.lane,m.at)){
+      const pick={kind:'time-mark',id:m.id} as const;
+      if(k===3&&m.kind==='dynamic'&&m.text===term||k===6&&m.kind==='symbol'&&m.symbol.name.includes(term))hit(m.lane,m.at,term,[pick]);
+      if((k===7||k===8)&&m.kind==='comment'&&!!m.explanation===(k===7)&&filter(m.text).includes(term))hit(m.lane,m.at,m.text,[pick],()=>{const next=replaceText(m.text);if(m.appearance?.text)m.appearance.text=faceAfterEdit(m.appearance.text,m.text,next);m.text=next;});
+    }
+    hits.sort((a,b)=>a.at-b.at);
+    if(fromSelection){
+      const at=musicExtent()?.start??cursor.at;
+      current=hits.findIndex(h=>h.at===at&&h.lane===cursor.lane);
+      if(current<0)current=hits.findIndex(h=>h.at===at);
+      fromSelection=false;
+    }
+    current=Math.min(current,hits.length-1);list();paint();
+  }
+  function move(step:number){if(stamp){clearTimeout(stamp);stamp=0;tools.auto();search(true);}go(current<0?step>0?0:hits.length-1:current+step);}
+  function change(every:boolean){
+    const index=current;search();
+    const batch=every?hits:[hits[index]];
+    if(!batch.length||!batch[0]?.apply)return;
+    if(!replacement.value.trim()){output.textContent='请填写替换内容。';return;}
+    if(!commit(()=>{[...batch].reverse().forEach(h=>h.apply?.());
+      if(score.notes.some(n=>[n.text,n.lyric,...(n.verses??[]).map(v=>v.text)].some(t=>(t?.length??0)>300))||score.lanes.some(l=>l.name.length>300)||score.timeMarks?.some(m=>m.kind==='comment'&&m.text.length>300))throw Error('替换结果超出文字长度限制。');},'已替换 '+batch.length+' 处，涉及 '+new Set(batch.map(h=>h.lane)).size+' 个声部。',false)){
+      const err=message;search();output.textContent=err;return;
+    }
+    search(true);if(!every&&hits.length)go(index);
+  }
+  one.onclick=()=>change(false);all.onclick=()=>change(true);
+  replacement.oninput=()=>output.textContent='';
+  previous.onclick=()=>move(-1);form.onsubmit=e=>{e.preventDefault();move(1);};
+  d.onkeydown=e=>{if(e.isComposing)return;
+    if(e.key==='Enter'&&e.ctrlKey&&e.target===query){
+      e.preventDefault();query.setRangeText('\n',query.selectionStart,query.selectionEnd,'end');
+      query.dispatchEvent(new Event('input'));return;
+    }
+    const key=shortcuts.find(e,'edit')?.id;
+    if(key==='find-replace'){e.preventDefault();findMusic(undefined,true);return;}
+    if(key==='find-music'){e.preventDefault();query.focus();query.select();return;}
+    if(key==='prev-match'||key==='next-match'||e.key==='Enter'&&e.target===query){e.preventDefault();move(key==='prev-match'||e.key==='Enter'&&e.shiftKey?-1:1);}else if(e.key==='Enter'&&e.target===replacement){e.preventDefault();change(false);}};
+  kind.onchange=()=>{d.querySelector<HTMLElement>('.replace-tools')!.hidden=[3,4,5,6].includes(kind.selectedIndex);query.placeholder=['查找歌词，可跨音符','表情文字','声部名称','例如 mf','例如 1235','例如 X/.X// X X-','符号名称','说明文字','拍位批注'][kind.selectedIndex];search(true);};
+  scope.onchange=()=>{capture();search(true);};
+  function schedule(){
+    clearTimeout(stamp);tools.fit();stamp=window.setTimeout(()=>{stamp=0;tools.auto();search(true);},100);
+  }
+  query.oninput=e=>{if(!(e as InputEvent).isComposing)schedule();};
+  query.addEventListener('compositionstart',()=>{clearTimeout(stamp);stamp=0;});
+  query.addEventListener('compositionend',schedule);
+  function readSelection(k:number){
+    kind.selectedIndex=k;query.value='';kind.dispatchEvent(new Event('change'));tools.load();
+  }
+  d.addEventListener('read-selection',e=>readSelection((e as CustomEvent<number>).detail));
+  const refresh=()=>search();
+  document.addEventListener('score-refreshed',refresh);moveMatch=move;
+  d.addEventListener('close',()=>{tools.remember();clearTimeout(stamp);clear();document.removeEventListener('score-refreshed',refresh);if(moveMatch===move)moveMatch=undefined;});
+  if(readKind!==undefined)readSelection(readKind);else search(true);
+  queueMicrotask(()=>{query.focus();query.select();});
+}
+
+// selectstart inside rich text can target a text node, including a nested formatted run.
+const nativeTextTarget = (e: Event) => {
+  const target = e.target instanceof Element ? e.target : e.target instanceof Node ? e.target.parentElement : null;
+  return target?.closest('input,textarea,select,[contenteditable],.help-prose,.inspiration-list,.inspiration-card,output,[role=status],#status,#stats-info,#statistics,#play-status,#page-count,#export-notices,.query-rules,.layout-help,.diagnostics');
+};
+for(const type of ['contextmenu','selectstart'])document.addEventListener(type,e=>{
+  if(!nativeTextTarget(e))e.preventDefault();
+},true);
+document.addEventListener('dragstart',e=>{
+  if(e.target instanceof Element&&e.target.closest('#score img,#score image')&&!nativeTextTarget(e))e.preventDefault();
+});

@@ -195,3 +195,12 @@ test('partial first ending includes its terminal note and preserves the surround
   assert.equal(plan.positionAt(480), 288);
   assert.match(exportMusicXML(restored).xml, /<barline location="middle"><bar-style>none<\/bar-style><ending number="1" type="start"\/>/);
 });
+
+test('a fractional tuplet endpoint in a repeat ending survives project serialization', () => {
+  const score = newScore();
+  const ending = { start: 0, end: 0, passes: [1] };
+  setEndingRange(score, ending, 96 / 5, 192 / 5);
+  score.endings = [ending];
+  assert.deepEqual(openScore(JSON.stringify(score)).endings, [ending]);
+  assert.throws(() => setEndingRange(score, ending, 192 / 5, 96 / 5), /起点必须早于终点/);
+});

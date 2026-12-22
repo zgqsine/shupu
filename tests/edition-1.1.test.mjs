@@ -1,32 +1,104 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newScore, openScore } from '../dist/score.js';
+import { addSideLane, newScore, openScore } from '../dist/score.js';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { copyRhythm, pasteRhythm, shortenIntoNext } from '../dist/rhythm-edit.js';
+import { copyRhythm, layRhythm, pasteRhythm, shortenIntoNext } from '../dist/rhythm-edit.js';
 import { encodeWav, exportMidi } from '../dist/audio-output.js';
-import { addSoundFont, availableSounds, knownSound } from '../dist/instruments.js';
-import { symbolDrawing, traditionalSymbols, validDefinition } from '../dist/custom-symbols.js';
+import { addSoundFont, availableSounds, defaultChoir, knownSound } from '../dist/instruments.js';
+import { mergeVoices } from '../dist/voice-conversion.js';
+import { symbolAnchors, symbolDrawing, traditionalSymbols, validDefinition } from '../dist/custom-symbols.js';
 import { appearanceKey, engrave, markLayerOrder } from '../dist/engrave.js';
 
 const make = (id, lane, at, length, degree, props = {}) => ({
   id, lane, at, length, pitches: degree ? [{ degree, octave: 4, alter: 0 }] : [], ...props
 });
 
-test('rhythm paste preserves target music and words, inserts source rests and keeps the next note fixed', () => {
+test('common vocal names choose choir and common instrumental qualifiers do not', () => {
+  for (const name of ['Baritone', 'Bass-baritone', 'Mezzo-Soprano', 'Counter Tenor', 'SSA A Cappella', 'T. II', 'Ａ２', '男中音'])
+    assert.equal(defaultChoir(name), true, name);
+  for (const name of ['Double Bass', 'Bass Guitar', 'Tenor Sax', 'Bassoon', 'Alto Recorder', 'Piano', 'Guitar and Voice'])
+    assert.equal(defaultChoir(name), false, name);
+});
+
+test('combining a hidden temporary lane preserves custom symbols, including duplicate IDs across notes', () => {
+  const score = newScore();
+  const side = addSideLane(score, 'S', 0, 96);
+  const primary = { ...traditionalSymbols[0], id: 'mark' };
+  const secondary = { ...traditionalSymbols[1], id: 'mark' };
+  score.measures[0].layout = { visibility: { [side.id]: 'hide' } };
+  score.notes = [make('s', 'S', 0, 96, 1, { customMarks: [primary] }),
+    make('side', side.id, 0, 96, 3, { customMarks: [secondary] })];
+  const source = appearanceKey({ kind: 'custom-symbol', note: 'side', id: 'mark' });
+  score.appearance = { [source]: { visible: false } };
+  mergeVoices(score, { lanes: ['S', side.id], start: 0, end: 96 });
+  const result = openScore(JSON.stringify(score));
+  const combined = result.notes[0];
+  assert.deepEqual(combined.customMarks.map(mark => mark.name), [primary.name, secondary.name]);
+  assert.equal(result.appearance[appearanceKey({ kind: 'custom-symbol', note: combined.id, id: combined.customMarks[1].id })].visible, false);
+  assert.equal(result.lanes.some(lane => lane.id === side.id), false);
+});
+
+test('rejected rhythm paste leaves both notes and marked rests intact', () => {
+  const score = newScore();
+  score.notes = [make('s', 'S', 0, 24, 1), make('a', 'A', 0, 96, 3, { extensionText: { 48: { text: '记号' } } })];
+  const clip = copyRhythm(score, 'S', 0, 48);
+  const before = structuredClone(score);
+  assert.throws(() => pasteRhythm(score, 'A', 0, clip), /覆盖增时线文字/);
+  assert.deepEqual(score, before);
+  score.notes = [make('a', 'A', 0, 24, 3),
+    make('r', 'A', 24, 72, 0, { customMarks: [{ ...traditionalSymbols[0], id: 'mark' }] })];
+  assert.throws(() => pasteRhythm(score, 'A', 0, clip), /连续休止中有独立的记号/);
+});
+
+test('rhythm paste counts source rests as slots without replacing target pitches or shifting later notes', () => {
   const score = newScore();
   score.notes = [make('s1', 'S', 0, 48, 1, { value: 48 }), make('r', 'S', 48, 48, 0, {value: 48}),
     make('s2', 'S', 96, 24, 2, { value: 24 }), make('s3', 'S', 120, 24, 3, { value: 24 }),
     make('a1', 'A', 0, 96, 3, { lyric: '我' }), make('a2', 'A', 96, 48, 5, { dynamic: 'f' }),
-    make('a3', 'A', 144, 48, 6), make('a4', 'A', 192, 96, 7)];
+    make('a3', 'A', 144, 48, 6), make('a4', 'A', 192, 96, 7), make('a5', 'A', 288, 96, 1)];
   const clip = copyRhythm(score, 'S', 0, 144);
   pasteRhythm(score, 'A', 0, clip);
   const result = openScore(JSON.stringify(score)).notes.filter(note => note.lane === 'A');
   assert.deepEqual(result.map(note => [note.at, note.length, note.pitches[0]?.degree]), [
-    [0, 48, 3], [48, 48, undefined], [96, 24, 5], [120, 24, 6], [192, 96, 7]
+    [0, 48, 3], [48, 48, 5], [96, 24, 6], [120, 24, 7], [288, 96, 1]
   ]);
   assert.equal(result[0].lyric, '我');
-  assert.equal(result[2].dynamic, 'f');
+  assert.equal(result[1].dynamic, 'f');
+});
+
+test('ties and continuous rest runs are each one slot and long ties are re-engraved', () => {
+  const score = newScore();
+  score.notes = [make('s', 'S', 0, 96, 1), make('t', 'S', 96, 48, 1),
+    make('r1', 'S', 144, 24, 0), make('r2', 'S', 168, 24, 0), make('e', 'S', 192, 48, 2),
+    make('a', 'A', 0, 48, 3, { lyric: '词' }), make('b', 'A', 48, 48, 3),
+    make('c', 'A', 168, 72, 5), make('d', 'A', 288, 96, 6)];
+  score.spans = [
+    { kind: 'tie', from: 's', to: 't', pitch: 0, targetPitch: 0 },
+    { kind: 'slur', from: 't', to: 'e', lyricFlow: 'first' },
+    { kind: 'tie', from: 'a', to: 'b', pitch: 0, targetPitch: 0 },
+  ];
+  const clip = copyRhythm(score, 'S', 0, 240);
+  assert.deepEqual(clip.slots.map(slot => [slot.length, slot.rest]), [[144,false],[48,true],[48,false]]);
+  pasteRhythm(score, 'A', 0, clip);
+  assert.deepEqual(openScore(JSON.stringify(score)).notes.filter(note => note.lane === 'A')
+    .map(note => [note.at, note.length, note.pitches[0]?.degree]), [[0,144,3],[144,48,undefined],[192,48,5],[288,96,6]]);
+  assert.equal(layRhythm(score, 'A', 384, clip), 384);
+  const restored = openScore(JSON.stringify(score));
+  const laid = restored.notes.filter(note => note.lane === 'A' && note.at >= 384);
+  assert.deepEqual(laid.map(note => [note.at, note.length, !!note.placeholder]), [[384,96,true],[480,48,true],[528,48,false],[576,48,true]]);
+  assert.equal(laid[1].placeholderContinuation, true);
+  assert.ok(restored.spans.some(span => span.kind === 'tie' && span.from === laid[0].id && span.to === laid[1].id));
+  assert.ok(restored.spans.some(span => span.kind === 'slur' && span.from === laid[1].id && span.to === laid[3].id && span.lyricFlow === 'first'));
+});
+
+test('laying a rhythm over a sounding note keeps the portion beyond the pasted interval', () => {
+  const score = newScore();
+  score.notes = [make('source', 'S', 0, 96, 3), make('sustain', 'A', 0, 192, 5)];
+  layRhythm(score, 'A', 48, copyRhythm(score, 'S', 0, 96));
+  assert.deepEqual(openScore(JSON.stringify(score)).notes.filter(note => note.lane === 'A')
+    .map(note => [note.at, note.length, !!note.placeholder, note.pitches[0]?.degree]),
+  [[0,48,false,5],[48,96,true,undefined],[144,48,false,5]]);
 });
 
 test('only the immediately following note grows leftward after Shift-shortening', () => {
@@ -85,6 +157,21 @@ test('custom symbol vectors are validated before engraving and custom text is es
   assert.equal(validDefinition(bad), false);
   score.notes[0].customMarks = [bad];
   assert.throws(() => openScore(JSON.stringify(score)), /不是受支持/);
+});
+
+test('custom symbol placement allows multiple ordinary anchors and preserves legacy and concrete anchors', () => {
+  const definition = { name: '测试记号', search: '', size: 14, side: 'above', align: 'center', text: '◇' };
+  assert.deepEqual(symbolAnchors(definition), ['note']);
+  assert.deepEqual(symbolAnchors({ ...definition, anchor: 'beat' }), ['beat']);
+  assert.deepEqual(symbolAnchors({ ...definition, anchor: 'line' }), ['line']);
+  const multiple = { ...definition, anchors: ['note', 'beat', 'barline'] };
+  assert.ok(validDefinition(multiple));
+  assert.deepEqual(symbolAnchors(multiple), ['note', 'beat', 'barline']);
+  assert.ok(validDefinition({ ...multiple, anchor: 'barline' }));
+  assert.ok(!validDefinition({ ...multiple, anchor: 'line' }));
+  assert.ok(!validDefinition({ ...definition, anchors: ['note', 'line'] }));
+  assert.ok(!validDefinition({ ...definition, anchors: ['note', 'note'] }));
+  assert.ok(!validDefinition({ ...definition, anchors: [] }));
 });
 
 test('rejects a non-SoundFont and registers the choir with a separate attack preset', () => {

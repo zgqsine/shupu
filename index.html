@@ -8,26 +8,86 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="./node_modules/lamejs/lame.min.js"></script>
 <script src="./dist/factory-sounds.js"></script>
-<script type="module" src="./dist/app.js"></script>
+<script type="module" src="./dist/start.js"></script>
 </head>
 <body>
   <header class="masthead">
     <div class="identity"><strong>数谱</strong></div>
     <nav class="menu-bar" aria-label="主菜单">
       <details data-menu="file"><summary>文件</summary><div class="menu-items">
-        <button id="new">新建乐谱</button><button id="open">打开工程…</button><button id="import">导入 MusicXML…</button>
-        <button id="sample">打开样谱</button><button data-command="voices">声部设置…</button><button data-command="save">保存工程</button>
-        <button data-command="save-as">另存为…</button><button data-command="duplicate-document">生成副本</button>
-        <button data-command="export-xml">导出 MusicXML</button><button data-command="print">导出…</button>
+        <button id="new">新建乐谱</button><button id="open">打开工程…</button><button id="import">导入 MusicXML / JP-Word…</button>
+        <button data-command="home-tools">新建与打开…</button><button data-command="tutorial">数谱教程乐谱</button><button id="sample">打开样谱</button><button data-command="voices">声部设置…</button><button data-command="save">保存工程</button>
+        <button data-command="recovery-list">恢复记录…</button><button data-command="save-as">另存为…</button><button data-command="duplicate-document">生成副本</button>
+        <button data-command="export-xml">导出 MusicXML</button><button data-command="export-jpwabc">导出 JP-Word…</button><button data-command="print">导出…</button>
         <button data-command="linked-parts">关联分谱…</button>
       </div></details>
       <details data-menu="edit"><summary>编辑</summary><div class="menu-items">
-        <button data-command="undo">撤销 <kbd>Ctrl Z</kbd></button><button data-command="redo">重做 <kbd>Ctrl Shift Z</kbd></button>
-        <button data-command="copy">复制 <kbd>Ctrl C</kbd></button><button data-command="cut">剪切 <kbd>Ctrl X</kbd></button><button data-command="paste">粘贴 <kbd>Ctrl V</kbd></button>
-        <button data-command="copy-structure">复制整小节和调拍反复</button>
-        <button data-command="select-similar">选择相似元素…</button><button data-command="copy-lyric-text">复制歌词为纯文本…</button>
-        <button data-command="split-chords">叠音拆成独立声部…</button><button data-command="merge-voices">独立声部合为叠音…</button>
+        <button data-command="undo">撤销</button>
+        <button data-command="redo">重做</button>
+        <button data-command="repeat-edit">重复上一操作</button>
+        <hr>
+        <button data-command="cut">剪切</button>
+        <button data-command="copy">复制</button>
+        <button data-command="paste">粘贴</button>
         <div class="menu-branch">
+          <button id="paste-special-menu" type="button" aria-haspopup="menu">选择性粘贴 <span aria-hidden="true">›</span></button>
+          <div id="paste-special-submenu" class="menu-items submenu-items" role="menu"></div>
+        </div>
+        <button data-command="delete">删除所选</button>
+        <button data-command="select-all">全选</button>
+        <hr>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">节奏与特殊复制 <span>›</span></button><div class="menu-items submenu-items"><button data-command="copy-rhythm">复制节奏</button><button data-command="paste-rhythm">粘贴节奏</button><button data-command="paste-rhythm-template">粘贴节奏并填写音高</button><button data-command="make-placeholder">转为待填音</button><button data-command="copy-structure">复制整小节和调拍反复</button><button data-command="copy-lyric-text">复制歌词为纯文本…</button></div></div>
+        <button data-command="clipboard-history">剪贴板</button>
+        <button data-command="swap-clipboard">与剪贴板交换</button>
+        <hr>
+        <button data-command="find-music">查找与替换…</button>
+        <button data-command="find-replace">替换…</button>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">选择与匹配 <span>›</span></button><div class="menu-items submenu-items"><button data-command="next-match">下一处匹配</button><button data-command="prev-match">上一处匹配</button><button data-command="select-similar">选择相似元素…</button><button data-command="note-words">选择对应歌词（全部段）</button><button data-command="note-row">选择对应歌词（当前段）</button><button data-command="recent-selection">选择历史…</button></div></div>
+        <hr>
+        <button data-command="shortcut-settings">快捷键设置…</button>
+        <button data-command="preferences">偏好设置…</button><button data-command="reset-settings">恢复默认设置…</button>
+      </div></details>
+      <details data-menu="view"><summary>视图</summary><div class="menu-items">
+        <button data-command="score-navigation">导航与校对…</button>
+        <button data-command="jump">快速跳转…</button>
+        <button data-command="locate-selection">定位选中元素 <kbd>F</kbd></button>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">定位与历史 <span>›</span></button><div class="menu-items submenu-items"><button data-command="back-edit">上一个编辑位置</button><button data-command="next-edit">下一个编辑位置</button><button data-command="back-selection">上一个选区</button><button data-command="next-selection">下一个选区</button><button data-command="recent-selection">选择历史…</button></div></div>
+        <hr>
+        <button data-command="anchor-guides">显示锚点与对齐关系 <kbd>G</kbd></button>
+        <button data-command="inspect-view">校对高亮…</button>
+        <button data-command="resources">检查工程资源…</button>
+        <hr>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">面板 <span>›</span></button><div class="menu-items submenu-items"><button data-command="palette">符号面板</button><button data-command="layout">版面面板</button><button data-command="properties">属性面板</button><button data-command="shape-panel">形状面板</button><button data-command="recent-marks">最近使用的符号…</button></div></div>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">工作区 <span>›</span></button><div class="menu-items submenu-items"><button data-command="sidebar">显示／隐藏左栏</button><button data-command="right-dock">显示／隐藏右栏</button><button data-command="toolbar-display">工具栏显示设置…</button><button data-command="reset-docks">恢复默认工作区</button><button data-command="restore-panels">将浮动窗口移回屏幕</button></div></div>
+        <hr>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">缩放 <span>›</span></button><div class="menu-items submenu-items"><button data-command="zoom-in">放大</button><button data-command="zoom-out">缩小</button><button data-command="fit">适应页面</button><button data-command="fit-selection">适应选区 <kbd>Shift+F</kbd></button></div></div>
+        <button data-command="density-standard">标准界面</button><button data-command="density-compact">紧凑界面</button>
+        <button data-command="presentation">演示视图</button>
+        <button data-command="fullscreen">全屏 <kbd>F11</kbd></button>
+      </div></details>
+      <details data-menu="add"><summary>添加</summary><div class="menu-items">
+        <button data-command="search">搜索符号 <kbd>Ctrl K</kbd></button>
+        <button data-command="mode">音符输入</button>
+        <button data-command="repitch">仅改音高</button>
+        <hr>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">常设与临时声部 <span>›</span></button><div class="menu-items submenu-items"><button data-command="lane-add">常设声部</button><button data-command="side-add">临时声部</button></div></div>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">歌词 <span>›</span></button><div class="menu-items submenu-items"><button data-command="lyric-edit">谱面填词</button><button data-command="word-prefix-add">歌词前缀</button><button data-command="word-open">歌词左花括号</button><button data-command="word-close">歌词右花括号</button></div></div>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">连线 <span>›</span></button><div class="menu-items submenu-items"><button data-command="tie-key">同音线</button><button data-command="slur-key">音节线</button><button data-command="line-legato">连音线</button><button data-command="line-phrase">分句线</button><button data-command="line-bow">弓法连线</button></div></div>
+        <hr>
+        <button data-command="rehearsal">排练标记</button>
+        <button data-command="expression">表情文字</button>
+        <button data-command="explanation">说明文字</button>
+        <button data-command="beat-comment">拍位批注</button>
+        <button data-command="chord-symbol">和弦代号…</button>
+        <button data-command="route-mark">Segno 返回点</button>
+        <hr>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">文本框 <span>›</span></button><div class="menu-items submenu-items"><button data-command="attach-text">附着文本框</button><button data-command="page-text">页面文本框</button><button data-command="beat-text">拍位文本框</button><button data-command="row-text">独占一行文本框</button></div></div>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">图片 <span>›</span></button><div class="menu-items submenu-items"><button data-command="attach-image">附着图片…</button><button data-command="page-image">页面图片…</button><button data-command="beat-image">拍位图片…</button></div></div>
+        <button data-command="shape-panel">形状面板</button>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">自定义符号 <span>›</span></button><div class="menu-items submenu-items"><button data-command="symbol-manage">管理自定义符号…</button><button data-command="symbol-import">导入符号…</button><button data-command="symbol-import-folder">从文件夹导入…</button><button data-command="symbol-pack-import">导入符号包…</button><button data-command="symbol-export">导出符号包…</button></div></div>
+      </div></details>
+      <details data-menu="score"><summary>乐谱</summary><div class="menu-items">
+<button data-command="score-info">乐谱信息…</button><button data-command="voices">声部设置…</button><button data-command="ranges">声部音域…</button><button data-command="measure-edit">小节属性…</button><button data-command="key:1">调号…</button><button data-command="meter:custom">拍号…</button><button data-command="tempo:metronome">速度…</button><button data-command="measure-before">在选区前插入小节</button><button data-command="measure-after">在选区后插入小节</button><button data-command="bar-remove">删除所选小节</button><button data-command="side-add">添加临时声部</button><button data-command="side-delete">删除临时声部</button><div class="menu-branch">
           <button type="button" class="submenu-trigger" aria-haspopup="true" aria-controls="swap-voice-menu">交换临时声部 <span aria-hidden="true">▸</span></button>
           <div id="swap-voice-menu" class="menu-items submenu-items">
             <button data-command="swap-voices:1:2">交换 1、2 声部</button>
@@ -36,34 +96,33 @@
             <button data-command="swap-voices:custom">自定义交换声部…</button>
           </div>
         </div>
-        <button data-command="delete">删除所选 <kbd>Del</kbd></button><button data-command="lyric-edit">谱面填词 <kbd>L</kbd></button>
-        <button data-command="shortcut-settings">快捷键设置…</button>
-        <button data-command="preferences">偏好设置…</button>
-      </div></details>
-      <details data-menu="view"><summary>视图</summary><div class="menu-items">
-        <button data-command="palette">符号面板</button><button data-command="layout">版面面板</button><button data-command="properties">属性面板</button>
-        <button data-command="sidebar">显示／隐藏左栏</button><button data-command="mixer">混音台</button>
-        <button data-command="fit">适应页面</button><button data-command="fullscreen">全屏 <kbd>F11</kbd></button>
-      </div></details>
-      <details data-menu="add"><summary>添加</summary><div class="menu-items">
-        <button data-command="search">搜索符号 <kbd>Ctrl K</kbd></button><button data-command="lane-add">常设声部</button>
-        <button data-command="side-add">临时声部</button><button data-command="lyric-edit">歌词</button>
-        <button data-command="chord-symbol">和弦代号…</button><button data-command="route-mark">Segno 返回点</button>
-      </div></details>
+        <button data-command="split-chords">叠音拆成独立声部…</button><button data-command="merge-voices">独立声部合为叠音…</button><button data-command="lyric-edit">谱面填词</button>
+</div></details>
       <details data-menu="format"><summary>格式</summary><div class="menu-items">
-        <button data-command="page-layout">样式…</button><button data-command="justify-bottom">全谱页底对齐</button>
-        <button data-command="score-navigation">小节导航与校对…</button><button data-command="line-layout">换行规则…</button>
-        <button data-command="line-lock">锁定当前谱行或选段</button><button data-command="line-unlock">解除选区锁行</button>
-        <button data-command="line-section-clear">清除选区换行规则</button>
+        <button data-command="page-layout">样式…</button>
+        <button data-command="justify-bottom">全谱页底对齐</button>
+        <hr>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">谱行布局 <span>›</span></button><div class="menu-items submenu-items"><button data-command="line-layout">换行规则…</button><button data-command="line-lock">锁定当前谱行或选段</button><button data-command="line-unlock">解除选区锁行</button><button data-command="line-section-clear">清除选区换行规则</button></div></div>
         <button data-command="side-split">在此音后切分临时声部段</button>
-        <button data-command="break:line">在此换行</button><button data-command="break:page">在此换页</button><button data-command="break:auto">取消手动断行</button>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">分行与分页 <span>›</span></button><div class="menu-items submenu-items"><button data-command="break:line">在此换行</button><button data-command="break:page">在此换页</button><button data-command="break:auto">取消手动断行</button></div></div>
+        <div class="menu-branch"><button type="button" aria-haspopup="menu">多小节休止 <span>›</span></button><div class="menu-items submenu-items"><button data-command="fold-bars">合并连续休止小节</button><button data-command="unfold-bars">展开多小节休止</button></div></div>
+        <hr>
+        <button data-command="score-navigation">导航与校对…</button><hr>
+        <button data-command="shape-group">组合</button>
+        <button data-command="shape-ungroup">取消组合</button>
+        <hr>
+        <button data-command="partial-reset">分别恢复外观…</button>
+        <button data-command="reset-looks">清除局部格式</button>
         <button data-command="reset-spacing">恢复全谱默认间距</button>
       </div></details>
+      <details data-menu="play"><summary>播放</summary><div class="menu-items">
+<button data-command="transport">播放／暂停</button><button data-command="rewind">返回起点</button><button data-command="play-options">播放设置…</button><button data-command="mixer">混音台</button><button data-command="metronome-toggle">节拍器</button><button data-command="loop-toggle">循环播放</button><button data-command="hear-one">仅试听所选声部</button><button data-command="sf-import">导入音色库…</button>
+</div></details>
       <details data-menu="help"><summary>帮助</summary><div class="menu-items">
         <button data-command="help">入门使用</button><button data-command="manual">功能手册</button>
         <button data-command="shortcut-settings">快捷键设置…</button>
         <button data-command="preferences">偏好设置…</button>
-        <button data-command="about">关于</button>
+        <button data-command="inspiration-all">浏览全部灵感…</button><button data-command="tutorial">数谱教程乐谱</button><button data-command="personal-backup">备份个人设置…</button><button data-command="personal-restore">从备份恢复个人设置…</button><button data-command="reset-settings">恢复默认设置…</button><button data-command="feedback">问题反馈</button><button data-command="diagnostics">复制诊断信息</button><button data-command="about">关于</button>
         <button data-command="version-history">版本历史</button>
       </div></details>
     </nav>
@@ -94,11 +153,11 @@
       <aside id="inspiration-tip" class="discovery-popup inspiration-card" role="status" popover="manual"></aside>
     </div>
     <div class="file-actions">
-      <button data-command="import" title="导入 MusicXML">导入</button><button id="save" title="保存可继续编辑的数谱工程 · Ctrl+S">保存工程</button>
+      <button data-command="import" title="导入 MusicXML 或 JP-Word 简谱">导入</button><button id="save" title="保存可继续编辑的数谱工程 · Ctrl+S">保存工程</button>
       <button id="print" class="primary">导出…</button>
     </div>
     <input id="file" type="file" accept=".shupu,.json,application/json" hidden>
-    <input id="music-file" type="file" accept=".musicxml,.xml,.mxl" hidden>
+    <input id="music-file" type="file" accept=".musicxml,.xml,.mxl,.jpwabc" hidden>
   </header>
 <div class="toolbar" aria-label="记谱与播放"><div class="notation-controls">
       <button id="show-sidebar" title="显示左栏" aria-label="显示左栏" hidden>☰</button>
@@ -120,7 +179,8 @@
         <div class="tool-group quick-markings" role="group" aria-label="叠音、连线与歌词">
           <button id="chord" title="叠音（C）" aria-label="叠音">叠音</button>
           <button id="toolbar-tie" data-command="tie" title="同音线（Enter）" aria-label="同音线">同音线</button>
-          <button id="toolbar-slur" data-command="slur" title="连音线（+）" aria-label="连音线">连音线</button>
+          <button id="toolbar-syllable" class="notation-tool" data-command="syllable" title="音节线（+）" aria-label="音节线">音节线</button>
+<button id="toolbar-slur" data-command="slur" title="连音线（Alt++）" aria-label="连音线">连音线</button>
           <button id="toolbar-lyric" data-command="lyric-edit" title="谱面填词（L）" aria-label="谱面填词">词</button>
         </div>
         <div id="toolbar-performance" class="tool-group" role="group" aria-label="演奏与换气"></div>
@@ -140,12 +200,19 @@
         <button id="metronome-toggle" type="button" aria-label="节拍器" aria-pressed="false"></button>
         <button id="loop-toggle" type="button" aria-label="循环" aria-pressed="false"></button>
         <details id="toolbar-playback-settings" class="play-options" data-menu="play-options" aria-label="播放设置"><summary id="play-settings-icon" aria-label="播放设置" title="播放设置"></summary><div class="menu-items">
+          <section><h3>播放设置</h3>
           <label>试听速度<select id="speed"><option value=".5">50%</option><option value=".65">65%</option><option value=".8">80%</option><option value="1" selected>100%</option><option value="1.15">115%</option><option value="1.3">130%</option></select></label>
+          <label title="滚动或拖动画面后暂停跟随，按 F 返回播放位置"><span>自动跟随播放</span><input id="play-follow" type="checkbox"></label>
+          </section><section><h3>节拍器</h3>
           <label>预备拍<select id="count-in"><option value="0">无</option><option value="1">一小节</option><option value="2">两小节</option></select></label>
-          <label>节拍器音量<input id="click-level" type="range" min="0" max="100" value="55" aria-label="节拍器音量"></label>
+          <label>音量<span class="click-volume"><input id="click-level" type="range" min="0" max="398.107" step="any" value="55" aria-label="节拍器音量"><output id="click-db" for="click-level"></output></span></label>
           <label>播放细分拍<input type="checkbox" id="click-subdivide"></label>
+          </section><section><h3>循环播放</h3>
+          <label>循环范围<select id="loop-kind"><option value="lock">锁定所选拍位</option><option value="follow">跟随选区</option><option value="bars">指定小节</option><option value="all">全曲</option></select></label>
+          <output id="loop-info"></output><div id="loop-limits" hidden>
           <label title="按小节在谱中的顺序填写；若有弱起，弱起是第 1 个小节">循环起点<span class="loop-measure-input"><input id="loop-from" type="number" min="1">小节</span></label>
           <label title="按小节在谱中的顺序填写">循环终点<span class="loop-measure-input"><input id="loop-to" type="number" min="1">小节</span></label>
+          </div></section>
         </div></details>
         </div>
     </div></div>
@@ -181,13 +248,15 @@
           <details class="symbol-library-tools" id="symbol-library"><summary>符号库 <span aria-hidden="true">▾</span></summary>
             <div class="symbol-library-menu">
               <button type="button" id="symbol-import">导入 SVG…</button>
+              <button type="button" id="symbol-import-folder">从文件夹导入 SVG…</button>
               <button type="button" id="symbol-manage">管理自定义符号…</button>
               <button type="button" id="symbol-pack-import">导入符号包…</button>
               <button type="button" id="symbol-export">导出符号包…</button>
             </div>
           </details>
-          <input id="symbol-file" type="file" accept=".svg,image/svg+xml" hidden>
-          <input id="symbol-pack-file" type="file" accept=".shupusymbols,application/json" hidden>
+          <input id="symbol-file" type="file" accept=".svg,image/svg+xml" multiple hidden>
+          <input id="symbol-folder" type="file" webkitdirectory multiple hidden>
+          <input id="symbol-pack-file" type="file" accept=".shupusymbols,.json,application/json" hidden>
         </div>
         <div id="palette-groups"></div>
         <p id="palette-empty" class="empty-copy" hidden>没有匹配的符号，试试其他关键词。</p>
@@ -208,7 +277,8 @@
         <button id="system-voices-reset" type="button">恢复本行默认显隐</button>
       </section>
       <section>
-        <button data-command="page-layout">样式…</button><button data-command="measure-edit">小节属性…</button>
+        <button data-command="reset-looks">清除局部格式</button><button data-command="partial-reset">分别恢复外观…</button><button data-command="page-layout">样式…</button><button data-command="measure-edit">小节属性…</button>
+        <div id="directional-gaps"></div>
         <div class="buttons layout-break"><button data-command="break:line">换行</button><button data-command="break:page">换页</button><button data-command="break:auto">取消断行</button></div>
       </section>
 
@@ -219,9 +289,52 @@
       <div class="panel-body" id="panel-properties" role="tabpanel" aria-labelledby="tab-properties" hidden>
         <p id="part-property-scope" class="layout-help" hidden>谱面内容与主谱联动。位置和样式仅应用于本分谱。</p>
       <div class="panel-intro"><h2 id="object-name">属性</h2><p id="object-location"></p></div>
+        <section id="selection-common" hidden>
+          <div class="section-title">全部已选</div>
+          <label id="selection-ink">元素颜色</label>
+          <label class="check-option"><input id="selection-visible" type="checkbox">可见（关闭后不印刷）</label>
+          <label id="selection-layout-row" class="check-option"><input id="selection-layout" type="checkbox">参与排版</label>
+          <label id="selection-playback-row" class="check-option"><input id="selection-playback" type="checkbox">影响播放</label>
+        </section>
+        <section id="selection-types" hidden>
+          <div id="selection-type-buttons" role="group" aria-label="按类型调整"></div>
+          <p id="selection-type-scope" class="layout-help"></p>
+        </section>
+        <button type="button" id="custom-symbol-favorite" class="property-favorite" aria-pressed="false" hidden>☆ 添加到收藏</button>
+        <section id="score-overview" hidden><strong></strong><p></p><button data-command="page-layout">版面与样式…</button><button id="overview-voices">声部设置…</button></section>
+        <section id="pitch-inspector" hidden>
+          <label>唱名<select id="inspect-degree"></select></label>
+          <label>八度<select id="inspect-octave"></select></label>
+          <label>变音号<select id="inspect-sign"></select></label>
+        </section>
+        <section id="duration-inspector" hidden>
+          <label>时值<select id="inspect-duration"></select></label>
+          <label>附点<select id="inspect-dots"></select></label>
+        </section>
+        <section id="notation-local" hidden></section><section id="page-object-properties" hidden></section>
+        <section id="layout-gap-properties" hidden></section>
+        <section id="rhythm-detail-properties" hidden>
+          <div id="rhythm-detail-dot" hidden><label>附点数量<select id="rhythm-detail-dot-count"><option value="0">无附点</option><option value="1">单附点</option><option value="2">双附点</option><option value="3">三附点</option></select></label></div>
+          <div id="rhythm-detail-beam" hidden>
+            <div class="row"><button type="button" id="beam-join-left">向左合并一层</button><button type="button" id="beam-join-right">向右合并一层</button></div>
+            <div class="row"><button type="button" id="beam-split-left">向左断开一层</button><button type="button" id="beam-split-right">向右断开一层</button></div>
+            <p class="layout-help">只改变连线分组，不改变时值。Alt 上下移动整个连接组。</p>
+          </div>
+        </section>
+        <section id="folio-properties" hidden>
+          <label>本页页码文字<input id="folio-label" maxlength="80" placeholder="留空使用自动页码"></label>
+        </section>
+        <section id="custom-symbol-properties" hidden>
+          <label>名称<input id="custom-symbol-name" readonly></label>
+          <label>大小<input id="custom-symbol-size" type="number" min="6" max="72"></label>
+          <label>位置<select id="custom-symbol-side"><option value="above">音符上方</option><option value="below">音符下方</option></select></label>
+          <label>图形对齐<select id="custom-symbol-align"><option value="left">左</option><option value="center">中</option><option value="right">右</option></select></label>
+          <label>附着位置<input id="custom-symbol-anchor" readonly></label>
+        </section>
         <section id="appearance-properties" hidden>
           <label id="courtesy-accidental-row" class="check-option" hidden><input id="courtesy-accidental" type="checkbox">强制显示升降号</label>
           <label id="rhythm-alignment-row" hidden>声部对齐<select id="rhythm-alignment"><option value="auto">自动</option><option value="full">完全对齐</option><option value="half">半对齐</option><option value="none">不对齐</option></select></label>
+          <label id="element-ink">元素颜色</label><label id="box-ink" hidden>文本框底色</label>
           <label class="check-option"><input id="element-visible" type="checkbox">可见（关闭后不印刷）</label>
           <label class="check-option" id="element-layout-label"><input id="element-layout" type="checkbox">参与排版</label>
           <label id="mark-arc-side-label" hidden>相对长连音线<select id="mark-arc-side">
@@ -239,8 +352,12 @@
           <label class="check-option" id="independent-name-label" hidden><input id="independent-name" type="checkbox">此处独立编辑简称</label>
           <label class="check-option" id="independent-name-position-label" hidden><input id="independent-name-position" type="checkbox">此处独立编辑位置</label>
         </section>
+      <section id="offset-inspector" hidden>
+        <label>水平偏移<input id="inspect-x" type="number" min="-1200" max="1200" step="0.25"></label>
+        <label>垂直偏移<input id="inspect-y" type="number" min="-1200" max="1200" step="0.25"></label>
+      </section>
       <section id="staff-bracket-properties" hidden>
-        <label>样式<select id="staff-bracket-type"><option value="bracket">粗括号</option><option value="brace">花括号</option><option value="square">细方括号</option></select></label>
+        <label>样式<select id="staff-bracket-type"><option value="bracket">直连谱号</option><option value="brace">花连谱号</option><option value="square">辅助连谱号</option></select></label>
         <label>上端声部<select id="staff-bracket-top"></select></label>
         <label>下端声部<select id="staff-bracket-bottom"></select></label>
         <label class="check-option"><input id="staff-bracket-sync" type="checkbox">全谱同步</label>
@@ -249,20 +366,24 @@
       <section id="note-properties">
         <div class="section-title">歌词与记号</div>
         <div data-property="lyric">
-          <div class="row"><label>歌词段<input id="verse" type="number" min="1" max="20" value="1"></label><label>歌词<input id="lyric" maxlength="40"></label></div>
+          <div class="row"><label>歌词段<input id="verse" type="number" min="1" max="999" value="1"></label><label>歌词<input id="lyric" maxlength="40"></label></div>
           <div class="buttons"><button data-command="lyric-edit" title="L">谱面填词</button><button data-command="lyric-extension">歌词延长线</button></div>
         </div>
         <label data-property="dynamic">力度<input id="dynamic" maxlength="10" placeholder="mp"></label>
         <label data-property="text">表情文字<input id="expression" maxlength="30" placeholder="solo"></label>
         <label data-property="interNoteText" data-selected-mark>音符间文字<input id="inter-note-text" maxlength="300"></label>
         <label data-property="interNoteText" data-selected-mark>位置<select id="inter-note-side"><option value="left">音符左侧</option><option value="right">音符右侧</option></select></label>
-        <label data-property="rehearsal">排练标记<input id="rehearsal" maxlength="20" placeholder="A"></label>
+        <label data-property="rehearsal">排练标记<input id="rehearsal" maxlength="300" placeholder="A"></label>
         <label data-property="beam">减时线属性<select id="beam-options"></select></label>
       </section>
-      <label id="arc-shape-label" hidden>弧形<select id="arc-shape"><option value="auto">自动</option><option value="long">长弧</option><option value="short">短弧</option></select></label>
-      <section id="span-edit" hidden>
+      <label id="arc-line-label" hidden>线型<select id="arc-line"><option value="solid">实线</option><option value="dashed">虚线</option><option value="dotted">点线</option><option value="first">前虚后实</option><option value="last">前实后虚</option></select><svg width="88" height="18" aria-hidden="true"><path id="arc-swatch" d="M4 15 Q44 -9 84 15" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></label>
+      <label id="arc-shape-label"  hidden>弧形<select id="arc-shape"><option value="auto">自动</option><option value="long">长弧</option><option value="short">短弧</option></select></label>
+      <label hidden>跨拍记法<select id="beat-writing"><option value="keep">保持原时值</option><option value="split">按拍界拆分</option></select></label>
+<label hidden>断音方式<select id="short-attack"><option value="auto">自动</option><option value="normal">普通断音</option><option value="soft">微断音</option></select></label>
+<section id="span-edit" hidden>
           <dl id="span-positions" class="endpoint-list"></dl>
-          <label id="lyric-flow-label">歌词导航<select id="lyric-flow"><option value="auto">自动</option><option value="each">逐音</option><option value="first">只停首音</option></select></label>
+          <label hidden>连线用途<select id="slur-use"><option disabled value="legacy">未指定</option><option value="syllable">音节线</option><option value="legato">连音线</option><option value="bow">弓法连线</option><option value="phrase">分句线</option></select></label>
+<label id="lyric-flow-label">歌词导航<select id="lyric-flow"><option value="auto">自动</option><option value="each">逐音</option><option value="first">只停首音</option></select></label>
           <label>调整线条端点<select id="endpoint"><option value="to">终点</option><option value="from">起点</option></select></label>
           <div class="buttons"><button id="span-left">← 前移</button><button id="span-right">后移 →</button><button id="element-delete">删除</button></div>
       </section>
@@ -289,11 +410,33 @@
       </section>
       <section id="boundary-properties" hidden>
         <label>小节线样式<select id="bar-options"></select></label>
-        <label id="repeat-times-label">再反复几遍<input id="repeat-times" type="number" min="0" max="7" value="0"></label>
+        <label id="repeat-times-label">再反复几遍<input id="repeat-times" type="number" min="0" max="7" value="1"></label>
         <label id="boundary-break-label">边界排版<select id="break-options"><option value="mixed" disabled>混合</option><option value="auto">自动</option><option value="line">换行</option><option value="page">换页</option></select></label>
       </section>
+      <section id="word-draft-panel" hidden></section>
       <section id="text-properties" hidden>
         <div id="text-format"></div>
+        <div id="word-rhythm" hidden>
+          <div class="word-label">对齐方式</div>
+          <div id="word-align" class="word-align" role="group" aria-label="对齐方式"></div>
+          <div class="word-label">一音多字</div>
+          <div id="word-pattern" class="word-pattern" role="group" aria-label="一音多字"></div>
+          <div id="word-caption">
+          <label>歌词前缀<input id="word-prefix" maxlength="80" placeholder="例如 1.、（男）、王："></label>
+          <div class="row"><label>共同歌词<select id="word-brace"><option value="">无括号</option><option value="open">展开 ｛</option><option value="close">收束 ｝</option><option value="both">左右花括号</option></select></label>
+          <label>跨段数<input id="word-rows" type="number" min="2" value="2"></label></div>
+        </div>
+        <div id="word-details" hidden>
+            <label>相对时值<input id="word-ratio" placeholder="例如 3:1" maxlength="1200"></label>
+            <label>字间距<input type="number" id="word-gap" min="0" max="60" step="0.5"></label>
+            <label>节奏标记<select id="word-notation"><option value="show">显示</option><option value="hide">隐藏</option></select></label>
+            <label>调整单字<select id="word-unit"></select></label>
+            <label>单字横移<input type="number" id="word-shift" min="-100" max="100" step="0.5"></label>
+          </div>
+          <button id="word-resume" hidden>继续填词</button>
+          <button id="split-word">拆到连续唱位</button>
+        </div>
+        <button id="combine-words" hidden>合为一音多字</button>
         <button data-command="edit-element">在谱面编辑</button><button data-command="delete">删除所选</button>
       </section>
       <section id="breath-properties" hidden>
@@ -311,14 +454,9 @@
         <details><summary id="title-key-summary"></summary><div id="title-key-fields"></div></details><details><summary id="title-meter-summary"></summary><div id="title-meter-fields"></div></details><details><summary id="title-tempo-summary"></summary><div id="title-tempo-fields"></div></details>
       </section>
       <section id="signature-properties" hidden></section>
-      <fieldset id="custom-symbol-properties" hidden><legend>符号</legend>
-        <label>名称<input id="custom-symbol-name" readonly></label>
-        <label>大小<input id="custom-symbol-size" type="number" min="6" max="72"></label>
-        <label>位置<select id="custom-symbol-side"><option value="above">音符上方</option><option value="below">音符下方</option></select></label>
-        <label>锚点<select id="custom-symbol-align"><option value="left">左</option><option value="center">中</option><option value="right">右</option></select></label>
-      </fieldset>
       <button id="side-split-property" data-command="side-split" hidden>在此音后切分临时声部段</button>
       <label id="playback-property" class="check-option" hidden><input id="mark-playback" type="checkbox">影响播放</label>
+      <section id="mark-play-values" hidden></section>
       <section id="dynamic-properties" hidden>
         <label class="check-option"><input id="align-dynamics" type="checkbox">与相邻力度对齐</label>
         <label id="dynamic-line-text-row">谱面文字<input id="dynamic-line-text" maxlength="300"></label>
@@ -335,6 +473,12 @@
         </div>
       </section>
       <section id="chord-properties" hidden><h3>和弦代号</h3><p id="chord-recognition" class="layout-help"></p><label>实际和弦（留空时使用谱面文字）<input id="chord-actual" maxlength="80"></label></section>
+      <section id="time-mark-properties" hidden>
+        <p id="time-mark-description" class="layout-help"></p>
+        <div id="comment-options" hidden></div><button id="edit-time-mark" type="button">编辑…</button>
+        <button id="retarget-time-mark" type="button">重新锚定…</button>
+        <button id="retarget-time-mark-end" type="button">修改线条终点…</button>
+      </section>
       <section id="tempo-mark-properties" hidden>
         <div class="section-title">速度记号</div>
         <p id="tempo-current" class="layout-help"></p>
@@ -368,37 +512,50 @@
     </aside>
     <main>
   
-      <div class="document-strip" id="document-strip" aria-label="打开的乐谱"></div>
+      <div class="desk-head"><div id="dock-rail" hidden></div><div class="document-strip" id="document-strip" aria-label="打开的乐谱"></div></div>
       <div class="desk" id="desk" tabindex="0" aria-label="可编辑简谱，按 1 到 7 输入音符，0 输入休止，X 输入节奏音符">
         <div id="score"></div>
       </div>
+      <input id="page-object-file" type="file" accept="image/png,image/jpeg" hidden>
       <input id="inline-editor" hidden aria-label="谱面文字编辑" autocomplete="off" spellcheck="false">
       <div id="inline-format" class="floating-format" aria-label="文字格式" hidden></div>
+    </main>
+  <dialog id="mix-panel" aria-labelledby="mix-title" data-auto-height>
+    <form method="dialog" class="mix-heading"><strong id="mix-title">混音台</strong><button aria-label="关闭混音台">关闭</button></form>
+    <button type="button" id="dock-mix">浮动</button>
+    <div class="soundfont-controls">
+      <button type="button" id="soundfont-import">导入音色库（SF2）…</button>
+      <input id="soundfont-file" type="file" accept=".sf2" hidden>
+      <output id="soundfont-status" role="status" hidden></output>
+    </div>
+    <div id="mix-channels"></div>
+  </dialog>
       <footer>
-        <span id="status" role="status">正在启动。若一直停在这里，请用 Chrome 或 Edge 直接打开离线试用文件。</span>
+        <button id="recovery-status" hidden></button><span class="status-pointer" role="img"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 1.5l11.5 6-5 1.1L6 14z"/></svg></span><span id="status" role="status">正在启动。若一直停在这里，请用 Chrome 或 Edge 直接打开离线试用文件。</span>
         <span id="chord-warning" aria-live="polite"></span>
-        <span id="play-status" hidden><output id="playing" aria-live="off"></output><span id="transport-tempo"></span></span><span id="page-count"></span>
-        <select id="page-view" aria-label="页面视图"><option value="single">单列</option><option value="spread" selected>并排</option><option value="horizontal">横排</option></select>
-        <button id="zoom-out" aria-label="缩小">−</button><div class="zoom-field"><input id="zoom-readout" type="text" inputmode="decimal" value="100%" aria-label="缩放百分比"><details id="zoom-presets"><summary aria-label="缩放预设" title="缩放预设">▾</summary>
+        <span id="play-status" hidden><output id="playing" aria-live="off"></output><span id="transport-tempo"></span></span><button id="statistics" type="button" aria-label="谱面统计"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14h12M4 11V8m4 3V3m4 8V6"/></svg>统计</button><div id="stats-info" hidden></div><span id="page-count"></span>
+        <label class="footer-view"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 1.5h7l3 3v10H3zM10 1.5v3h3"/></svg><select id="page-view" aria-label="页面视图"><option value="single">单列</option><option value="spread" selected>并排</option><option value="horizontal">横排</option></select><svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l5 5 5-5"/></svg></label>
+        <button id="zoom-out" aria-label="缩小"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10"/></svg></button><div class="zoom-field"><input id="zoom-readout" type="text" inputmode="decimal" value="100%" aria-label="缩放百分比"><details id="zoom-presets"><summary aria-label="缩放预设" title="缩放预设"><svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l5 5 5-5"/></svg></summary>
           <div class="zoom-options">
             <button type="button" value="5">5%</button><button type="button" value="25">25%</button><button type="button" value="50">50%</button>
             <button type="button" value="75">75%</button><button type="button" value="100">100%</button><button type="button" value="150">150%</button>
             <button type="button" value="200">200%</button><button type="button" value="300">300%</button><button type="button" value="400">400%</button>
             <button type="button" value="800">800%</button><button type="button" value="single">单页</button><button type="button" value="spread">双页</button>
           </div>
-        </details></div><button id="zoom-in" aria-label="放大">＋</button>
-        <button id="fit">适应页面</button><button id="help" title="入门使用" aria-label="入门使用">?</button>
+        </details></div><button id="zoom-in" aria-label="放大"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M8 3v10"/></svg></button>
+        <button id="fit" aria-label="适应页面宽度" title="适应页面宽度"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" stroke="currentColor" stroke-width="1.45" fill="none"><path d="M2 3v14M18 3v14M4 10h12M8 6l-4 4 4 4m4-8 4 4-4 4"/></svg></button><button id="help" title="入门使用" aria-label="入门使用"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.5"/><path d="M6 6a2 2 0 1 1 3.2 1.6C8.3 8.2 8 8.5 8 9.2M8 11.7v.1"/></svg></button>
       </footer>
-    </main>
   </div>
   <div id="print-output" aria-hidden="true"></div>
   <div id="manual-print-output" aria-hidden="true"></div>
   <div hidden><button id="lane-add" type="button"></button><button id="side-add" type="button"></button></div>
-  <dialog id="export-pages" class="settings-dialog">
+  <dialog id="export-pages" class="settings-dialog" data-auto-height>
     <form>
       <h2>导出</h2>
+      <div id="sheet-steps" hidden><span>1　格式与设置</span><span>2　转换检查</span></div>
+      <div id="sheet-fields">
       <label>谱本<select id="sheet-source"><option value="">总谱</option></select></label>
-      <label>格式<select id="sheet-format"><option value="pdf">PDF / 打印</option><option value="png">PNG 图片</option><option value="svg">SVG 矢量</option><option value="musicxml">MusicXML</option><option value="midi">MIDI</option><option value="wav">WAV 音频</option><option value="mp3">MP3 音频</option></select></label>
+      <label>格式<select id="sheet-format"><option value="pdf">PDF / 打印</option><option value="png">PNG 图片</option><option value="svg">SVG 矢量</option><option value="musicxml">MusicXML</option><option value="jpwabc">JP-Word 简谱 (.jpwabc)</option><option value="midi">MIDI</option><option value="wav">WAV 音频</option><option value="mp3">MP3 音频</option></select></label>
       <fieldset id="sheet-audio-voices" hidden><legend>声部</legend>
         <label class="check-option" title="使用混音台的音量、音色、静音和独听"><input type="radio" name="sheet-voice-mode" value="mixer" checked>按混音台导出</label>
         <label class="check-option"><input type="radio" name="sheet-voice-mode" value="all">全部声部</label>
@@ -409,11 +566,30 @@
         </div>
         <output id="sheet-voice-summary" aria-live="polite"></output>
       </fieldset>
+      <div id="audio-area" hidden>
+        <label>演奏范围<select id="audio-range"><option value="all">全曲</option><option value="selection">当前选区</option><option value="bars">指定小节</option></select></label>
+        <div id="audio-bars" class="audio-pair"><label>起始小节<select id="audio-from"></select></label><label>结束小节<select id="audio-to"></select></label></div>
+        <label class="check-option" id="audio-repeat-row"><input type="checkbox" id="audio-repeat">执行范围内反复和跳转</label>
+        <div id="audio-spec" class="audio-pair">
+          <label>采样率<select id="audio-rate"></select></label>
+          <label id="audio-depth-row">位深<select id="audio-depth"><option value="16">16 位 PCM</option><option value="24">24 位 PCM</option><option value="32">32 位浮点</option></select></label>
+          <label id="audio-kbps-row">码率<select id="audio-kbps"><option value="128">128 kbps</option><option value="160">160 kbps</option><option value="192">192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
+          <label>声道<select id="audio-channels"><option value="2">立体声</option><option value="1">单声道</option></select></label>
+          <label>尾音预留（秒）<input type="number" min="0" step="0.01" id="audio-tail" placeholder="自动（0.12）"></label>
+        </div>
+      </div>
+      <label id="sheet-ink-row">输出颜色<select id="sheet-ink"><option value="color">彩色</option><option value="gray">灰度</option><option value="mono">纯黑白</option></select></label>
       <label id="sheet-range-row">页范围<input id="sheet-range" placeholder="留空为全部，例如 1, 3-5"></label>
       <label id="sheet-dpi-row">分辨率<select id="sheet-dpi"><option>150</option><option selected>300</option><option>600</option></select></label>
       <label id="sheet-background-row" class="check-option"><input id="sheet-transparent" type="checkbox">透明背景</label>
-      <output id="sheet-export-status" role="status"></output>
-      <div class="buttons"><button id="sheet-export-cancel" type="button">关闭</button><button id="sheet-export-save" class="primary" type="submit">导出</button></div>
+      <label id="sheet-page-background-row" class="check-option" hidden><input id="sheet-page-background" type="checkbox" checked>包含页面背景图</label>
+      <label id="sheet-watermark-row" class="check-option" hidden><input id="sheet-watermark" type="checkbox" checked>包含水印</label>
+      <label id="sheet-placeholder-row" hidden>待填音<select id="sheet-placeholder"><option value="show">显示方框</option><option value="rests">按休止符显示</option></select></label>
+      <div id="export-summary" aria-live="polite" hidden></div>
+      <div id="export-format-notes" hidden></div><button type="button" id="sheet-preflight" hidden></button><output id="sheet-export-status" role="status"></output>
+      </div>
+      <section id="sheet-check" hidden><p></p><strong></strong><ul></ul></section>
+      <div class="buttons"><button id="sheet-back" type="button" hidden>上一步</button><button id="sheet-download" type="button" class="primary" hidden></button><button id="sheet-export-cancel" type="button">关闭</button><button id="sheet-export-save" class="primary" type="submit">导出</button></div>
     </form>
   </dialog>
   <div id="context-menu" role="menu" aria-label="谱面操作" hidden></div>
@@ -530,7 +706,7 @@
         </fieldset>
         <fieldset><legend>独立版面</legend>
           <label>谱面大小（%）<input id="part-scale" type="number" min="25" max="300" placeholder="沿用总谱"></label>
-          <label>每行小节数<input id="part-count" type="number" min="1" max="600" placeholder="按页宽自动安排"></label>
+          <label>每行小节数<input id="part-count" type="number" min="1" placeholder="按页宽自动安排"></label>
           <label class="check-option"><input id="part-use-master-breaks" type="checkbox">沿用总谱手动换行和换页</label>
           <label>在这些小节前换行<input id="part-line-breaks" placeholder="例如 4, 8"></label>
           <label>在这些小节前换页<input id="part-page-breaks" placeholder="例如 16"></label>
@@ -548,17 +724,23 @@
 
 
   <dialog id="navigation-dialog" class="settings-dialog">
-    <h2>小节导航与校对</h2>
-    <form id="nav-search-form" class="row">
-      <label>按谱面小节号查找<input id="nav-search" type="search" placeholder="例如 20" autofocus></label>
+    <h2>导航与校对</h2>
+    <form id="nav-search-form" class="nav-top">
+      <input id="nav-search" type="search" placeholder="小节号或关键词" aria-label="小节号或关键词" autofocus>
       <button type="submit">跳转</button>
+      <div id="nav-tabs"></div>
+      <button id="nav-play-order" type="button">播放顺序</button>
     </form>
-    <label>显示<select id="nav-kind"><option value="all">全部</option><option value="outline">调号、拍号与排练标记</option><option value="issue">校对提示</option></select></label>
-    <button id="nav-play-order" type="button">查看实际演奏顺序</button>
-    <div id="nav-order" class="layout-help" hidden></div>
+    <div id="nav-results">
+      <section><strong>谱面结构</strong><div></div></section>
+      <i role="separator" aria-label="调整结构栏宽度"></i>
+      <section><select id="nav-kind" aria-label="筛选校对项目"><option value="issue">全部校对提示</option><option value="resources">工程资源</option><option value="import">导入提示</option><option value="notation">记谱与歌词</option><option value="playback">反复与跳转</option><option value="layout">版面</option></select><div></div></section>
+      <i role="separator" aria-label="调整批注栏宽度"></i>
+      <section><select id="nav-comments" aria-label="批注状态"><option>全部批注</option><option>未处理</option><option>已处理</option></select><div></div></section>
+    </div>
+    <div id="comment-views"><span>批注</span><button type="button" id="comment-expand">全部展开</button><button type="button" id="comment-collapse">全部收起</button><label><input id="comment-hide" type="checkbox">隐藏已处理</label></div>
+    <div id="nav-order" hidden></div>
     <p id="nav-summary" class="layout-help" aria-live="polite"></p>
-    <div id="nav-results"></div>
-    <form method="dialog" class="buttons"><button>关闭</button></form>
   </dialog>
   <dialog id="line-dialog" class="settings-dialog">
     <form>
@@ -568,7 +750,7 @@
         <div id="line-rule-settings">
           <div class="row">
             <label>从第几小节开始<input id="line-rule-start" type="number" step="1" required></label>
-            <label>每行小节数<input id="line-rule-count" type="number" min="1" max="600" step="1" required></label>
+            <label>每行小节数<input id="line-rule-count" type="number" min="1" step="1" required></label>
           </div>
           <label>计数依据<select id="line-rule-by"><option value="position">实际小节数（从 1 开始）</option><option value="number">谱面小节号</option></select></label>
           <label>提前换行后<select id="line-rule-overflow"><option value="continue">沿用原有换行位置</option><option value="restart">从下一行开头重新计数</option></select></label>
@@ -586,10 +768,12 @@
         <button type="button" role="tab" id="style-tab-paper" aria-selected="true" aria-controls="style-paper" autofocus>纸张与大小</button>
         <button type="button" role="tab" id="style-tab-spacing" aria-selected="false" aria-controls="style-spacing" tabindex="-1">边距与间距</button>
         <button type="button" role="tab" id="style-tab-folio" aria-selected="false" aria-controls="style-folio" tabindex="-1">页码</button>
-        <button type="button" role="tab" id="style-tab-measure" aria-selected="false" aria-controls="style-measure" tabindex="-1">小节号</button>
+        <button type="button" role="tab" id="style-tab-rules" aria-controls="style-rules" aria-selected="false" tabindex="-1">记谱规则</button>
+<button type="button" role="tab" id="style-tab-measure" aria-selected="false" aria-controls="style-measure" tabindex="-1">小节号</button>
         <button type="button" role="tab" id="style-tab-fonts" aria-selected="false" aria-controls="style-fonts" tabindex="-1">数字与文字</button>
         <button type="button" role="tab" id="style-tab-lyrics" aria-selected="false" aria-controls="style-lyrics" tabindex="-1">歌词</button>
         <button type="button" role="tab" id="style-tab-lines" aria-selected="false" aria-controls="style-lines" tabindex="-1">线条与括号</button>
+        <button type="button" role="tab" id="style-tab-decorations" aria-selected="false" aria-controls="style-decorations" tabindex="-1">背景与水印</button>
         <button type="button" role="tab" id="style-tab-grace" aria-selected="false" aria-controls="style-grace" tabindex="-1">倚音</button>
       </div>
       <div id="style-pages">
@@ -617,7 +801,7 @@
           <p id="page-layout-help" class="layout-help">间距为最小值，各行自动撑满页宽。单页数值留空时沿用全谱。</p>
           <fieldset><legend>页边距</legend><div id="spacing-margins" class="style-fields"></div></fieldset>
           <fieldset><legend>横向间距</legend><div id="spacing-horizontal" class="style-fields"></div></fieldset>
-          <fieldset><legend>纵向间距</legend><div id="spacing-vertical" class="style-fields"></div></fieldset>
+          <fieldset><legend>纵向间距</legend><div id="spacing-vertical" class="style-fields"><div id="format-chord-gap"></div></div></fieldset>
           <fieldset><legend>页面分布</legend>
             <div class="style-fields"><label>页底对齐<select id="bottom-alignment">
               <option value="inherit">沿用全谱</option><option value="on">对齐下边界</option><option value="off">保持最小间距</option>
@@ -638,7 +822,8 @@
             </div>
           </fieldset>
         </section>
-        <section id="style-measure" role="tabpanel" aria-labelledby="style-tab-measure" hidden>
+        <section id="style-rules" role="tabpanel" aria-labelledby="style-tab-rules" hidden></section>
+<section id="style-measure" role="tabpanel" aria-labelledby="style-tab-measure" hidden>
           <h3>小节号</h3>
           <fieldset><legend>显示规则</legend>
             <div class="style-fields"><label>全谱显示<select id="measure-number-mode"><option value="auto">自动</option><option value="hide">全隐</option></select></label></div>
@@ -658,6 +843,11 @@
           <fieldset><legend>弧线与花括号</legend><div id="format-engraving" class="style-fields"></div></fieldset>
           <fieldset><legend>渐强与渐弱</legend><div id="format-wedges" class="style-fields"></div></fieldset>
         </section>
+        <section id="style-decorations" role="tabpanel" aria-labelledby="style-tab-decorations" hidden>
+          <h3>背景与水印</h3>
+          <div class="buttons"><button type="button" id="add-page-background">添加背景图…</button><button type="button" id="add-text-watermark">添加文字水印</button><button type="button" id="add-image-watermark">添加图片水印…</button></div>
+          <div id="page-decorations"></div>
+        </section>
         <section id="style-grace" role="tabpanel" aria-labelledby="style-tab-grace" hidden>
           <h3>倚音</h3>
           <fieldset><legend>横向间距</legend><div id="format-grace-spacing" class="style-fields"></div></fieldset>
@@ -665,7 +855,27 @@
         </section>
       </div>
     </div>
-    <form method="dialog" class="buttons style-actions"><div class="buttons"><button id="style-save" type="button">导出样式…</button><button id="style-load" type="button">应用样式…</button><input type="file" id="style-file" accept=".shupustyle,.json,.cjstyle" hidden></div><button class="primary">完成</button></form>
+    <form method="dialog" class="buttons style-actions"><button type="button" id="style-reset">恢复默认</button><button id="style-save" type="button">导出样式…</button><button id="style-load" type="button">应用样式…</button><input type="file" id="style-file" accept=".shupustyle,.json,.cjstyle" hidden><button class="primary">完成</button></form>
+  </dialog>
+  <dialog id="timed-mark-editor" class="settings-dialog" data-auto-height><form>
+    <h2 id="timed-mark-title">批注</h2>
+    <label>内容<textarea id="timed-mark-text" maxlength="300" rows="3" required></textarea></label>
+    <div class="buttons"><button id="timed-mark-cancel" type="button">取消</button><button class="primary" type="submit">应用</button></div>
+  </form></dialog>
+  <dialog id="clipboard-history" class="settings-dialog" aria-label="剪贴板">
+    <h2>剪贴板</h2><div id="clipboard-history-list"></div>
+  </dialog>
+  <dialog id="paste-special" class="settings-dialog" data-auto-height><form method="dialog">
+    <h2>选择性粘贴</h2><div id="paste-special-fields"></div>
+    <div class="buttons"><button value="cancel">取消</button><button value="apply" class="primary">粘贴</button></div>
+  </form></dialog>
+  <dialog id="paste-missing" class="settings-dialog" data-auto-height>
+    <form method="dialog">
+      <h2>部分内容无法粘贴</h2>
+      <p id="paste-missing-summary"></p>
+      <ul id="paste-missing-list"></ul>
+      <div class="buttons"><button value="cancel" autofocus>取消</button><button id="paste-matching" value="apply" class="primary">仅粘贴可匹配项</button></div>
+    </form>
   </dialog>
   <dialog id="similar-dialog" class="settings-dialog">
     <form method="dialog">
@@ -699,34 +909,95 @@
       <div class="buttons"><button value="cancel" formnovalidate>取消</button><button value="add" class="primary">添加</button></div>
     </form>
   </dialog>
-  <dialog id="symbol-designer"><form method="dialog">
-    <h2>矢量符号</h2>
+  <dialog id="symbol-designer" data-auto-height><form method="dialog">
+    <h2>自定义符号</h2>
     <div id="symbol-preview" class="symbol-preview" aria-label="符号预览"></div>
     <div class="row"><label>名称<input id="symbol-name" maxlength="80" required></label>
     <label>搜索词<input id="symbol-search" maxlength="150"></label></div>
     <button type="button" id="symbol-replace">替换 SVG…</button>
     <input id="symbol-replace-file" type="file" accept=".svg,image/svg+xml" hidden>
     <output id="symbol-edit-status" role="status" hidden></output>
-    <label>默认大小<input id="symbol-size" type="number" min="6" max="72" value="14" required></label>
-    <label>默认位置<select id="symbol-side"><option value="above">音符上方</option><option value="below">音符下方</option></select></label>
-    <label>锚点<select id="symbol-align"><option value="left">左</option><option value="center" selected>中</option><option value="right">右</option></select></label>
+    <div class="row">
+      <label>默认大小<input id="symbol-size" type="number" min="6" max="72" value="14" required></label>
+      <label>默认位置<select id="symbol-side"><option value="above">上方</option><option value="below">下方</option></select></label>
+      <label>图形对齐<select id="symbol-align"><option value="left">左</option><option value="center" selected>中</option><option value="right">右</option></select></label>
+    </div>
+    <div class="row">
+      <label>放置方式<select id="symbol-anchor"><option value="point">普通记号</option><option value="line">线性记号</option></select></label>
+      <label id="symbol-line-mode-row" hidden>沿线显示<select id="symbol-line-mode"><option value="start">起点图形与虚线</option><option value="repeat">重复图形</option><option value="stretch">拉伸图形</option></select></label>
+    </div>
+    <div id="symbol-anchor-options" class="symbol-anchor-options" role="group" aria-label="允许的附着位置">
+      <span>附着位置</span><label class="check-option"><input type="checkbox" value="note" checked>音符</label>
+      <label class="check-option"><input type="checkbox" value="beat">拍位</label>
+      <label class="check-option"><input type="checkbox" value="barline">小节线</label>
+    </div>
+    <label>用法说明<textarea id="symbol-description" rows="2" maxlength="400"></textarea></label>
     <div class="buttons"><button value="cancel" formnovalidate>取消</button><button value="save" class="primary">保存</button></div>
   </form></dialog>
-  <dialog id="symbol-manager"><form method="dialog">
-    <h2>管理自定义符号</h2>
-    <div id="symbol-manager-list"></div>
-    <div class="buttons"><button value="close" class="primary">完成</button></div>
-  </form></dialog>
-  <dialog id="mix-panel" aria-labelledby="mix-title">
-    <form method="dialog" class="mix-heading"><strong id="mix-title">混音台</strong><button aria-label="关闭混音台">关闭</button></form>
-    <p>临时声部跟随所属声部的音色。</p>
-    <div class="soundfont-controls">
-      <button type="button" id="soundfont-import">导入音色库（SF2）…</button>
-      <input id="soundfont-file" type="file" accept=".sf2" hidden>
-      <output id="soundfont-status" role="status" hidden></output>
+  <dialog id="symbol-batch" class="settings-dialog" data-auto-height><form>
+    <h2>批量导入 SVG</h2>
+    <div class="row">
+      <label>存入符号库<input id="symbol-batch-library" maxlength="80" list="symbol-library-names" required></label>
+      <label>命名方式<select id="symbol-batch-naming"><option value="filename">按文件名</option><option value="prefix-file">统一名称 + 文件名</option><option value="prefix-number">统一名称 + 序号</option></select></label>
+      <label id="symbol-batch-prefix-row" hidden>统一名称<input id="symbol-batch-prefix" maxlength="68"></label>
+      <label id="symbol-batch-separator-row" hidden>连接符<input id="symbol-batch-separator" maxlength="8" value="-"></label>
     </div>
-    <div id="mix-channels"></div>
-  </dialog>
+    <div class="row">
+      <label>默认大小<input id="symbol-batch-size" type="number" min="6" max="72" value="14" required></label>
+      <label>默认位置<select id="symbol-batch-side"><option value="above">上方</option><option value="below">下方</option></select></label>
+      <label>图形对齐<select id="symbol-batch-align"><option value="left">左</option><option value="center" selected>中</option><option value="right">右</option></select></label>
+      <label>统一搜索词<input id="symbol-batch-search" maxlength="150"></label>
+    </div>
+    <div class="row">
+      <label>放置方式<select id="symbol-batch-anchor"><option value="point">普通记号</option><option value="line">线性记号</option></select></label>
+      <label id="symbol-batch-line-mode-row" hidden>沿线显示<select id="symbol-batch-line-mode"><option value="start">起点图形与虚线</option><option value="repeat">重复图形</option><option value="stretch">拉伸图形</option></select></label>
+    </div>
+    <div id="symbol-batch-anchor-options" class="symbol-anchor-options" role="group" aria-label="允许的附着位置">
+      <span>附着位置</span><label class="check-option"><input type="checkbox" value="note" checked>音符</label>
+      <label class="check-option"><input type="checkbox" value="beat">拍位</label>
+      <label class="check-option"><input type="checkbox" value="barline">小节线</label>
+    </div>
+    <label>统一用法说明<textarea id="symbol-batch-description" rows="2" maxlength="400"></textarea></label>
+    <div class="symbol-batch-tools">
+      <input id="symbol-batch-filter" type="search" placeholder="搜索文件名" aria-label="搜索文件名">
+      <button type="button" id="symbol-batch-select">选中本页</button>
+      <button type="button" id="symbol-batch-all">选中全部可用项</button>
+      <button type="button" id="symbol-batch-clear">清空选择</button>
+    </div>
+    <output id="symbol-batch-status" role="status"></output>
+    <div id="symbol-batch-list"></div>
+    <div class="symbol-batch-tools">
+      <button type="button" id="symbol-batch-prev">上一页</button>
+      <output id="symbol-batch-page"></output>
+      <button type="button" id="symbol-batch-next">下一页</button>
+    </div>
+    <div class="buttons"><button id="symbol-batch-cancel" type="button">取消</button><button id="symbol-batch-save" class="primary" type="submit">添加所选</button></div>
+  </form></dialog>
+  <dialog id="symbol-manager" data-auto-height><form method="dialog">
+    <h2>管理自定义符号</h2>
+    <div class="symbol-batch-tools">
+      <select id="symbol-manager-filter" aria-label="筛选自定义符号库"></select>
+      <input id="symbol-manager-query" type="search" placeholder="搜索名称或关键词" aria-label="搜索自定义符号">
+      <button type="button" id="symbol-partitions-manage">分区管理…</button>
+    </div>
+    <output id="symbol-manager-status" role="status"></output>
+    <div id="symbol-manager-list"></div>
+    <div id="symbol-manager-pages"></div>
+    <div class="buttons"><button type="button" id="symbol-manager-export">导出所选库…</button><button value="close" class="primary">完成</button></div>
+  </form></dialog>
+  <dialog id="symbol-partitions" data-auto-height><form method="dialog">
+    <h2>分区管理</h2>
+    <div id="symbol-partition-list"></div>
+    <div class="buttons"><button type="button" id="symbol-partition-new">新建分区…</button><button value="close" class="primary">完成</button></div>
+  </form></dialog>
+  <dialog id="symbol-partition-editor" data-auto-height><form>
+    <h2 id="symbol-partition-title">编辑分区</h2>
+    <div class="dialog-body" id="symbol-partition-body"></div>
+    <output id="symbol-partition-status" role="status" data-dialog-feedback></output>
+    <div class="buttons"><button type="button" id="symbol-partition-cancel">取消</button><button id="symbol-partition-save" type="submit" class="primary">应用</button></div>
+  </form></dialog>
+  <datalist id="symbol-library-names"></datalist>
+
   <dialog id="close-score">
     <form method="dialog">
       <h2>保存更改</h2><p id="close-score-name"></p>
@@ -737,6 +1008,8 @@
   <dialog id="setup">
     <form>
       <h2>新建乐谱</h2>
+      <div class="setup-shell">
+      <div class="setup-steps"><button type="button" id="setup-first">1　乐谱与声部</button><button type="button" id="setup-second">2　调号、节拍与速度</button></div>
       <div class="setup-grid">
         <section>
           <fieldset><legend>乐谱信息</legend>
@@ -746,7 +1019,7 @@
             <div class="row"><label>改编<input id="setup-arranger" maxlength="100"></label><label>版权<input id="setup-copyright" maxlength="100"></label></div>
           </fieldset>
           <fieldset><legend>声部</legend>
-            <label>快捷配置<select id="setup-voices"><option value="solo">独唱／独奏</option><option value="duet">二重唱</option><option>SA</option><option>TB</option><option>SATB</option><option value="piano">钢琴双声部</option><option value="custom">自定义</option></select></label>
+            <label>快捷配置<select id="setup-voices"><option value="solo">独唱／独奏</option><option value="duet">二重唱</option><option>SA</option><option>TB</option><option>SATB</option><option value="satbPiano">SATB＋钢琴</option><option value="piano">钢琴双声部</option><option value="custom">自定义</option></select></label>
             <div id="setup-lanes"></div><button id="setup-add-lane" type="button">添加声部</button>
           </fieldset>
         </section>
@@ -763,17 +1036,18 @@
           </fieldset>
           <fieldset><legend>小节</legend>
             <div class="row setup-measure-row">
-              <label>小节总数（含弱起）<input id="setup-count" type="number" min="1" max="600" value="32" required></label>
+              <label>小节总数（含弱起）<input id="setup-count" type="number" min="1" value="32" required></label>
               <label class="check-option"><input id="setup-pickup" type="checkbox">弱起小节</label>
             </div>
-            <div id="setup-pickup-row" hidden><div class="row" id="setup-actual"></div>
+            <div id="setup-pickup-row" hidden><label class="check-option"><input type="checkbox" id="pickup-count" checked>弱起计入小节编号</label><div class="row" id="setup-actual"></div>
               <label class="check-option"><input id="setup-complement" type="checkbox">末小节扣除弱起时值</label>
             </div>
           </fieldset>
         </section>
       </div>
+      <aside class="setup-look"><header>谱面预览<button type="button" id="setup-fit">整页</button></header><div id="setup-sheet"></div></aside></div>
       <p id="setup-error" role="alert" class="layout-help"></p>
-      <div class="buttons"><button type="button" id="setup-cancel">取消</button><button type="submit" class="primary">创建</button></div>
+      <div class="buttons"><button type="button" id="setup-cancel">取消</button><button type="button" id="setup-back">上一步</button><button type="button" id="setup-next">下一步</button><button type="submit" class="primary">创建</button></div>
     </form>
   </dialog>
   <dialog id="import-review">
@@ -791,6 +1065,7 @@
     <form method="dialog">
       <h2>导出 MusicXML</h2>
       <p>交换音高、时值、声部与记号。MuseScore 会按五线谱显示；简谱工程和 PDF 不受影响。</p>
+      <strong id="exchange-summary"></strong>
       <ul id="export-notices"></ul>
       <div class="buttons"><button value="cancel">取消</button><button value="download" class="primary">下载 .musicxml</button></div>
     </form>
@@ -799,7 +1074,7 @@
     <form method="dialog">
       <h2>关于</h2>
       <h3>数谱 | 简谱工作台</h3>
-      <p>版本 1.1</p>
+      <p>版本 1.2.0</p>
       <p>一款自由的简谱制谱、编辑、排版、试听工具。着重处理多声部乐谱制作，谱面万物皆元素，元素可自由移动，属性可自由设定。</p>
       <p><strong>开发者</strong>　赵冠乔<br><strong>联系邮箱</strong>　<a href="mailto:zhaoguanqiao789@163.com">zhaoguanqiao789@163.com</a></p>
       <p><strong>软件版权</strong>　Copyright © 2026 赵冠乔<br><strong>软件许可</strong>　<a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a><br><strong>内置示例谱《四季流转》版权</strong>　© 2026 赵冠乔</p>
@@ -815,6 +1090,32 @@
       <button class="primary">返回谱面</button>
     </form>
   </dialog>
+  <dialog id="reset-settings">
+    <h2>恢复默认设置</h2>
+    <div class="reset-tools"><button type="button" id="reset-all">全选</button><button type="button" id="reset-none">全不选</button><button type="button" id="reset-recommended">推荐选择</button><span id="reset-total"></span></div>
+    <div id="reset-groups"></div>
+    <p class="reset-note">只恢复勾选的项目。当前乐谱的样式与内容不变。普通恢复可在本次打开期间撤销一次。</p>
+    <label class="reset-check"><input id="reset-backup" type="checkbox">恢复前备份个人设置…</label>
+    <output id="reset-error" role="alert"></output>
+    <div class="buttons"><button id="reset-undo">撤销上次恢复</button><button id="reset-dismiss">取消</button><button class="primary" id="reset-selected">恢复默认</button><button class="reset-danger" id="reset-factory">恢复出厂状态…</button></div>
+  </dialog>
+  <dialog id="profile-backup">
+    <h2>备份个人设置</h2>
+    <div id="profile-parts"></div>
+    <p class="reset-note">保存为 .shupuprofile 文件。乐谱和自动恢复记录不在备份中，请单独保存工程。</p>
+    <output id="backup-error" role="alert"></output>
+    <div class="buttons"><button id="backup-close">取消</button><button class="primary" id="backup-download">下载备份</button></div>
+  </dialog>
+  <dialog id="reset-review">
+    <h2 id="reset-heading">确认恢复</h2>
+    <p id="reset-summary"></p>
+    <div id="reset-details"></div>
+    <div id="reset-unsaved"><p></p><button id="reset-save">全部保存…</button></div>
+    <p id="reset-warning" class="reset-warning"></p>
+    <label class="reset-check" id="reset-ack"><input type="checkbox">我已核对以上内容，确认继续</label>
+    <output id="reset-problem" role="alert"></output>
+    <div class="buttons"><button id="reset-backup-now">备份个人设置…</button><button id="reset-cancel">取消</button><button id="reset-confirm" class="primary">确认恢复</button></div>
+  </dialog>
   <dialog id="manual">
     <div class="manual-heading" data-dialog-heading>
       <h2 id="manual-title">功能手册</h2>
@@ -822,6 +1123,10 @@
       <div class="manual-search">
         <input id="manual-search" type="text" placeholder="搜索手册全文" aria-label="搜索手册全文" autocomplete="off">
         <button type="button" id="manual-clear-search" aria-label="清除搜索" title="清除搜索" hidden>×</button>
+      </div>
+      <div class="manual-search-steps" role="group" aria-label="匹配结果导航">
+        <button type="button" id="manual-prev" aria-label="上一处" aria-keyshortcuts="Shift+Enter" title="上一处（Shift+Enter）" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V2m-5 5 5-5 5 5"/></svg></button>
+        <button type="button" id="manual-next" aria-label="下一处" aria-keyshortcuts="Enter" title="下一处（Enter）" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></button>
       </div>
       <span id="manual-search-count" role="status"></span>
     </div>
@@ -897,7 +1202,7 @@
       </div>
       <p id="shortcut-message" class="layout-help" role="status"></p>
       <div class="buttons shortcut-actions">
-        <button type="button" id="shortcut-reset">全部恢复默认</button>
+        <button type="button" id="shortcut-reset">恢复默认</button>
         <button type="button" id="shortcut-import">导入…</button>
         <button type="button" id="shortcut-export">导出…</button>
         <input type="file" id="shortcut-file" accept=".shupuskeys,.json" hidden>

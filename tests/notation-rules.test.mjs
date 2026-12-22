@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newScore, writeNote, openScore, notationDefaults, keyCaption, writtenKey, octaveOffsets} from '../dist/score.js';
+import {editablePart,mergePartEdit,ensurePartAnchors} from '../dist/linked-parts.js';
+import {notation} from '../dist/notation.js';
+import {engrave} from '../dist/engrave.js';
+import {scoreTones} from '../dist/playback.js';
+import {exportMusicXML} from '../dist/musicxml-export.js';
+import {builtinSymbols} from '../dist/custom-symbols.js';
+import {shortcutKeys} from '../dist/shortcuts.js';
+const project=()=>({...newScore(),rules:{...notationDefaults}});
+const read=s=>openScore(JSON.stringify(s));
+const render=s=>engrave(s,{at:0,lane:'S'},null).pages;
+const insert=(s,at,octave=4,alter=0,lane='S',value=96,dots=0)=>{
+  writeNote(s,{lane,at},[{degree:1,octave,alter}],value,dots);
+  return s.notes.find(n=>n.at===at&&n.lane===lane);
+};
+const cue=(s,at,lane='S')=>{
+  const {byLane,accidentals}=notation(s);
+  const t=byLane.get(lane).find(t=>t.at===at);
+  return [accidentals.signs.get(t)?.[0],!!accidentals.auxiliary.get(t)?.has(0)];
+};
+test('necessary, reminder and inherited signs stay distinct across voices, octaves and barlines',()=>{
+  const s=project();insert(s,0,4,1);insert(s,96,5);insert(s,192,5);insert(s,384,4);
+  assert.deepEqual(cue(s,0),[1,false]);assert.deepEqual(cue(s,96),[0,true]);assert.deepEqual(cue(s,192),[undefined,false]);
+  assert.deepEqual(cue(s,384),[0,true]);
+  s.rules.carry=true;
+  assert.deepEqual(cue(s,96),[0,false]);
+  s.notes[1].pitches[0].alter=1;
+  assert.deepEqual(cue(s,96),[1,true]);
+  insert(s,96,4,0,'A');s.rules.otherPitch=true;
+  assert.deepEqual(cue(s,96,'A'),[0,true]);
+  const midi=scoreTones(s).map(t=>t.midi);
+  s.rules.cueBracket='square';s.rules.cueSize=80;
+  assert.match(render(read(s)),/>\[<\/text>/);
+  delete s.rules;
+  assert.deepEqual(cue(read(s),96),[undefined,false]);
+  assert.deepEqual(scoreTones(s).map(t=>t.midi),midi);
+});
+test('spelling of the reference pitch, minor sixth and ordered part registers',()=>{
+ const s=project();s.rules.keyFormat='all';
+ assert.equal(keyCaption(s,{degree:1,fifths:1}),'1=G4/G3');
+ assert.equal(keyCaption(s,{degree:6,fifths:0}),'6=A4/A3');
+ assert.equal(writtenKey({degree:1,fifths:-7},3),'C♭4');
+ assert.equal(writtenKey({degree:1,fifths:0},4,'group'),'c¹');
+ s.rules.keyPosition='inline';assert.match(render(s),/1=C3/);
+});
+test('triply dotted notes, forced beats and percussion sustain retain a single attack',()=>{
+ const s=project();insert(s,0,4,0,'S',48,3);
+ assert.equal(notation(read(s)).byLane.get('S')[0].dots,3);
+ assert.match(exportMusicXML(s).xml,/<dot\/><dot\/><dot\/>/);
+ const n=insert(s,192,4,0,'S',192);n.splitBeats=true;
+ assert.equal(notation(s).links.length,1);
+ n.unpitched=true;n.pitches=[];
+ assert.equal(scoreTones(read(s)).filter(t=>t.percussion).length,1);
+ assert.match(exportMusicXML(s).xml,/<tied type="start"/);
+ assert.equal(exportMusicXML(s).xml.match(/<tie type="start"/g)?.length,1);
+ assert.doesNotMatch(render(s),/NaN|Infinity/);
+});
+test('multi-rest only spans visible silent measures, respects structural marks and preserves music',()=>{
+ const s=project();s.rules.collapsible=true;
+ assert.match(render(s),/4 小节休止/);
+ insert(s,384,4,0,'A');
+ assert.doesNotMatch(render(s),/4 小节休止/);
+ s.lanes[1].display='hide';
+ assert.match(render(s),/4 小节休止/);
+ s.boundaries={2:{style:'dashed'}};
+ const folded=render(read(s));assert.match(folded,/2 小节休止/);assert.doesNotMatch(folded,/4 小节休止/);
+ assert.equal(scoreTones(s).length,1);assert.equal(s.measures.length,4);
+});
+test('instrument transpose combines with octave marks without modifying written pitch',()=>{
+ const s=project();s.lanes[0].transpose=-2;
+ const n=insert(s,0);insert(s,96);
+ s.timeMarks=[{id:'oct',lane:'S',kind:'symbol',at:0,end:96,symbol:builtinSymbols.get('double-up')}];
+ assert.deepEqual(octaveOffsets(s,'S',96),[0]);
+ assert.deepEqual(scoreTones(read(s)).map(t=>t.midi),[58,70,58]);
+ s.timeMarks[0].appearance={playback:false};
+ assert.deepEqual(scoreTones(s).map(t=>t.midi),[58,58]);assert.equal(n.pitches[0].octave,4);
+ assert.match(exportMusicXML(s).xml,/<transpose><chromatic>-2<\/chromatic>/);
+ assert.match(render(s),/con 8va/);
+});
+test('arpeggio direction, lyric prefixes, slur use and micro-staccato survive project round trip',()=>{
+ const s=project(),n=insert(s,0),m=insert(s,96);
+ n.pitches.push({degree:5,octave:4,alter:0});
+ n.customMarks=[{...builtinSymbols.get('roll-down'),id:'roll1'}];
+ n.verses=[{number:1,text:'风',prefix:'（女）',brace:'open',rows:2},{number:2,text:'云'}];
+ n.staccato=true;s.spans=[{kind:'slur',use:'legato',from:n.id,to:m.id,lyricFlow:'each'}];
+ n.customMarks.push({...builtinSymbols.get('marcato'),id:'attack1'});
+ const doc=read(s), tones=scoreTones(doc);
+ assert.match(exportMusicXML(doc).xml,/<arpeggiate direction="down"/);
+ assert.match(exportMusicXML(doc).xml,/<strong-accent\/>/);
+ assert.equal(tones[0].midi,67);assert.ok(tones[0].end>70);assert.ok(tones[1].start>0);
+ assert.match(render(doc),/（女）/);assert.doesNotMatch(render(doc),/NaN|undefined|Infinity/);
+});
+test('removing the start of an X continuation restores a single attack on the remaining X',()=>{
+ const s=project();
+ writeNote(s,{lane:'S',at:0},[],96,0,true);
+ writeNote(s,{lane:'S',at:96},[],96,0,true);
+ s.notes.find(n=>n.at===96&&n.lane==='S').unpitchedContinuation=true;
+ const hits=s=>scoreTones(read(s)).filter(t=>t.percussion).map(t=>t.start);
+ assert.deepEqual(hits(s),[0]);
+ assert.equal(notation(s).links.length,1);
+ s.notes=s.notes.filter(n=>n.lane!=='S'||n.at!==0);
+ assert.deepEqual(hits(s),[96]);
+ assert.equal(notation(s).links.length,0);
+});
+test('a part can collapse rests on its own while transposition follows its instrument',()=>{
+ const s=project();ensurePartAnchors(s);
+ s.linkedParts=[{id:'one',name:'单簧管',lanes:['S']}];
+ const v=editablePart(s,s.linkedParts[0]);
+ v.rules.collapsible=true;v.lanes[0].transpose=-2;v.lanes[0].instrument='instrumental';
+ const master=read(mergePartEdit(s,'one',v));
+ assert.equal(master.rules.collapsible,false);
+ assert.equal(master.lanes.find(l=>l.id==='S').transpose,-2);
+ assert.equal(editablePart(master,master.linkedParts[0]).rules.collapsible,true);
+});
+test('physical shifted numeral and symbolic plus keep their intended command keys',()=>{
+ const event={shiftKey:true,getModifierState:()=>false};
+ assert.equal(shortcutKeys({...event,key:'!',code:'Digit1'})[0],'Shift+1');
+ assert.equal(shortcutKeys({...event,key:'+',code:'Equal',altKey:true})[0],'Alt++');
+});

@@ -6,7 +6,7 @@ import { readFile, readdir } from 'node:fs/promises';
 // `npm test` builds this file first. These checks guard the artifact users
 // actually download: if an inlining replacement stops matching, the build
 // silently emits a page that is either broken offline or blocked by its CSP.
-const bundle = await readFile(new URL('../数谱-简谱工作台-1.1.html', import.meta.url), 'utf8');
+const bundle = await readFile(new URL('../数谱-简谱工作台-1.2.0.html', import.meta.url), 'utf8');
 // HTML parsing normalizes line endings before checking inline CSP hashes.
 const normalize = text => text.replace(/\r\n?/g, '\n');
 const sha256 = text => createHash('sha256').update(normalize(text)).digest('base64');

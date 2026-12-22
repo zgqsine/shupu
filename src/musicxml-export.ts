@@ -1,4 +1,5 @@
-import { appearanceOf } from './engrave.js';
+import {exchangeDetails,reportTargets} from './exchange-review.js';
+import { appearanceOf } from './elements.js';
 import { connected, graceConnected, graceRhythm, notation } from './notation.js';
 import type { Token } from './notation.js';
 import { boundaryAt, breathShape, endsRepeat, EXTENSION_TEXT_FIELDS, noteVerses, pitchAtSound, QUARTER, rhythmFraction, sameKey, sound, startsRepeat, tick, tickEnd, tonicAt, tupletScale } from './score.js';
@@ -24,7 +25,7 @@ const names = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const semitones = [0, 2, 4, 5, 7, 9, 11];
 const mod = (value: number, base: number) => (value % base + base) % base;
 const values = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd', '64th', '128th'].flatMap((type, index) =>
-  [0, 1, 2].map(dots => ({ type, dots, length: 384 / 2 ** index * (2 - 2 ** -dots) })))
+  [0, 1, 2, 3].map(dots => ({ type, dots, length: 384 / 2 ** index * (2 - 2 ** -dots) })))
   .sort((a, b) => b.length - a.length);
 const dynamicNames = new Set(['p', 'pp', 'ppp', 'pppp', 'ppppp', 'pppppp', 'f', 'ff', 'fff', 'ffff', 'fffff', 'ffffff',
   'mp', 'mf', 'sf', 'sfp', 'sfpp', 'fp', 'rf', 'rfz', 'sfz', 'sffz', 'fz', 'n', 'pf', 'sfzp']);
@@ -55,6 +56,7 @@ export function exportMusicXML(score: Score) {
     if (span.toAt !== undefined) includeAnchor(span.toAt);
   }
   const warnings = new Set<string>();
+  const targets=exchangeDetails(score,false),warnAt=reportTargets(targets);
   let extensionDirections = 0;
   let graceSerial = 0;
   let chordSerial = 0;
@@ -125,6 +127,7 @@ export function exportMusicXML(score: Score) {
   const tremolos = new Map<string, { type: 'start' | 'stop'; strokes: number }>();
   const wedges = new Map<string, { at: number; xml: string; id?: string }[]>();
   let dynamicSerial = 0;
+  let noteDirectionSerial = 0;
   const active = new Map<string, { end: number; number: number }[]>();
   const assignNumber = (key: string, at: number, end: number) => {
     const used = (active.get(key) ?? []).filter(item => item.end >= at);
@@ -139,12 +142,16 @@ export function exportMusicXML(score: Score) {
   };
   for (const link of [...links].sort((a, b) => (a.fromAt ?? a.from.at) - (b.fromAt ?? b.from.at))) {
     const lane = link.from.note.lane;
-    if ((link.from.note.unpitched || link.to.note.unpitched) && ['tie', 'slide', 'tremolo'].includes(link.kind)) continue;
+    if ((link.from.note.placeholder || link.to.note.placeholder) && (link.kind === 'tie' || link.kind === 'slur')) continue;
+    if ((link.from.note.unpitched || link.to.note.unpitched) && ['slide', 'tremolo'].includes(link.kind)) continue;
     if (link.kind === 'tie' || link.kind === 'slur') {
       const slur = link.kind === 'slur';
       const number = slur ? ` number="${assignNumber(lane + ':slur', link.from.at, link.to.at)}"` : '';
       const name = slur ? 'slur' : 'tied';
-      append(outgoing, link.from.id, { xml: `<${name} type="start"${number}/>`, pitch: link.pitch });
+      const line=appearanceOf(score,link.source===undefined?{kind:'generated-tie',id:link.from.note.id,at:link.from.at,pitch:link.pitch!}:{kind:'span',index:link.source})?.arcLine;
+      if(line==='first'||line==='last')warnAt('半虚半实弧线按虚线导出。',link.source===undefined?{kind:'generated-tie',id:link.from.note.id,at:link.from.at,pitch:link.pitch!}:{kind:'span',index:link.source});
+      const pen=line?' line-type="'+(line==='dotted'?'dotted':'dashed')+'"':'';
+      append(outgoing, link.from.id, { xml: `<${name} type="start"${number}${pen}/>`, pitch: link.pitch });
       append(incoming, link.to.id, { xml: `<${name} type="stop"${number}/>`, pitch: link.targetPitch });
     } else if (link.kind === 'slide') {
       const number = assignNumber(lane + ':slide', link.from.at, link.to.at);
@@ -188,7 +195,7 @@ export function exportMusicXML(score: Score) {
         ? `<barline location="left">${startsRepeat(opening.style) ? '<bar-style>heavy-light</bar-style>' : ''}${
           openingFermata}${openingEndings.map(ending => endingTag(ending, 'start')).join('')}${startsRepeat(opening.style) ? '<repeat direction="forward"/>' : ''}</barline>` : '';
       const barStyle = endsRepeat(closing.style) ? 'light-heavy' : closing.appearance?.visible === false && !startsRepeat(closing.style)
-        ? 'none' : closing.style === 'final' ? 'light-heavy' : closing.style === 'double' ? 'light-light' : '';
+        ? 'none' : closing.style === 'final' ? 'light-heavy' : closing.style === 'double' ? 'light-light' : closing.style==='dashed'?'dashed':'';
       const right = barStyle || closingEndings.length || closingFermata
         ? `<barline location="right">${barStyle ? tag('bar-style', barStyle) : ''}${closingFermata}${closingEndings.map(ending => endingTag(ending, ending.open ? 'discontinue' : 'stop')).join('')}${
           endsRepeat(closing.style) ? `<repeat direction="backward" times="${1 + (closing.repeats ?? 0)}"${
@@ -199,7 +206,8 @@ export function exportMusicXML(score: Score) {
         !index || factor !== factors[index - 1] ? tag('divisions', QUARTER * factor) : '',
         !prior || !sameKey(prior.key, measure.key) || score.measures[index].key ? `<key${measure.keyHidden || measure.keyAppearance?.visible === false ? ' print-object="no"' : ''}>${tag('fifths', measure.key.fifths)}${tag('mode', measure.key.degree === 6 ? 'minor' : 'major')}</key>` : '',
         !prior || prior.meter !== measure.meter ? `<time${measure.meterHidden || measure.meterAppearance?.visible === false ? ' print-object="no"' : ''}>${tag('beats', measure.meter.groups.some(group => group > 1) ? measure.meter.groups.join('+') : measure.meter.numerator)}${tag('beat-type', measure.meter.denominator)}</time>` : '',
-        !index ? `<clef><sign>${main.octave <= 3 ? 'F' : 'G'}</sign><line>${main.octave <= 3 ? 4 : 2}</line></clef>` : ''
+        !index ? `<clef><sign>${main.octave <= 3 ? 'F' : 'G'}</sign><line>${main.octave <= 3 ? 4 : 2}</line></clef>` : '',
+      !index && main.transpose ? `<transpose>${tag('chromatic',main.transpose)}</transpose>` : ''
       ].join('');
       const print = opening.break ? `<print new-${opening.break === 'line' ? 'system' : 'page'}="yes"/>` : '';
       const length = measure.end - measure.start;
@@ -252,7 +260,7 @@ export function exportMusicXML(score: Score) {
           const hidden = appearanceOf(score, { kind: 'chord-symbol', id: symbol.id })?.visible === false;
           if (!chord) {
             body += `<direction id="${id}" placement="above"><direction-type><words${hidden ? ' print-object="no"' : ''}>${esc(symbol.text)}</words></direction-type>${offset}${tag('voice', voice)}</direction>`;
-            warnings.add('无法识别的和弦代号按说明文字导出。');
+            warnAt('无法识别的和弦代号按说明文字导出。',{kind:'chord-symbol',id:symbol.id});
             continue;
           }
           if (symbol.actual || chord.mode === 'degree' || chord.text !== symbol.text) chordLabels[id] = { text: symbol.text, actual: symbol.actual };
@@ -284,16 +292,33 @@ export function exportMusicXML(score: Score) {
         const directions: { at: number; xml: string; id?: string }[] = (wedges.get(lane.id) ?? []).filter(item =>
           (item.at >= measure.start && item.at < measure.end) || item.at === measure.end && index === measures.length - 1)
           .map(item => ({ at: item.at, xml: item.xml, id: item.id }));
+        const marks = (score.timeMarks ?? []).filter(mark => mark.lane === lane.id && mark.at >= measure.start &&
+          (mark.at < measure.end || mark.at === measure.end && index === measures.length - 1));
+        for (const mark of marks) {
+          if (mark.kind === 'dynamic') {
+            const words = mark.text.trim().split(/\s+/).filter(Boolean);
+            const content = words.every(word => dynamicNames.has(word)) ? words.map(word => `<${word}/>`).join('') : tag('other-dynamics', mark.text);
+            directions.push({ at: mark.at, xml: `<dynamics>${content}</dynamics>`,
+              id: `shupu-time-dynamic-${mark.appearance?.visible === false ? 'hidden' : 'shown'}${mark.appearance?.playback === false ? '-silent' : ''}-${++noteDirectionSerial}` });
+          } else if (mark.kind === 'symbol') directions.push({ at: mark.at, xml: tag('words', mark.symbol.text || mark.symbol.name) });
+          else if (mark.printable && mark.appearance?.visible !== false) directions.push({ at: mark.at, xml: tag('words', mark.text) });
+        }
         for (const token of tokens) if (!token.continuation) {
-          if (token.note.dynamic) {
+          const addMark = (field: 'dynamic' | 'text' | 'interNoteText' | 'rehearsal', xml: string) => {
+            const hidden = appearanceOf(score, { kind: 'mark', id: token.note.id, field })?.visible === false;
+            const tagged = hidden || field === 'interNoteText' || field === 'rehearsal';
+            const id = tagged ? ['shupu-mark', field, hidden ? 'hidden' : 'shown', ++noteDirectionSerial].join('-') : undefined;
+            directions.push({ at: token.at, xml, id });
+          };
+          if (token.note.dynamic && !marks.some(mark => mark.kind === 'dynamic' && mark.at === token.at)) {
             const words = token.note.dynamic.trim().split(/\s+/).filter(Boolean);
             const content = words.every(word => dynamicNames.has(word)) ? words.map(word => `<${word}/>`).join('') : tag('other-dynamics', token.note.dynamic);
-            directions.push({ at: token.at, xml: `<dynamics>${content}</dynamics>` });
+            addMark('dynamic', `<dynamics>${content}</dynamics>`);
           }
-          if (token.note.text) directions.push({ at: token.at, xml: tag('words', token.note.text) });
+          if (token.note.text) addMark('text', tag('words', token.note.text));
           for (const mark of token.note.customMarks ?? []) directions.push({ at: token.at, xml: tag('words', mark.text || mark.name) });
-          if (token.note.interNoteText) directions.push({ at: token.at, xml: tag('words', token.note.interNoteText) });
-          if (token.note.rehearsal) directions.push({ at: token.at, xml: tag('rehearsal', token.note.rehearsal) });
+          if (token.note.interNoteText) addMark('interNoteText', tag('words', token.note.interNoteText));
+          if (token.note.rehearsal) addMark('rehearsal', tag('rehearsal', token.note.rehearsal));
         }
         for (const token of tokens) for (const at of token.tail) {
           const extension = at - token.note.at;
@@ -318,7 +343,7 @@ export function exportMusicXML(score: Score) {
           while (start < end) {
             const value = values.find(entry => entry.length * scale <= end - start + 1e-7);
             if (!value) {
-              warnings.add(`${lane.name} · 第 ${measure.number} 小节有非常规书写时值，已保留其实际时长。`);
+              warnAt(`${lane.name} · 第 ${measure.number} 小节有非常规书写时值，已保留其实际时长。`,{kind:'pitch',id:token.note.id,at:token.at,index:0});
               written.push({ token, at: start, end, type: token.tuplet ? units[token.tuplet.unit] : undefined,
                 dots: 0, first: start === token.at, last: true, scale: token.tuplet ? (end - start) / token.tuplet.unit : undefined });
               break;
@@ -422,12 +447,13 @@ export function exportMusicXML(score: Score) {
             }
             const relation = (map: typeof outgoing) => (map.get(token.id) ?? [])
               .filter(item => item.pitch === undefined ? pitchIndex === 0 : item.pitch === pitchIndex).map(item => item.xml);
-            const stops = piece.first ? relation(incoming) : pitch ? ['<tied type="stop"/>'] : [];
+            const stops = piece.first ? relation(incoming) : pitch || token.note.unpitched ? ['<tied type="stop"/>'] : [];
             const starts = (piece.first ? relation(outgoing).filter(mark => !mark.startsWith('<tied')) : [])
-              .concat(piece.last ? relation(outgoing).filter(mark => mark.startsWith('<tied')) : pitch ? ['<tied type="start"/>'] : []);
+              .concat(piece.last ? relation(outgoing).filter(mark => mark.startsWith('<tied')) : pitch || token.note.unpitched ? ['<tied type="start"/>'] : []);
             const tie = (type: string, list: string[]) => list.some(item => item.startsWith('<tied')) ? `<tie type="${type}"/>` : '';
             const articulations = first && !pitchIndex ? [
-              token.note.staccato && '<staccato/>', token.note.accent && '<accent/>',
+              token.note.customMarks?.some(m => m.technique === 'marcato') && '<strong-accent/>',
+      token.note.staccato && '<staccato/>', token.note.accent && '<accent/>',
               token.note.tenuto && '<tenuto/>', token.note.breath && tag('breath-mark', breathShape(token.note.breath))
             ].filter(Boolean).join('') : '';
             let ornaments = '';
@@ -441,7 +467,8 @@ export function exportMusicXML(score: Score) {
                 if (value !== undefined) ornaments += `<accidental-mark placement="${side}">${accidentals[value + 3]}</accidental-mark>`;
             }
             if (pair && !pitchIndex) ornaments += `<tremolo type="${pair.type}">${pair.strokes}</tremolo>`;
-            const marks = [...stops, ...starts].join('') + (first && !pitchIndex && token.note.fermata ? '<fermata/>' : '')
+            const roll=first&&token.note.pitches.length>1&&token.note.customMarks?.find(m=>m.technique?.startsWith('roll-'));
+          const marks = (roll?'<arpeggiate direction="'+(roll.technique==='roll-up'?'up':'down')+'"/>':'')+[...stops, ...starts].join('') + (first && !pitchIndex && token.note.fermata ? '<fermata/>' : '')
               + (ornaments ? `<ornaments>${ornaments}</ornaments>` : '')
               + (articulations ? `<articulations>${articulations}</articulations>` : '') +
               (!pitchIndex ? tupletMarks.map(mark => mark.open).join('') + [...tupletMarks].reverse().map(mark => mark.close).join('') : '');
@@ -452,11 +479,8 @@ export function exportMusicXML(score: Score) {
               return `<lyric number="${verse.number}"${visible ? '' : ' print-object="no"'}>${
                 verse.text ? (syllabic ? tag('syllabic', syllabic) : '') + tag('text', verse.text) : ''}${verse.extend ? `<extend type="${verse.extend}"/>` : ''}</lyric>`;
             }).join('') : '';
-            const rhythmStop = token.note.unpitched && (!first || token.note.unpitchedContinuation) ? '<tie type="stop"/>' : '';
-            const rhythmStart = token.note.unpitched && (!piece.last || tickEnd(token) < tickEnd(token.note) ||
-              next?.token.note.unpitchedContinuation) ? '<tie type="start"/>' : '';
             body += `<note${visible ? '' : ' print-object="no"'}>${pitchIndex ? '<chord/>' : ''}${spelling}${
-              tag('duration', xmlTicks(piece.end - piece.at))}${tie('stop', stops)}${tie('start', starts)}${rhythmStop}${rhythmStart}${tag('voice', voice)}${
+              tag('duration', xmlTicks(piece.end - piece.at))}${tie('stop', stops)}${tie('start', starts)}${tag('voice', voice)}${
               pair && pairWritten ? tag('type', pairWritten) : piece.type ? tag('type', piece.type) : ''}${'<dot/>'.repeat(piece.dots)}${cautionary}${modification}${token.note.unpitched ? '<notehead>x</notehead>' : ''}${pitchIndex ? '' : beams}${
               marks ? `<notations>${marks}</notations>` : ''}${lyrics}</note>`;
           }
@@ -475,10 +499,10 @@ export function exportMusicXML(score: Score) {
     ...Object.values(score.boundaries ?? {}).map(boundary => boundary.appearance), ...(score.endings ?? []).map(ending => ending.appearance)];
   if (allAppearance.some(item => item?.placement) || Object.keys(score.columns ?? {}).length)
     warnings.add('手调的简谱位置保存在工程和 PDF 中。MusicXML 使用目标软件的布局。');
-  if (score.endings?.some(ending => ending.fromAt !== undefined || ending.toAt !== undefined))
-    warnings.add('小节内的房子按实际拍位导出。请在目标软件中核对它的端点和播放范围。');
+  score.endings?.forEach((ending,index)=>{if(ending.fromAt!==undefined||ending.toAt!==undefined)warnAt('小节内的房子按实际拍位导出。请在目标软件中核对它的端点和播放范围。',{kind:'ending',index});});
   if (allAppearance.some(item => item?.layout === false)) warnings.add('不参与排版的设置、简谱弧形及本软件的精确分页不能在其他软件中保证保留。');
-  if (allAppearance.some(item => item?.visible === false)) warnings.add('隐藏音符与歌词写入 MusicXML；其他隐藏记号可能在目标软件中显示，音乐元素不会删除。');
+  if (allAppearance.some(item => item?.visible === false)) warnings.add('隐藏音符与歌词写入 MusicXML。数谱可恢复带数谱标记 ID 的文字、力度和排练标记的隐藏状态；其他软件可能显示这些记号。');
+  if (score.notes.some(note => note.verses?.some(v => v.rhythm || v.align))) warnings.add('保留歌词原文，一音多字的分字节奏、字间距和歌词对齐设置不写入 MusicXML。');
   if (score.notes.some(note => note.lyricFlow) || score.spans.some(span => span.lyricFlow)) warnings.add('歌词导航是数谱的编辑设置，不写入 MusicXML。');
   const credits = [['composer', score.composer], ['credit', score.credit], ['lyricist', score.lyricist], ['arranger', score.arranger]]
     .filter(([, text]) => !!text).map(([type, text]) => `<creator type="${type}">${esc(text)}</creator>`).join('') +
@@ -490,14 +514,22 @@ export function exportMusicXML(score: Score) {
     Object.keys(chordLabels).length ? `<miscellaneous-field name="shupu-chord-labels">${esc(JSON.stringify(chordLabels))}</miscellaneous-field>` : '',
     tempoMarks.length || tempoLines.length ? `<miscellaneous-field name="shupu-tempo">${esc(JSON.stringify({ base: score.tempo, marks: tempoMarks, lineWordIds: 1, lines: tempoLines.map(line => ({ ...line, lane: line.lane && importedLaneId.get(line.lane) })) }))}</miscellaneous-field>` : ''].join('');
   const details = metadata ? `<miscellaneous>${metadata}</miscellaneous>` : '';
-  if (score.notes.some(note => note.customMarks?.length)) warnings.add('民乐与自定义图形符号在 MusicXML 中以文字表示。');
-  if (tempoLines.length) warnings.add('渐快渐慢的播放速度按若干时间点写入 MusicXML。数谱重新导入时恢复连续渐变。');
+  if (score.notes.some(note => note.customMarks?.length) || score.timeMarks?.some(mark => mark.kind === 'symbol'))
+    {
+      const notice='民乐与自定义图形只导出名称或文字，自定义线不保留终点。';
+      for(const n of score.notes)for(const mark of n.customMarks??[])warnAt(notice,{kind:'custom-symbol',note:n.id,id:mark.id});
+      for(const mark of score.timeMarks??[])if(mark.kind==='symbol')warnAt(notice,{kind:'time-mark',id:mark.id});
+    }
+
+  for(const text of targets.keys())warnings.add(text);
+  if (score.timeMarks?.some(mark => mark.kind === 'comment' && mark.printable && mark.appearance?.visible === false))
+    warnings.add('已略过隐藏的可打印批注。');
   if (extensionDirections) warnings.add('增时线文字按实际拍位写入；其他软件可能显示在所属音符附近。保留方向记号的 ID 后，数谱可识别原来的文字类型与挂载位置。');
   return {
     xml: `<?xml version="1.0" encoding="UTF-8"?>\n${extensionDirections ? '<!-- Choral Jianpu extension-text IDs preserve the mark kind and side; the MusicXML offset gives its beat. -->\n' : ''}<score-partwise version="4.0">\n<work>${tag('work-title', score.title)}</work>${
       tag('movement-title', score.title)}${credits || details ? `<identification>${credits}${details}</identification>` : ''}${
       score.subtitle ? `<credit page="1"><credit-type>subtitle</credit-type>${tag('credit-words', score.subtitle)}</credit>` : ''}\n<part-list>${
       parts.map((part, index) => `<score-part id="P${index + 1}">${tag('part-name', part.name)}${part.shortName ? tag('part-abbreviation', part.shortName) : ''}</score-part>`).join('')}</part-list>\n${content}\n</score-partwise>\n`,
-    warnings: [...warnings]
+    details:targets, warnings: [...warnings]
   };
 }

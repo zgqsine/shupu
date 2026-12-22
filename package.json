@@ -1,10 +1,13 @@
 {
   "name": "shupu",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "main": "desktop.cjs",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "build": "tsc && node bundle.mjs",
     "desktop:install": "install-electron",
@@ -13,7 +16,7 @@
     "test": "npm run build && node --test tests/*.test.mjs"
   },
   "devDependencies": {
-    "electron": "45.3.4",
+    "electron": "45.8.2",
     "typescript": "~5.9.3"
   },
   "dependencies": {

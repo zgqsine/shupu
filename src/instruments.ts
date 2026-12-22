@@ -24,7 +24,14 @@ export function knownSound(id?: string): SoundChoice | undefined {
   const instrument = instruments.find(item => item.id === id);
   return instrument ? instrumentChoice(instrument) : library.get(id);
 }
-export const defaultChoir = (name: string) => /女高|女中|女低|男高|男中|男低|合唱|soprano|alto|tenor|bass|choir/i.test(name);
+export function defaultChoir(name: string) {
+  const label = name.normalize('NFKC').trim().replace(/([a-z])(?=\d)/gi, '$1 ');
+  if (/萨克斯|吉他|贝司|提琴|长号|大号|长笛|单簧管|黑管|竖笛|口琴|钢琴|管风琴|鼓|\b(?:sax(?:ophone)?|clarinet|recorder|flute|trombone|tuba|guitar|viol(?:in|a|oncello)?|cello|piano|organ|drum)\b|\b(?:double|electric|acoustic|synth|upright|contrabass)\s+bass\b/i.test(label)) return false;
+  return /女高|女中|女低|男高|男中|男低|合唱|人声|童声|女声|男声|和声|声乐|領唱|领唱|獨唱|独唱/.test(label) ||
+    /\b(?:sopranos?|mezzo|contraltos?|altos?|counter[ -]?tenors?|tenors?|baritones?|bass(?:es)?|bass[oi]|choirs?|chorus|chorale|vocals?|voices?|a[ -]?cappella|soprani|contralti|tenori|barytons?|barítonos?|bajos?)\b/i.test(label) ||
+    /^(?:(?:S|M[SZ]|A|CT|T|Bar|Bari|B)(?:[.\s_-]*[1-9]|[.\s_-]+(?:I{1,3}|IV))?\.?|SATB|SSAA|TTBB)$/i.test(label) ||
+    /^(?:sop|alt|ten|bar|bari|bas)[.\s_-]*[1-9]\d*$/i.test(label);
+}
 
 function invalid(): never { throw Error('无法读取此 SoundFont。请选择包含 PCM 采样和预设的 SF2 文件。'); }
 
@@ -108,6 +115,12 @@ function parseSoundFont(data: ArrayBuffer, name: string, builtIn = false) {
   return presets;
 }
 
+export function clearImportedSounds() { library.clear(); }
+export function bankKey(data:ArrayBuffer,name:string) {
+  const [first]=parseSoundFont(data,name);
+  if(!first)throw Error('音色库中没有可用的音色。');
+  return first.id.split(':').slice(0,3).join(':');
+}
 export function addSoundFont(data: ArrayBuffer, name: string) {
   const presets = parseSoundFont(data, name);
   for (const preset of presets) library.set(preset.id, preset);

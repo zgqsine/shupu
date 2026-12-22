@@ -1,5 +1,7 @@
-import { measureTable, noteVerses, openScore, removeLanes, setBoundaryBreak, tick, uid } from './score.js';
+import { mapAppearanceKey } from './element-keys.js';
+import { reanchorRests, measureTable, noteVerses, openScore, removeLanes, setBoundaryBreak, tick, uid } from './score.js';
 import type { Appearance, Boundary, Lane, Measure, Note, Score, TempoLine } from './score.js';
+import { placeTempoLine, setTempoLinePlayback } from './tempo.js';
 import type { LineRule } from './line-layout.js';
 
 export interface LinkedPart {
@@ -19,7 +21,10 @@ function legacyPart(score: Score, part: LinkedPart) {
   const view = structuredClone(score);
   delete view.linkedParts;
   const lanes = new Set(part.lanes);
-  removeLanes(view, new Set(view.lanes.filter(lane => !lanes.has(lane.parent ?? lane.id)).map(lane => lane.id)));
+  const excluded = new Set(view.lanes.filter(lane => !lanes.has(lane.parent ?? lane.id)).map(lane => lane.id));
+  // A part omits other staves. It must not inherit their beat-attached objects on its first staff.
+  view.pageObjects = view.pageObjects?.filter(item => item.mode !== 'beat' || !item.lane || !excluded.has(item.lane));
+  removeLanes(view, excluded);
   for (const lane of view.lanes) lane.display = 'show';
   view.scalePercent = part.scalePercent ?? view.scalePercent;
   view.lineRule = part.lineRule;
@@ -36,17 +41,18 @@ function legacyPart(score: Score, part: LinkedPart) {
   return view;
 }
 
-const styles = ['spacing', 'justifyBottom', 'scalePercent', 'measureNumbers', 'brackets', 'pageLayouts',
-  'lineRule', 'titleSignatures', 'textStyles', 'engravingStyle', 'paper', 'folio'] as const;
-const measureFields = ['system', 'meterHidden', 'keyHidden', 'keyAppearance', 'meterAppearance', 'numberDisplay',
+const styles = ['rules', 'spacing', 'justifyBottom', 'scalePercent', 'measureNumbers', 'brackets', 'pageLayouts',
+  'lineRule', 'titleSignatures', 'textStyles', 'engravingStyle', 'paper', 'folio', 'pageObjects', 'layoutGaps'] as const;
+const measureFields = ['foldSettings','keyStyle','caution','system', 'meterHidden', 'keyHidden', 'keyAppearance', 'meterAppearance', 'numberDisplay',
   'numberAppearance', 'layout', 'localNames', 'highlights', 'keepWithNext', 'lockLineEnd', 'lineSection'] as const;
-const laneFields = ['octave', 'displayOctave', 'display', 'nameText', 'shortNameText', 'sharedNamePlacement'] as const;
-const boundaryFields = ['appearance', 'break', 'breakAppearance', 'fermataAppearance'] as const;
+const laneFields = ['octave', 'displayOctave', 'display', 'nameText', 'shortNameText', 'sharedNamePlacement','fullPlacement','shortPlacement','groupLabel','hideName','hideShortName'] as const;
+const boundaryFields = ['segments','appearance', 'break', 'breakAppearance', 'fermataAppearance'] as const;
 const lineFields = ['dashVisible', 'dashLayout', 'appearance'] as const;
 
 type PartPresentation = {
   version: 1;
   order?: string[];
+  objectsStored?: boolean;
   style: Pick<Score, typeof styles[number]>;
   measures: Record<string, Pick<Measure, typeof measureFields[number]>>;
   boundaries: Record<string, Pick<Boundary, typeof boundaryFields[number]>>;
@@ -97,25 +103,7 @@ function anchors(score: Score) {
   return { boundary, boundaryIndex, at, position };
 }
 
-function mapAppearanceKey<T, U>(key: string, time: (value: T) => unknown, bar: (value: U) => unknown) {
-  const fields = JSON.parse(key);
-  if (!Array.isArray(fields)) return;
-  let converted: unknown;
-  if (['pitch', 'extension', 'generated-tie', 'divisi-brace', 'lane-name'].includes(fields[0])) {
-    if (fields[0] === 'lane-name' && fields[3] === 'name') return key;
-    converted = time(fields[2]);
-    if (converted === undefined) return;
-    fields[2] = converted;
-  } else if (['staff-guide', 'staff-bracket'].includes(fields[0])) {
-    const slot = fields[0] === 'staff-bracket' ? 2 : 1;
-    converted = bar(fields[slot]);
-    if (converted === undefined || converted === -1) return;
-    fields[slot] = converted;
-  }
-  return JSON.stringify(fields);
-}
-
-const appearanceCollections = ['spans', 'endings', 'tempoMarks'] as const;
+const appearanceCollections = ['spans', 'endings', 'tempoMarks', 'timeMarks'] as const;
 function identityRecords(score: Score) {
   return appearanceCollections.flatMap(group => (score[group] ?? []).flatMap(item => item.id ? [[group + ':' + item.id, item] as const] : []));
 }
@@ -126,7 +114,7 @@ export function capturePartPresentation(score: Score): PartPresentation {
   const entries = <T>(pairs: [string | undefined, T][]) =>
     Object.fromEntries(pairs.flatMap(([key, value]) => key === undefined || value === undefined ? [] : [[key, value]]));
   return structuredClone({
-    version: 1, style, order: score.lanes.map(lane => lane.id),
+    version: 1, style, objectsStored: true, order: score.lanes.map(lane => lane.id),
     measures: entries(score.measures.map((bar, i) => [map.boundary(i), pick(bar, measureFields)])),
     boundaries: entries(Object.entries(score.boundaries ?? {}).map(([i, item]) => [map.boundary(Number(i)), pick(item, boundaryFields)])),
     lanes: entries(score.lanes.map(lane => [lane.id, pick(lane, laneFields)])),
@@ -143,7 +131,9 @@ export function capturePartPresentation(score: Score): PartPresentation {
 
 function applyPresentation(view: Score, presentation: PartPresentation) {
   const map = anchors(view);
-  apply(view, presentation.style, styles);
+  const inherited = { pageObjects: view.pageObjects, layoutGaps: view.layoutGaps };
+  apply(view, { rules: view.rules, ...presentation.style }, styles);
+  if (!presentation.objectsStored) Object.assign(view, inherited);
   for (const [i, bar] of view.measures.entries()) apply(bar, presentation.measures[map.boundary(i)], measureFields);
   for (let i = 0; i <= view.measures.length; i++) {
     const content = view.boundaries?.[i], look = presentation.boundaries[map.boundary(i)];
@@ -170,6 +160,7 @@ function applyPresentation(view: Score, presentation: PartPresentation) {
     const rewritten = mapAppearanceKey(key, map.position, map.boundaryIndex);
     return rewritten ? [[rewritten, value]] : [];
   }));
+  reanchorRests(view);
   view.columns = Object.fromEntries(Object.entries(presentation.columns).flatMap(([key, value]) => {
     const at = map.position(key);
     return at === undefined ? [] : [[at, value]];
@@ -198,7 +189,10 @@ export function partScore(score: Score, part: LinkedPart) {
     if (part.showLyrics === false) { delete note.lyric; delete note.verses; }
     if (part.showDynamics === false) delete note.dynamic;
   }
-  if (part.showDynamics === false) view.spans = view.spans.filter(span => span.kind !== 'crescendo' && span.kind !== 'diminuendo');
+  if (part.showDynamics === false) {
+    view.spans = view.spans.filter(span => span.kind !== 'crescendo' && span.kind !== 'diminuendo');
+    view.timeMarks = view.timeMarks?.filter(mark => mark.kind !== 'dynamic');
+  }
   return view;
 }
 
@@ -221,6 +215,8 @@ export function independentPart(score: Score, part: LinkedPart) {
   }
   if (part.showDynamics === false) for (const span of view.spans)
     if (span.kind === 'crescendo' || span.kind === 'diminuendo') span.appearance = { ...span.appearance, ...hidden };
+  if (part.showDynamics === false) for (const mark of view.timeMarks ?? [])
+    if (mark.kind === 'dynamic') mark.appearance = { ...mark.appearance, ...hidden };
   return view;
 }
 
@@ -232,6 +228,7 @@ function withLooks<T, K extends keyof T>(after: T, previous: T | undefined, keys
 
 export function mergePartEdit(master: Score, partId: string, view: Score): Score {
   const result = structuredClone(master);
+  result.output=view.output;
   const part = result.linkedParts!.find(item => item.id === partId)!;
   const roots = new Set(part.lanes);
   const includes = (lane: Lane) => roots.has(lane.parent ?? lane.id);
@@ -250,7 +247,8 @@ export function mergePartEdit(master: Score, partId: string, view: Score): Score
   const laneById = new Map(view.lanes.map(lane => [lane.id, lane]));
   result.lanes = result.lanes.map(lane => {
     const edited = laneById.get(lane.id);
-    return edited ? { ...lane, name: edited.name, shortName: edited.shortName, playbackSound: edited.playbackSound } : lane;
+    return edited ? { ...lane, name: edited.name, shortName: edited.shortName, playbackSound: edited.playbackSound, mix:edited.mix,
+      transpose: edited.transpose, pitchRange:edited.pitchRange, instrument: edited.instrument, fullNoteVolume: edited.fullNoteVolume } : lane;
   });
   const originalNotes = new Map(result.notes.map(note => [note.id, note]));
   const partNotes = new Set(result.notes.filter(note => lanes.has(note.lane)).map(note => note.id));
@@ -275,9 +273,28 @@ export function mergePartEdit(master: Score, partId: string, view: Score): Score
   result.spans = combine(result.spans, view.spans, ['appearance'], span => partNotes.has(span.from) && partNotes.has(span.to));
   result.tuplets = combine(result.tuplets ?? [], view.tuplets ?? [], [], group => lanes.has(group.lane));
   result.chordSymbols = combine(result.chordSymbols ?? [], view.chordSymbols ?? [], [], item => lanes.has(item.lane));
+  result.timeMarks = combine(result.timeMarks ?? [], (view.timeMarks ?? []).map(item => {
+    const original = item.kind === 'comment' && item.scope === 'score' && result.timeMarks?.find(mark => mark.id === item.id);
+    return original ? { ...item, lane: original.lane } : item;
+  }), ['appearance'], item => lanes.has(item.lane) || item.kind === 'comment' && item.scope === 'score');
   result.endings = combine(result.endings ?? [], view.endings ?? [], ['appearance']);
   result.tempoMarks = combine(result.tempoMarks ?? [], view.tempoMarks ?? [], ['appearance']);
-  result.tempoLines = combine(result.tempoLines ?? [], view.tempoLines ?? [], lineFields);
+  const priorLines = new Map((result.tempoLines ?? []).map(line => [line.id, line]));
+  result.tempoLines = combine(result.tempoLines ?? [], view.tempoLines ?? [], lineFields, line => !line.lane || lanes.has(line.lane));
+  // A part cannot see tempo changes on other staves. Reconcile only new or edited lines.
+  const existing: TempoLine[] = [], added: TempoLine[] = [];
+  for (const line of result.tempoLines) (priorLines.has(line.id) ? existing : added).push(line);
+  result.tempoLines = existing;
+  for (const line of existing) {
+    const before = priorLines.get(line.id)!;
+    if (line.playback !== false && (before.playback === false || before.from !== line.from || before.to !== line.to))
+      setTempoLinePlayback(result, line, true);
+  }
+  for (const line of added) {
+    placeTempoLine(result, line);
+    const local = view.tempoLines?.find(other => other.id === line.id);
+    if (local) { local.playback = line.playback; local.autoMuted = line.autoMuted; }
+  }
   for (const key of ['title', 'subtitle', 'credit', 'composer', 'lyricist', 'arranger', 'copyright', 'tempo'] as const)
     Object.assign(result, { [key]: view[key] });
   for (const [i, bar] of result.measures.entries()) {

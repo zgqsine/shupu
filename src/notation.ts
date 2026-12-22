@@ -1,4 +1,4 @@
-import { beatStarts, dotted, measureTable, pitchAtSound, QUARTER, sound, tick, tickEnd, tonicAt, tupletScale, VALUES } from './score.js';
+import { notationDefaults, continuesRhythm, signKey, beatStarts, dotted, measureAt, measureTable, pitchAtSound, QUARTER, sound, tick, tickEnd, tonicAt, tupletScale, VALUES } from './score.js';
 import type { GraceNote, Meter, Note, Pitch, RhythmAlignment, Score, Span, Tuplet } from './score.js';
 
 export function graceRhythm(notes: GraceNote[], meter: Meter) {
@@ -21,6 +21,7 @@ export function graceConnected(first: ReturnType<typeof graceRhythm>[number] | u
     case 'one': return level <= 1;
     case 'two': return level <= 2;
     case 'three': return level <= 3;
+    case 'four': return level <= 4;
     case 'join': return true;
     default: return first.beat === second.beat;
   }
@@ -31,20 +32,22 @@ export interface Token {
   tail: number[]; measure: number; beat: number; exact: boolean;
   written?: number; tuplet?: Tuplet;
 }
-export interface Link {
+export interface Link { use?:Span["use"];
   from: Token; to: Token; pitch?: number; targetPitch?: number; kind: Span['kind']; short: boolean; source?: number;
   fromAt?: number; toAt?: number; strokes?: number;
 }
 
 const shortValues = [...VALUES.filter(value => value <= QUARTER), 3]
-  .flatMap(value => [0, 1, 2].map(dots => ({
+  .flatMap(value => [0, 1, 2, 3].map(dots => ({
     length: dotted(value, dots), bars: Math.log2(QUARTER / value), dots
   }))).sort((first, second) => second.length - first.length);
 
 export function displayedDuration(token: Token) {
   if (!token.tail.length) return { value: QUARTER / 2 ** token.bars, dots: token.dots };
-  if (token.tail.length === 2) return { value: QUARTER * 2, dots: 1 };
-  return { value: token.written ?? token.length, dots: 0 };
+  if (token.written !== undefined) return { value: token.written, dots: 0 };
+  const exact = VALUES.flatMap(value => [0, 1, 2, 3].map(dots => ({ value, dots, length: dotted(value, dots) })))
+    .find(item => Math.abs(item.length - token.length) < 1e-7);
+  return exact ? { value: exact.value, dots: exact.dots } : { value: token.length, dots: 0 };
 }
 
 export function rhythmAlignment(score: Score, measure: ReturnType<typeof measureTable>[number], token: Token, at = token.at): RhythmAlignment {
@@ -110,8 +113,9 @@ export function notation(score: Score) {
     const pieces: Token[] = [];
     let at = note.at;
     const end = tickEnd(note);
+    const rest = !note.pitches.length && !note.unpitched && !note.placeholder;
     while (at < end) {
-      const measure = measures.find(item => at >= item.start && at < item.end)!;
+      const measure = measureAt(measures, at)!;
       const grid = beats[measure.index];
       const limit = Math.min(end, measure.end, divisionCuts.get(parents.get(note.lane)!)?.find(cut => cut > at) ?? Infinity);
       const nextBeat = grid.find(beat => beat > at) ?? measure.end;
@@ -120,12 +124,12 @@ export function notation(score: Score) {
       const ancestors = new Set(inside.map(group => group.parent));
       const tuplet = inside.find(group => !ancestors.has(group.id));
       const nextGroup = Math.min(...relevant.filter(group => group.at > at && group.at < limit).map(group => group.at));
-      const stop = Math.min(limit, tuplet ? tickEnd(tuplet) : Infinity, nextGroup);
+      const stop = Math.min(note.splitBeats && !tuplet ? nextBeat : limit, limit, tuplet ? tickEnd(tuplet) : Infinity, nextGroup);
       const remaining = tick(stop - at);
       const scale = tupletScale(tuplet);
       const allowance = remaining / scale;
-      const maxLength = at === note.at && note.length > dotted(QUARTER, 2) && !grid.includes(at)
-        ? Math.min(remaining, nextBeat - at) : !note.pitches.length && !note.unpitched
+      const maxLength = at === note.at && note.length > dotted(QUARTER, 3) && !grid.includes(at)
+        ? Math.min(remaining, nextBeat - at) : rest
           ? Math.min(remaining, nextBeat - at) : remaining;
       const candidates = shortValues.filter(value => value.length <= (tuplet ? allowance + 1e-6 : maxLength));
       const preferred = at === note.at && note.value !== undefined && note.value <= QUARTER
@@ -139,16 +143,16 @@ export function notation(score: Score) {
             candidate.length === dotted(note.value!, note.dots ?? 0)) ?? picked;
         const local = (at - tuplet.at) / scale;
         const onBeat = Math.abs(local - Math.round(local / QUARTER) * QUARTER) < 1e-6;
-        if ((note.pitches.length || note.unpitched) && onBeat && allowance >= QUARTER * 2 - 1e-6) {
+        if (!rest && onBeat && allowance >= QUARTER * 2 - 1e-6) {
           const steps = Math.floor((allowance + 1e-6) / QUARTER);
           for (let step = 1; step < steps; step++) tail.push(tick(at + step * QUARTER * scale));
           picked = { length: steps * QUARTER, bars: 0, dots: 0 };
         }
-      } else if (!preferred && (note.pitches.length || note.unpitched) && grid.includes(at)) {
-        for (let tick = at + QUARTER; tick + QUARTER <= limit && grid.includes(tick); tick += QUARTER)
+      } else if (!preferred && !rest && grid.includes(at)) {
+        for (let tick = at + QUARTER; tick + QUARTER <= stop && grid.includes(tick); tick += QUARTER)
           tail.push(tick);
         if (tail.length) picked = { length: QUARTER * (tail.length + 1), bars: 0, dots: 0 };
-        else if (remaining > dotted(QUARTER, 2))
+        else if (remaining > dotted(QUARTER, 3))
           picked = candidates.find(candidate => candidate.length <= nextBeat - at);
       }
       const duration = picked ? picked.length * scale : tuplet ? remaining : maxLength;
@@ -156,13 +160,13 @@ export function notation(score: Score) {
       const token = {
         id: note.id + ':' + at, note, at, length: actual || remaining, bars: picked?.bars ?? 0,
         dots: picked?.dots ?? 0, continuation: at > note.at, tail, measure: measure.index,
-        beat: tuplet?.at ?? grid.filter(beat => beat <= at).at(-1) ?? measure.start, exact: !!picked,
+        beat: tuplet?.at ?? (measure.meter.numerator === 3 && measure.meter.denominator === 8 && measure.meter.groups.length === 3 ? measure.start : grid.filter(beat => beat <= at).at(-1) ?? measure.start), exact: !!picked,
         written: tuplet ? picked?.length ?? allowance : undefined, tuplet
       };
-      if (pieces.length) note.pitches.forEach((_, pitch) => links.push({
+      if (pieces.length) for (const pitch of note.placeholder || note.unpitched ? [0] : note.pitches.keys()) links.push({
         from: pieces.at(-1)!, to: token, pitch, targetPitch: pitch, kind: 'tie',
         short: pieces.at(-1)!.tail.length === 0
-      }));
+      });
       pieces.push(token);
       tokens.push(token);
       byLane.get(note.lane)!.push(token);
@@ -171,6 +175,7 @@ export function notation(score: Score) {
     byNote.set(note.id, pieces);
   }
   for (const lane of byLane.values()) lane.sort((first, second) => first.at - second.at);
+  const writtenTieTargets = new Set(score.spans.filter(span => span.kind === 'tie').map(span => span.to));
   for (const [source, span] of score.spans.entries()) {
     const fromPieces = byNote.get(span.from);
     const toPieces = byNote.get(span.to);
@@ -180,12 +185,18 @@ export function notation(score: Score) {
     const lane = byLane.get(from.note.lane)!;
     links.push({ ...span, source, from, to, short: lane[lane.indexOf(from) + 1] === to && !from.tail.length });
   }
+  for (const lane of byLane.values()) for (const [i, to] of lane.entries()) {
+    if (to.continuation || !(to.note.placeholderContinuation||to.note.unpitchedContinuation) || writtenTieTargets.has(to.note.id)) continue;
+    const from = lane[i - 1];
+    if (continuesRhythm(from?.note, to.note))
+      links.push({ from, to, kind: 'tie', pitch: 0, targetPitch: 0, short: !from.tail.length });
+  }
   return { measures, tokens, links, byLane, accidentals: accidentalContext(score, measures, byLane, links) };
 }
 
-export function pitchInMeasure(score: Score, token: Token, tonic: number, pitch: Pitch) {
+export function pitchInMeasure(score: Score, token: Token, tonic: number, pitch: Pitch, table?: ReturnType<typeof measureTable>) {
   if (token.note.at === token.at) return pitch;
-  const original = tonicAt(score, token.note.at);
+  const original = tonicAt(score, token.note.at, table);
   return original === tonic ? pitch : pitchAtSound(sound(pitch, original), tonic);
 }
 
@@ -200,49 +211,92 @@ function accidentalContext(score: Score, measures: ReturnType<typeof measureTabl
     pitches.add(link.targetPitch ?? 0);
     ties.set(link.to, pitches);
   }
+  const auxiliary=new Map<Token,Set<number>>();
+  const rules=score.rules??{...notationDefaults,carry:true,inheritedSign:false};
+  const all = new Map<number,Token[]>();
+  if(rules && (rules.otherPitch||rules.otherCross||rules.prevOther||rules.prevOtherCross))
+    for(const list of byLane.values()) for(const t of list) {
+      const bucket=all.get(t.measure)??[]; bucket.push(t);all.set(t.measure,bucket);
+    }
   const signs = new Map<Token, (number | undefined)[]>();
   const graces = new Map<GraceNote, (number | undefined)[]>();
   const before = new Map<Token, ReadonlyMap<number, number | null>>();
   for (const tokens of byLane.values()) {
     let bar = -1;
+    let current=new Map<number,number>(), prior=new Map<number,number>();
+    const seen=new Map<number,number>();
+    const altered=(history:Map<number,number>,degree:number,octave:number,same:boolean,cross:boolean)=>{
+      for(const [k,alter] of history) if(alter && k%10===degree && (k===octave*10+degree?same:cross)) return true;
+      return false;
+    };
     let state = new Map<number, number | null>();
     for (const token of tokens) {
-      if (bar !== token.measure) { bar = token.measure; state = new Map(); }
+      if (bar !== token.measure) { prior=bar===token.measure-1 && bar>=0 && measures[bar].tonic===measures[token.measure].tonic?current:new Map();
+        current=new Map(); seen.clear();bar = token.measure; state = new Map(); }
       before.set(token, state);
-      const scan = (sounding: { pitch: Pitch; courtesy?: boolean; tied?: boolean; continuation?: boolean }[]) => {
+      const scan = (sounding: { pitch: Pitch; courtesy?: boolean; tied?: boolean; continuation?: boolean }[], grace = false) => {
         if (!sounding.length) return [];
         const pitches = new Map<number, Set<number>>();
         for (const { pitch } of sounding) {
-          const alterations = pitches.get(pitch.degree) ?? new Set<number>();
+          const alterations = pitches.get(signKey(score,pitch.degree,pitch.octave)) ?? new Set<number>();
           alterations.add(pitch.alter);
-          pitches.set(pitch.degree, alterations);
+          pitches.set(signKey(score,pitch.degree,pitch.octave), alterations);
         }
         const next = new Map(state);
-        const printed = sounding.map(({ pitch, courtesy, tied, continuation }) => {
-          const conflict = pitches.get(pitch.degree)!.size > 1;
-          const previous = state.has(pitch.degree) ? state.get(pitch.degree) : 0;
-          if (!tied) next.set(pitch.degree, conflict ? null : pitch.alter);
+        const printed = sounding.map(({ pitch, courtesy, tied, continuation },index) => {
+          const key=signKey(score,pitch.degree,pitch.octave), exact=pitch.octave*10+pitch.degree;
+          const conflict = pitches.get(signKey(score,pitch.degree,pitch.octave))!.size > 1;
+          const previous = state.has(key) ? state.get(key) : 0;
+          let remind=false;
+          if(!tied) {
+            next.set(key, conflict ? null : pitch.alter);
+            if(rules && !conflict && pitch.alter===previous) {
+              if(pitch.alter) remind=rules.carry && rules.inheritedSign && current.get(exact)!==pitch.alter;
+              else {
+                const since=seen.get(exact)??-1;
+                remind=since<0 && (rules.otherOct && altered(current,pitch.degree,pitch.octave,false,true)
+                  || altered(prior,pitch.degree,pitch.octave,rules.prevPitch,rules.prevOct));
+                for(const m of [bar,bar-1]) {
+                  const old=m<bar;
+                  if(remind||m<0||old&&(since>=0||measures[m].tonic!==measures[bar].tonic)) continue;
+                  const others=new Map<string,number>();
+                  for(const t of all.get(m)??[]) if(t.note.lane!==token.note.lane && t.at<=token.at && t.at>since)
+                    for(const p of t.note.pitches) if(p.degree===pitch.degree && (p.octave===pitch.octave?
+                      old?rules.prevOther:rules.otherPitch:old?rules.prevOtherCross:rules.otherCross))
+                      others.set(t.note.lane+'/'+p.octave,p.alter);
+                  remind=[...others.values()].some(Boolean);
+                }
+              }
+            }
+            if(pitch.alter && current.get(exact)!==pitch.alter)
+              for(const k of seen.keys()) if(k%10===pitch.degree) seen.delete(k);
+            current.set(exact,pitch.alter); seen.set(exact,token.at);
+          }
+          if(!grace && (remind || courtesy) && !tied && !conflict && previous===pitch.alter && !pitch.natural && pitch.signStyle!=='show') {
+            const set=auxiliary.get(token)??new Set<number>();set.add(index);auxiliary.set(token,set);
+          }
           if (pitch.signStyle === 'hide') return undefined;
-          return courtesy || !continuation && (pitch.signStyle === 'show' || pitch.natural) ||
+          return remind || courtesy || !continuation && (pitch.signStyle === 'show' || pitch.natural) ||
             !tied && (conflict || pitch.alter !== previous) ? pitch.alter : undefined;
         });
         state = next;
         return printed;
       };
       const scanGrace = (event: GraceNote) => graces.set(event, scan(event.pitches.map(pitch =>
-        ({ pitch: pitchInMeasure(score, token, measures[bar].tonic, pitch), courtesy: pitch.courtesy }))));
+        ({ pitch: pitchInMeasure(score, token, measures[bar].tonic, pitch, measures), courtesy: pitch.courtesy })), true));
       if (!token.continuation) token.note.grace?.before?.notes.forEach(scanGrace);
       if (!token.continuation) edit?.(token.note, state);
       signs.set(token, scan((token.note.unpitched ? [] : token.note.pitches).map((pitch, index) =>
-        ({ pitch: pitchInMeasure(score, token, measures[bar].tonic, pitch), courtesy: !token.continuation && pitch.courtesy,
+        ({ pitch: pitchInMeasure(score, token, measures[bar].tonic, pitch, measures), courtesy: !token.continuation && pitch.courtesy,
           continuation: token.continuation, tied: ties.get(token)?.has(index) || token.continuation }))));
       if (tickEnd(token) === tickEnd(token.note)) token.note.grace?.after?.notes.forEach(scanGrace);
     }
   }
-  return { signs, before, graces };
+  return { signs, before, graces, auxiliary, ties };
 }
 
-export function connected(first: Token, second: Token, level: number) {
+type BeamEvent=Pick<Token,'at'|'length'|'bars'|'measure'|'beat'> & {tuplet?:{id:string};note:Pick<Note,'beam'|'beams'|'xmlBeams'>};
+export function connected(first: BeamEvent, second: BeamEvent, level: number) {
   if (first.bars < level || second.bars < level || first.measure !== second.measure ||
     tickEnd(first) !== second.at || first.tuplet?.id !== second.tuplet?.id || beamMode(first) === 'isolated') return false;
   switch (beamMode(second)) {
@@ -250,6 +304,7 @@ export function connected(first: Token, second: Token, level: number) {
     case 'one': return level <= 1;
     case 'two': return level <= 2;
     case 'three': return level <= 3;
+    case 'four': return level <= 4;
     case 'join': return true;
     case 'auto': {
       if (second.note.beams?.[second.at] === 'auto') return first.beat === second.beat;
@@ -260,7 +315,7 @@ export function connected(first: Token, second: Token, level: number) {
   }
 }
 
-export const beamMode = (token: Token) => token.note.beams?.[token.at] ?? 'auto';
+export const beamMode = (token: BeamEvent) => token.note.beams?.[token.at] ?? 'auto';
 
 export function pitchOrder(note: Note, tonic: number) {
   return note.pitches.map((pitch, index) => ({ pitch, index }))

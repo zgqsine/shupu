@@ -30,21 +30,22 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('save-project', async (event, params) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return null;
+    const binary = params?.content instanceof ArrayBuffer;
     if (typeof params?.key !== 'string' || !/^[a-z\d-]{1,80}$/i.test(params.key) ||
-      typeof params.name !== 'string' || typeof params.content !== 'string')
+      typeof params.name !== 'string' || (typeof params.content !== 'string' && !binary))
       throw new Error('无法保存此工程。');
     let destination = projectPaths.get(params.key);
-    if (!destination) {
+    if (!destination || binary && path.extname(destination).toLowerCase() !== '.shupu') {
       const result = await dialog.showSaveDialog(window, {
         title: '保存简谱工程', defaultPath: path.basename(params.name),
-        filters: [{ name: '简谱工程', extensions: ['shupu', 'json'] }]
+        filters: [{ name: '简谱工程', extensions: binary ? ['shupu'] : ['shupu', 'json'] }]
       });
       if (result.canceled || !result.filePath) return null;
       destination = result.filePath;
     }
     const temporary = path.join(path.dirname(destination), '.jianpu-' + randomUUID() + '.tmp');
     try {
-      await writeFile(temporary, params.content, { encoding: 'utf8', flag: 'wx' });
+      await writeFile(temporary, binary ? Buffer.from(params.content) : params.content, { flag: 'wx' });
       await rename(temporary, destination);
     } catch (error) {
       await unlink(temporary).catch(() => {});
@@ -71,7 +72,7 @@ app.whenReady().then(() => {
       ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object Name'],
       { windowsHide: true, timeout: 5000 }, (error, output) => resolve(error ? [] : output.split(/\r?\n/).map(name => name.trim()).filter(Boolean))));
   });
-  window.loadFile(path.join(__dirname, 'index.html'));
+  window.loadFile(path.join(__dirname, '数谱-简谱工作台-1.2.0.html'));
 });
 
 app.on('window-all-closed', () => app.quit());

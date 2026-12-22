@@ -1,5 +1,6 @@
-import { BEAM_MODES, defaultGroups, dotted, isExtensionText, measureTable, meterLength, newScore, openScore, pitchAtSound, QUARTER, sound, TEMPO_UNITS, tick, tickEnd, VALUES } from './score.js';
-import { appearanceKey } from './engrave.js';
+import { MAX_LANES, checkScoreSize, BEAM_MODES, MAX_LYRIC_VERSE, defaultGroups, dotted, isExtensionText, measureTable, meterLength, newScore, openScore, pitchAtSound, QUARTER, sound, TEMPO_UNITS, tick, tickEnd, VALUES } from './score.js';
+import { builtinSymbols } from './custom-symbols.js';
+import { appearanceKey } from './elements.js';
 import { notation } from './notation.js';
 import type { BeamMode, Ending, ExtensionTextField, GraceGroup, GraceNote, ImportNotice, KeySignature, Lane, Measure, Meter, Note, Pitch, Score, TempoLine, TempoLineKind, TempoMark } from './score.js';
 import type { DynamicStep } from './score.js';
@@ -132,11 +133,12 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
   const root = xml(source);
   if (root.localName !== 'score-partwise') throw Error('目前只支持分声部排列的 MusicXML（score-partwise）。');
   const parts = nodes(root, 'part');
-  if (!parts.length || parts.length > 32) throw Error('声部数量超出支持范围。');
+  if (!parts.length || parts.length > MAX_LANES) throw Error('声部数量超出支持范围。');
   const evidence = parts.map(measureEvidence);
   const measureCount = evidence[0].length;
-  if (!measureCount || measureCount > 600 || evidence.some(part => part.length !== measureCount))
+  if (!measureCount || evidence.some(part => part.length !== measureCount))
     throw Error('小节数量与总谱不一致，无法安全对齐。');
+  checkScoreSize(measureCount, parts.length);
   const score = newScore();
   score.title = (value(root, 'movement-title') || value(node(root, 'work'), 'work-title') || name.replace(/\.(musicxml|xml|mxl)$/i, '')).slice(0, 100);
   const creators = nodes(node(root, 'identification') ?? root, 'creator');
@@ -163,7 +165,7 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
   let chordLabels: Record<string, { text?: string; actual?: string }> = {};
   if (chordMetadata && chordMetadata.length < 4_000_000) try { chordLabels = JSON.parse(chordMetadata) ?? {}; } catch {}
   const tempoMetadata = projectMetadata('tempo');
-  const pendingText: { id?: string; at: number; lane: string; text: string; where: string; tempoWordId?: string; bareWords?: boolean }[] = [];
+  const pendingText: { hidden?: boolean; field?: 'text' | 'interNoteText'; id?: string; at: number; lane: string; text: string; where: string; tempoWordId?: string; bareWords?: boolean }[] = [];
   let barSettings: Record<number, { meter?: Meter; pickup?: boolean; firstKey?: boolean; firstMeter?: boolean; titleSignatures?: Score['titleSignatures'] }> = {};
   if (metadata && metadata.length < 100000) try { barSettings = JSON.parse(metadata) ?? {}; } catch {}
   const tempos = new Map<number, { mark: TempoMark; rank: number }>();
@@ -216,7 +218,7 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
     const info = names.get(part.getAttribute('id'));
     const name = value(info, 'part-name') || `声部 ${partIndex + 1}`;
     const measures = nodes(part, 'measure');
-    if (!measures.length || measures.length > 600 || (partIndex && measures.length !== score.measures.length))
+    if (!measures.length || (partIndex && measures.length !== score.measures.length))
       throw Error(name + '：小节数量与总谱不一致，无法安全对齐。');
     const head = `xml-${partIndex}`;
     const main: Lane = { id: head, name: name.slice(0, 80), shortName: value(info, 'part-abbreviation')?.slice(0, 40), octave: 4 };
@@ -225,12 +227,18 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
     score.lanes.push(main);
     const lanes = new Map<string, ParsedNote[]>();
     const ties = new Map<string, { note: ParsedNote; pitch: number }>();
+    const pens=new Map<string,'dashed'|'dotted'>();
+    const rememberPen=(key:string,mark?:Element)=>{
+      const v=mark?.getAttribute('line-type');pens.delete(key);
+      if(v==='dashed'||v==='dotted')pens.set(key,v);
+    };
+    const pen=(key:string)=>pens.has(key)?{appearance:{arcLine:pens.get(key)}}:{};
     const slurs = new Map<string, ParsedNote>();
     const slides = new Map<string, { note: ParsedNote; pitch: number }>();
     const tremolos = new Map<string, ParsedNote>();
     type GradualDynamic = { kind: 'crescendo' | 'diminuendo'; track: string; where: string; dynamicText?: string; dynamicTarget?: DynamicStep };
     const wedges = new Map<string, GradualDynamic & { at: number }>();
-    const directions: { at: number; track: string; dynamic?: string; text?: string; rehearsal?: string; where: string; tempoWordId?: string; legacyTrack?: string }[] = [];
+    const directions: { at: number; track: string; dynamic?: string; timed?: boolean; enabled?: boolean; text?: string; rehearsal?: string; hidden?: boolean; field?: 'text' | 'interNoteText'; where: string; tempoWordId?: string; legacyTrack?: string }[] = [];
     const taggedDirections: ExtensionDirection[] = [];
     const openTuplets = new Map<string, Omit<ParsedGroup, 'finish'>>();
     const pendingGrace = new Map<string, GraceGroup>();
@@ -299,7 +307,13 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
               divisions = Number(unit);
               if (!Number.isInteger(divisions) || divisions <= 0) fail('不合法的 divisions。');
             }
-            if (node(item, 'transpose')) fail('暂不支持移调乐器。');
+            const transposition=node(item,'transpose');
+          if(transposition){
+            const shift=Number(value(transposition,'chromatic')??0)+12*Number(value(transposition,'octave-change')??0);
+            if(!Number.isInteger(shift)||Math.abs(shift)>48||node(transposition,'double')||index>0&&shift!==(main.transpose??0))
+              fail('暂不支持此移调方式或中途更换移调乐器。');
+            main.transpose=shift;
+          }
             const key = node(item, 'key');
             if (key) {
               if (position || nodes(item, 'key').length > 1 || value(key, 'fifths') === undefined)
@@ -307,7 +321,9 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
               fifths = Number(value(key, 'fifths'));
               if (!Number.isInteger(fifths) || Math.abs(fifths) > 7) fail('无效的调号。');
               tonicChange = mod(fifths * 7, 12);
-              keyChange = { fifths, degree: value(key, 'mode') === 'minor' ? 6 : 1 };
+              const mode = value(key, 'mode');
+              if (mode && mode !== 'major' && mode !== 'minor') warn('暂不支持的调式「' + mode + '」，已按大调读取。');
+              keyChange = { fifths, degree: mode === 'minor' ? 6 : 1 };
               keyHidden = key.getAttribute('print-object') === 'no';
             }
             const time = node(item, 'time');
@@ -420,9 +436,9 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
               const modification = node(item, 'time-modification');
               const actual = Number(value(modification, 'actual-notes'));
               const normal = Number(value(modification, 'normal-notes')) * (doubleTremolo && base !== written ? 2 : 1);
-              if (base && dots <= 2 && (Math.abs(dotted(base, dots) - duration) < 1e-7 || actual > 0 && normal > 0))
+              if (base && dots <= 3 && (Math.abs(dotted(base, dots) - duration) < 1e-7 || actual > 0 && normal > 0))
                 Object.assign(event, { value: base, dots });
-              const rawScale = base && dots <= 2 ? duration / dotted(base, dots) : actual && normal > 0 ? normal / actual : 1;
+              const rawScale = base && dots <= 3 ? duration / dotted(base, dots) : actual && normal > 0 ? normal / actual : 1;
               const scale = actual > 0 && normal > 0 && Math.abs(normal / actual - rawScale) < 1e-6 ? normal / actual : rawScale;
               if (actual > 0 && normal > 0 && actual !== normal && base && VALUES.includes(base as typeof VALUES[number]))
                 modified.set(event.id, { scale, count: Math.min(999, Math.max(2, actual)), unit: base });
@@ -483,14 +499,17 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
                 sound(other, mod(fifths * 7, 12)) === midi).length;
               const types = new Set(nodes(item, 'tie').map(tie => tie.getAttribute('type')));
               for (const tied of nodes(node(item, 'notations') ?? item, 'tied')) types.add(tied.getAttribute('type'));
-              if (types.has('stop')) {
+              const tieStop = types.has('stop') || types.has('continue');
+              const tieStart = types.has('start') || types.has('continue');
+              if (tieStop) {
                 const previous = ties.get(tieKey);
                 if (previous && tickEnd(previous.note) === event.at)
-                  score.spans.push({ kind: 'tie', from: previous.note.id, to: event.id, pitch: previous.pitch, targetPitch: pitchIndex });
+                  score.spans.push({ ...pen('t'+tieKey),kind: 'tie', from: previous.note.id, to: event.id, pitch: previous.pitch, targetPitch: pitchIndex });
                 else warn('有同音线端点未匹配。');
                 ties.delete(tieKey);
               }
-              if (types.has('start')) ties.set(tieKey, { note: event, pitch: pitchIndex });
+              if(tieStart)rememberPen('t'+tieKey,nodes(node(item,'notations')??item,'tied').find(m=>m.getAttribute('type')==='start'||m.getAttribute('type')==='continue'));
+              if (tieStart) ties.set(tieKey, { note: event, pitch: pitchIndex });
             }
             if ((node(item, 'rest') || event.unpitched) && item.getAttribute('print-object') === 'no') (score.appearance ??= {})[appearanceKey({
               kind: 'pitch', id: event.id, at: event.at, index: 0
@@ -515,7 +534,7 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
             }
             for (const [index, lyric] of nodes(item, 'lyric').entries()) {
               const number = Number(lyric.getAttribute('number') ?? index + 1);
-              if (!Number.isInteger(number) || number < 1 || number > 20) { warn('有无法识别编号的歌词。'); continue; }
+              if (!Number.isInteger(number) || number < 1 || number > MAX_LYRIC_VERSE) { warn('有歌词编号无法识别或超出支持范围（1–999）。'); continue; }
               const raw = nodes(lyric, 'text').map(item => item.textContent ?? '').join('‿');
               const text = raw ? raw.slice(0, 300) : undefined;
               const syllabicNext = ['begin', 'middle'].includes(value(lyric, 'syllabic') ?? '') || undefined;
@@ -534,14 +553,18 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
                 previous.syllabicNext ??= syllabicNext;
               } else (event.verses ??= []).push({ number, text, extend, syllabicNext });
             }
+            const addTechnique = (technique: string) => {
+              if (!event.customMarks?.some(mark => mark.technique === technique))
+                (event.customMarks ??= []).push({ ...builtinSymbols.get(technique)!, id: 'xml-tech-' + serial++ });
+            };
             for (const mark of Array.from(node(item, 'notations')?.children ?? [])) {
               if (mark.localName === 'slur') {
                 const key = track + ':' + (mark.getAttribute('number') ?? '1');
-                if (mark.getAttribute('type') === 'start') slurs.set(key, event);
+                if (mark.getAttribute('type') === 'start') {rememberPen('s'+key,mark);slurs.set(key, event);}
                 if (mark.getAttribute('type') === 'stop') {
                   const previous = slurs.get(key);
                   if (previous && previous.at < event.at && previous.pitches.length && event.pitches.length)
-                    score.spans.push({ kind: 'slur', from: previous.id, to: event.id });
+                    score.spans.push({ ...pen('s'+key),kind: 'slur', from: previous.id, to: event.id });
                   else warn('有连音线端点未匹配。');
                   slurs.delete(key);
                 }
@@ -585,9 +608,12 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
                     } else (event.ornaments ??= {}).tremolo = { strokes };
                   } else warn('暂未绘制装饰记号 ' + name + '。');
                 }
+              } else if (mark.localName === 'arpeggiate') {
+                addTechnique(mark.getAttribute('direction') === 'down' ? 'roll-down' : 'roll-up');
               } else if (mark.localName === 'articulations') {
                 for (const articulation of Array.from(mark.children)) {
                   if (['staccato', 'staccatissimo'].includes(articulation.localName)) event.staccato = true;
+                  else if (articulation.localName === 'strong-accent') addTechnique('marcato');
                   else if (articulation.localName === 'accent') event.accent = true;
                   else if (articulation.localName === 'tenuto') event.tenuto = true;
                   else if (articulation.localName === 'breath-mark') {
@@ -618,6 +644,8 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
             }
             const words = marks.find(mark => mark.localName === 'words');
             const dynamicId = item.getAttribute('id') ?? '';
+            const noteMark = /^shupu-mark-(dynamic|text|interNoteText|rehearsal)-(shown|hidden)-[1-9]\d*$/.exec(dynamicId);
+            const timedDynamic = /^shupu-time-dynamic-(shown|hidden)(-silent)?-\d+$/.exec(dynamicId);
             const tempoWordId = /^shupu-tempo-line-[1-9]\d*$/.test(dynamicId) ? dynamicId : undefined;
             const textDynamic = /^cj-dyn-(crescendo|diminuendo)-(auto|p{1,3}|mf|mp|f{1,3})-\d+$/.exec(dynamicId);
             const textStop = /^cj-dyn-stop-\d+$/.test(dynamicId);
@@ -708,16 +736,20 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
             for (const item of marks) {
               const key = track + ':' + (item.getAttribute('number') ?? '1');
               const kind = item.getAttribute('type');
+              const hidden = item.getAttribute('print-object') === 'no' || noteMark?.[2] === 'hidden' || timedDynamic?.[1] === 'hidden';
               if (item.localName === 'dynamics') {
                 const dynamic = Array.from(item.children).map(mark => mark.localName === 'other-dynamics' ? mark.textContent?.trim() : mark.localName).filter(Boolean).join(' ');
-                if (dynamic) directions.push({ at: location, track, dynamic, where });
+                if (dynamic) directions.push({ at: location, track, dynamic: dynamic.slice(0, 300), where, hidden,
+                  timed: !!timedDynamic, enabled: timedDynamic?.[2] ? false : undefined });
               }
               else if (item.localName === 'words' && (!usedWords || item !== words)) {
-                directions.push({ at: location, track, text: item.textContent?.trim(), where,
+                directions.push({ at: location, track, text: item.textContent?.trim(), where, hidden,
+                  field: noteMark?.[1] === 'interNoteText' ? 'interNoteText' : 'text',
                   tempoWordId: item === words ? tempoWordId : undefined,
                   legacyTrack: marks.length === 1 && !sound && !track ? followingTrack : undefined });
               }
-              else if (item.localName === 'rehearsal' && !partIndex) directions.push({ at: location, track, rehearsal: item.textContent?.trim(), where });
+              else if (item.localName === 'rehearsal' && (!partIndex || noteMark?.[1] === 'rehearsal'))
+                directions.push({ at: location, track, rehearsal: item.textContent?.trim(), where, hidden });
               else if (item.localName === 'rehearsal' || item.localName === 'segno' || item.localName === 'coda') continue;
               else if (item.localName === 'wedge') {
                 if (kind === 'crescendo' || kind === 'diminuendo') wedges.set(key, { at: location, kind, track, where,
@@ -755,7 +787,7 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
               warn('小节内的小节线样式未导入。');
               if (!ending) break;
             }
-            const boundaryIndex = direction === 'forward' || location === 'left' ? index : index + 1;
+            const boundaryIndex = location === 'left' ? index : index + 1;
             const fermata = node(item, 'fermata');
             if (location !== 'middle' && fermata) {
               const target = (score.boundaries ??= {})[boundaryIndex] ??= {};
@@ -765,9 +797,9 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
               const target = (score.boundaries ??= {})[boundaryIndex] ??= {};
               if (direction === 'forward') target.style = target.style === 'repeat-end' || target.style === 'repeat-both' ? 'repeat-both' : 'repeat-start';
               else if (direction !== 'backward' && !target.style && style) {
-                target.style = style === 'light-heavy' ? 'final' : style === 'light-light' ? 'double' : 'normal';
+                target.style = style === 'light-heavy' ? 'final' : style === 'light-light' ? 'double' : style==='dashed'?'dashed':'normal';
                 if (style === 'none') target.appearance = { visible: false };
-                else if (!['regular', 'light-heavy', 'light-light'].includes(style)) warn('特殊小节线已转换为普通线。');
+                else if (!['regular', 'light-heavy', 'light-light','dashed'].includes(style)) warn('特殊小节线已转换为普通线。');
               }
             }
             if (location !== 'middle' && repeat?.getAttribute('direction') === 'backward') {
@@ -902,18 +934,23 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
     const eventsFor = (track: string) => lanes.get(track || mainTrack) ?? [];
     const locate = (events: ParsedNote[], at: number) => events.find(note => note.at === at)
       ?? events.find(note => note.at < at && at < note.at + note.length) ?? events.find(note => note.at > at);
+    const timedDynamics = directions.filter(item => item.dynamic && (item.timed || !eventsFor(item.track).some(note => note.at === item.at)));
+    const timedSet = new Set(timedDynamics);
     for (const direction of directions) {
+      if (timedSet.has(direction)) continue;
       const note = locate(eventsFor(direction.track), direction.at);
       if (direction.text) {
         const track = direction.legacyTrack || direction.track || mainTrack;
         pendingText.push({ id: note?.id, at: direction.at, lane: track === mainTrack ? head : head + ':' + track,
-          text: direction.text, where: direction.where, tempoWordId: direction.tempoWordId, bareWords: direction.legacyTrack !== undefined });
+          text: direction.text, where: direction.where, hidden: direction.hidden, field: direction.field, tempoWordId: direction.tempoWordId, bareWords: direction.legacyTrack !== undefined });
         continue;
       }
       if (!note) { warnings.add(direction.where + '：有文字或力度没有找到对应音符。'); continue; }
       if (note.at !== direction.at) warnings.add(direction.where + '：文字或力度已贴到邻近音符。');
       if (direction.dynamic) note.dynamic = [note.dynamic, direction.dynamic].filter(Boolean).join(' ').slice(0, 300);
       if (direction.rehearsal) note.rehearsal = direction.rehearsal.slice(0, 300);
+      if (direction.hidden && (direction.dynamic || direction.rehearsal))
+        (score.appearance ??= {})[appearanceKey({ kind: 'mark', id: note.id, field: direction.dynamic ? 'dynamic' : 'rehearsal' })] = { visible: false };
     }
     for (const wedge of wedgeEnds) {
       const events = eventsFor(wedge.track);
@@ -935,6 +972,19 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
         parent: head, octave: main.octave, start: events[0].at, end: tickEnd(events.at(-1)!)
       };
       if (target !== main) score.lanes.push(target);
+      for (const mark of timedDynamics) if ((mark.track && lanes.has(mark.track) ? mark.track : mainTrack) === track) {
+        const end = target === main ? at : tickEnd(events.at(-1)!);
+        const start = target === main ? 0 : events[0].at;
+        if (mark.at < 0 || mark.at >= at) {
+          warnings.add(mark.where + '：力度拍位无效或达到记号容量。'); continue;
+        }
+        const lane = mark.at < start || mark.at >= end ? head : target.id;
+        const list = score.timeMarks ??= [];
+        const existing = list.find(item => item.kind === 'dynamic' && item.lane === lane && item.at === mark.at);
+        if (existing?.kind === 'dynamic') existing.text = (existing.text + ' ' + mark.dynamic).slice(0, 300);
+        else list.push({ kind: 'dynamic', id: 'xml-dynamic-' + list.length, lane, at: mark.at, text: mark.dynamic!,
+          appearance: mark.hidden || mark.enabled === false ? { visible: mark.hidden ? false : undefined, playback: mark.enabled } : undefined });
+      }
       const octaves = events.flatMap(event => event.pitches.map(pitch => pitch.octave)).sort((left, right) => left - right);
       target.octave = Math.max(1, Math.min(7, octaves[Math.floor(octaves.length / 2)] ?? main.octave));
       for (const event of events) score.notes.push({ ...event, lane: target.id });
@@ -986,7 +1036,6 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
           continue;
         }
         const { id, at: beat, text, actual } = symbol;
-        if ((score.chordSymbols?.length ?? 0) >= 5000) { warnings.add(symbol.where + '：超过和弦代号容量，已省略。'); continue; }
         (score.chordSymbols ??= []).push({ id, at: beat, text, actual, lane: target.id });
         if (symbol.hidden) (score.appearance ??= {})[appearanceKey({ kind: 'chord-symbol', id })] = { visible: false };
       }
@@ -1083,7 +1132,9 @@ export function importMusicXML(source: string, name: string, preserveBeams = fal
     const note = direction.id && notesById.get(direction.id);
     if (!note) { warnings.add(direction.where + '：有文字或力度没有找到对应音符。'); continue; }
     if (note.at !== direction.at) warnings.add(direction.where + '：文字或力度已贴到邻近音符。');
-    note.text = [note.text, direction.text].filter(Boolean).join(' ').slice(0, 300);
+    const field = direction.field ?? 'text';
+    note[field] = [note[field], direction.text].filter(Boolean).join(' ').slice(0, 300);
+    if (direction.hidden) (result.appearance ??= {})[appearanceKey({ kind: 'mark', id: note.id, field })] = { visible: false };
   }
   result.importNotices = [...locatedNotices, ...[...warnings].map(text => {
     const prefix = text.slice(0, text.lastIndexOf('：'));

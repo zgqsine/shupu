@@ -1,4 +1,4 @@
-import { dotted, measureTable, QUARTER } from './score.js';
+import { beatStarts, tickEnd, dotted, measureTable, QUARTER } from './score.js';
 import type { Score, TempoLine, TempoMark } from './score.js';
 
 export const TEMPO_PRESETS = { Grave: 40, Largo: 48, Lento: 52, Larghetto: 56, Adagio: 60, Andante: 80, Andantino: 92, Moderato: 108,
@@ -10,7 +10,10 @@ export const isSwing = (mark: TempoMark): mark is Extract<TempoMark, { kind: 'sw
   mark.kind === 'swing' || mark.kind === 'straight';
 export const defaultTempoPercent = (line: Pick<TempoLine, 'kind'>) => line.kind === 'accel.' ? 133 : 75;
 export function tempoLabel(mark: TempoMark) {
-  if (mark.kind === 'metronome') return `${mark.label ? mark.label + '  ' : ''}${TEMPO_GLYPHS[mark.unit]}${'·'.repeat(mark.dots)} = ${mark.writtenRate ?? mark.bpm}`;
+  if (mark.kind === 'metronome') {
+    const value=`${TEMPO_GLYPHS[mark.unit]}${'·'.repeat(mark.dots)} = ${mark.writtenRate ?? mark.bpm}`;
+    return mark.label?mark.label+' ('+value+')':value;
+  }
   if (mark.kind === 'modulation') return `${TEMPO_GLYPHS[mark.unit]}${'·'.repeat(mark.dots)} = ${TEMPO_GLYPHS[mark.rightUnit]}${'·'.repeat(mark.rightDots)}`;
   if (mark.kind === 'swing' || mark.kind === 'straight') return mark.label || (mark.kind === 'swing' ? 'Swing' : 'Straight');
   return mark.label || (mark.kind === 'restore' ? 'a tempo' : mark.kind === 'primo' ? 'Tempo primo' : 'Moderato');
@@ -37,14 +40,20 @@ function tempoLinesOverlap(a: TempoLine, b: TempoLine) {
 
 export function placeTempoLine(score: Score, line: TempoLine) {
   const lines = score.tempoLines ??= [];
-  line.playback = !lines.some(other => other.playback !== false && tempoLinesOverlap(line, other));
+  const manualOff = line.playback === false && !line.autoMuted;
+  line.autoMuted = !manualOff && lines.some(other => other.playback !== false && tempoLinesOverlap(line, other)) || undefined;
+  line.playback = !manualOff && !line.autoMuted;
   lines.push(line);
 }
 
 export function setTempoLinePlayback(score: Score, line: TempoLine, enabled: boolean) {
   line.playback = enabled;
+  delete line.autoMuted;
   if (enabled) for (const other of score.tempoLines ?? []) {
-    if (other !== line && tempoLinesOverlap(line, other)) other.playback = false;
+    if (other !== line && other.playback !== false && tempoLinesOverlap(line, other)) {
+      other.playback = false;
+      other.autoMuted = true;
+    }
   }
 }
 
@@ -111,9 +120,44 @@ export function scoreTempoMap(score: Score) {
   return (at: number, inclusive = true) => speedAt(inclusive ? events.apply(events.before(at), at) : events.before(at), at);
 }
 
+export const expression={holdPercent:150,breathPercent:16,contrast:100,accents:100,staccatoPercent:53,softPercent:80};
+
+// Merge overlapping holds before expanding repeats. A chord sung by many parts
+// still has only one conductor and a single shared clock.
+function holdChanges(score:Score,bars:ReturnType<typeof measureTable>){
+  const changes=new Map<number,number[]>();
+  function add(at:number,end:number,percent=expression.holdPercent){
+    if(percent<=100)return;
+    for(const [time,value] of [[at,percent],[end,-percent]]){
+      const list=changes.get(time)??[];
+      list.push(value);
+      changes.set(time,list);
+    }
+  }
+  for(const n of score.notes)if(n.fermata){
+    const look=score.appearance?.[JSON.stringify(['mark',n.id,'fermata',null,null])];
+    if(look?.playback!==false)add(n.at,tickEnd(n),look?.holdPercent);
+  }
+  for(const bar of bars){
+    const boundary=score.boundaries?.[bar.index+1];
+    if(boundary?.fermata && boundary.fermataAppearance?.playback!==false)
+      add(beatStarts(score,bar).at(-1)??bar.start,bar.end,boundary.fermataAppearance?.holdPercent);
+  }
+  const active=new Map<number,number>();
+  return [...changes.keys()].sort((a,b)=>a-b).map(at=>{
+    for(const value of changes.get(at)!){
+      const percent=Math.abs(value);
+      const count=(active.get(percent)??0)+Math.sign(value);
+      if(count)active.set(percent,count);else active.delete(percent);
+    }
+    return {at,stretch:Math.max(100,...active.keys())/100};
+  });
+}
 export function tempoClock(score: Score, segments: TempoSegment[], speed = 1) {
   const events = tempoEvents(score);
-  const boundaries = measureTable(score).map(bar => bar.start);
+  const bars=measureTable(score);
+  const holds=holdChanges(score,bars);
+  const boundaries = [...bars.map(bar=>bar.start),...holds.map(h=>h.at)];
   const positions = [...new Set([...events.positions, ...boundaries])].sort((a, b) => a - b);
   const snapshots = new Map<number, State>();
   const clock: ClockSegment[] = [];
@@ -126,7 +170,7 @@ export function tempoClock(score: Score, segments: TempoSegment[], speed = 1) {
     const { start, end, at } = segment;
     if (!state || priorEnd === undefined || start < priorEnd) state = snapshots.get(start) ?? events.before(start);
     else if (start > priorEnd) {
-      const bpm = speedAt(state, priorEnd);
+      const bpm = speedAt(state, start);
       const ramp: Ramp | undefined = state.ramp && state.ramp.to > start ? { ...state.ramp, from: start, initial: bpm } : undefined;
       state = { bpm, before: state.before, ramp };
     }
@@ -137,8 +181,10 @@ export function tempoClock(score: Score, segments: TempoSegment[], speed = 1) {
       const tick = cuts[i], next = cuts[i + 1];
       if (!snapshots.has(tick)) snapshots.set(tick, state);
       state = events.apply(state, tick);
-      const bpm = speedAt(state, tick);
-      const slope = state.ramp ? slopeOf(state.ramp) : 0;
+      const hold=holds[search(holds,h=>h.at<=tick)-1];
+      const stretch=hold?.stretch??1;
+      const bpm = speedAt(state, tick)/stretch;
+      const slope = state.ramp ? slopeOf(state.ramp)/stretch : 0;
       const lastSeconds = seconds + duration(bpm, slope, next - tick);
       clock.push({ at: at + tick - start, end: at + next - start, seconds, lastSeconds, bpm, slope });
       seconds = lastSeconds;
@@ -147,6 +193,7 @@ export function tempoClock(score: Score, segments: TempoSegment[], speed = 1) {
   }
   const sliceAt = (tick: number) => clock[Math.min(clock.length - 1, search(clock, item => item.end <= tick))];
   return {
+    cuts:clock.map(item=>item.at),
     secondsAt(tick: number) {
       const item = sliceAt(tick);
       return item ? item.seconds + duration(item.bpm, item.slope, Math.max(0, Math.min(item.end, tick) - item.at)) : 0;

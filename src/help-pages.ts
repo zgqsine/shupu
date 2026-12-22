@@ -1,5 +1,5 @@
 import { introduction, manualText, versionHistory } from './manual-content.js';
-import { symbolGroups } from './workbench.js';
+import { featurePattern } from './search-terms.js';
 import { keyName } from './shortcuts.js';
 
 const token = /\{\{([^{}]+)\}\}/g;
@@ -11,13 +11,12 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
   print: (pages: HTMLElement, output: 'manual' | 'history') => void) {
   const keyLabels = (ids: string) => ids.split(',').map(id => keys(id).map(key => keyName(key, id)).join(' / ') || '未绑定');
   const quote = String.fromCharCode(96);
-  function fullText() {
-    const groups = symbolGroups.map(group => '## ' + group.title + '\n\n' + group.entries.map(entry => {
-      const caption = /^tempo:(metro|mod):/.test(entry.command) ? entry.title + ' ' + entry.glyph : entry.title;
-      const binding = keys(entry.command).length ? ' ｜ {{' + entry.command + '}}' : '';
-      return caption + binding;
-    }).join('\n\n')).join('\n\n');
-    return manualText.trim() + '\n\n# 附录　符号面板索引\n\n按面板分类列出符号和命令。已分配的快捷键显示在名称后。需要查看锚点、参数与输出效果时，可从正文对应章节阅读。\n\n' + groups;
+  const fullText = () => manualText.trim();
+  let searchableManual: string | undefined;
+  function manualCount(query:string) {
+    searchableManual ??= fullText().replace(/^#{1,3} /gm,'')
+      .replace(token, (_, ids:string) => keyLabels(ids).join('、')).toLowerCase();
+    return query ? searchableManual.match(featurePattern(query))?.length ?? 0 : 0;
   }
   let readerName = '功能手册';
   let readSource = fullText;
@@ -60,6 +59,8 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
   const find = get<HTMLInputElement>('manual-search');
   const clear = get<HTMLButtonElement>('manual-clear-search');
   const count = get('manual-search-count');
+  const previous = get<HTMLButtonElement>('manual-prev');
+  const next = get<HTMLButtonElement>('manual-next');
   const rail = get('manual-rail');
   let matches: HTMLElement[][] = [];
   let active = -1;
@@ -108,9 +109,7 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
     clear.hidden = !find.value;
     count.textContent = '';
     if (query) {
-      // Escape the query before matching so punctuation is always literal.
-      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const pattern = new RegExp(escaped, 'giu');
+      const pattern = featurePattern(query);
       for (const block of body.querySelectorAll('h2, h3, h4, p')) {
         const text = block.textContent ?? '';
         const hits = [...text.matchAll(pattern)];
@@ -146,6 +145,7 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
       }
       count.textContent = matches.length ? matches.length + ' 处' : '无匹配';
     }
+    previous.disabled = next.disabled = !matches.length;
     refreshRail();
   }
 
@@ -158,10 +158,15 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
     refreshRail();
   };
   find.oninput = search;
+  function step(direction: 1 | -1) {
+    jump(active < 0 ? (direction === 1 ? 0 : matches.length - 1) : active + direction);
+  }
+  previous.onclick = () => { find.focus({ preventScroll: true }); step(-1); };
+  next.onclick = () => { find.focus({ preventScroll: true }); step(1); };
   find.onkeydown = event => {
-    if (event.key !== 'Enter') return;
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    jump(active < 0 ? event.shiftKey ? matches.length - 1 : 0 : active + (event.shiftKey ? -1 : 1));
+    step(event.shiftKey ? -1 : 1);
   };
   dialog.addEventListener('keydown', event => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f') return;
@@ -218,16 +223,21 @@ export function mountHelpPages(keys: (id: string) => string[], download: (file: 
     matches = [];
     find.value = '';
     rail.replaceChildren();
-    dialog.showModal();
+    dialog.show();
     body.scrollTop = 0;
     search();
   }
   return {
     openIntro() {
       get('guide-content').replaceChildren(render(introduction, 'intro').article);
-      get<HTMLDialogElement>('guide').showModal();
+      get<HTMLDialogElement>('guide').show();
     },
-    openManual() { openReader('功能手册', fullText); },
+    manualCount,
+    invalidateIndex(){searchableManual=undefined;},
+    openManual(query='') {
+      openReader('功能手册', fullText);
+      if(query){find.value=query;search();jump(0);find.focus();}
+    },
     openVersionHistory() { openReader('版本历史', () => versionHistory); }
   };
 }

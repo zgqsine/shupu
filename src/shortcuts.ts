@@ -1,6 +1,9 @@
-import type { Command } from './workbench.js';
+import { onSettingsReload } from './settings-registry.js';
+import { splitReset } from './reset-menu.js';
+import { featureMatch } from './search-terms.js';
+import { commandEnabled, type Command } from './command-state.js';
 
-export type ShortcutScope = 'edit' | 'input' | 'grace' | 'text' | 'lyric' | 'style' | 'bindings';
+export type ShortcutScope = 'draw' | 'edit' | 'input' | 'grace' | 'text' | 'lyric' | 'style' | 'bindings' | 'beam';
 export interface Shortcut extends Command {
   id: string;
   name: string;
@@ -35,6 +38,10 @@ const groupedRows = [
 export const keyCombination = (key: string, command?: string) => command === 'dots-fill' && key === '>' ? 'Shift+.' : key;
 export const keyName = (key: string, command?: string) => keyCombination(key, command)
   .replace(/NumDivide$/, '小键盘 /').replace(/NumMultiply$/, '小键盘 *').replace(/NumAdd$/, '小键盘 +')
+  .replace(/ArrowUp$/, '↑').replace(/ArrowDown$/, '↓').replace(/ArrowRight$/, '→').replace(/ArrowLeft$/, '←')
+  .replace(/PageUp$/, 'PgUp').replace(/PageDown$/, 'PgDn').replace(/Escape$/, 'Esc').replace(/Space$/, '空格')
+  .replace(/Delete$/, 'Del').replace(/Insert$/, 'Ins').replace(/NumSubtract$/, '小键盘 −').replace(/NumEnter$/, '小键盘 Enter')
+  .replace(/NumDecimal$/, '小键盘 .').replace(/Num(\d)$/, '小键盘 $1')
   .replace(/WheelUp$/, '滚轮向上').replace(/WheelDown$/, '滚轮向下');
 const wheelPattern = /^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?Wheel(?:Up|Down)$/;
 export function wheelShortcut(event: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'deltaY' | 'deltaX'>) {
@@ -44,8 +51,8 @@ export function wheelShortcut(event: Pick<WheelEvent, 'ctrlKey' | 'metaKey' | 'a
 }
 export type Bindings = Record<string, string[]>;
 const scopeNames: Record<ShortcutScope, string> = {
-  edit: '常规编辑', input: '音符输入', grace: '倚音输入', text: '文字编辑', lyric: '歌词编辑',
-  style: '样式窗口', bindings: '快捷键设置窗口'
+  draw:'图形放置', edit: '常规编辑', input: '音符输入', grace: '倚音输入', text: '文字编辑', lyric: '歌词编辑',
+  style: '样式窗口', bindings: '快捷键设置窗口', beam: '减时线选择'
 };
 const storageKey = 'shupu-shortcuts-v1';
 const form = 'shupu-shortcuts';
@@ -53,7 +60,9 @@ const keyPattern = /^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(?:[ -~·]|Arrow(?:Left|Ri
 
 export function shortcutKeys(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'getModifierState'>) {
   if (event.getModifierState('AltGraph') || event.key.length === 1 && !/^[ -~·]$/.test(event.key)) return [];
-  const physical = event.code?.startsWith('Numpad') ? event.code.replace('Numpad', 'Num') : '';
+  const physical = event.shiftKey && /^Digit[1-7]$/.test(event.code) ? event.code.slice(-1) : event.code?.startsWith('Numpad') ? event.code.replace('Numpad', 'Num') :
+    event.shiftKey && event.code === 'BracketLeft' ? '[' :
+    event.shiftKey && event.code === 'BracketRight' ? ']' : '';
   const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
   const prefix = (event.ctrlKey || event.metaKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '');
   const impliedShift = key.length === 1 && /[^A-Z0-9]/.test(key);
@@ -61,6 +70,7 @@ export function shortcutKeys(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKe
     prefix + (event.shiftKey && !impliedShift ? 'Shift+' : '') + key].filter(value => value && keyPattern.test(value)))];
 }
 function validKey(key: string, entry: Shortcut) {
+  if (/^Tab[+][0-7X]$/.test(key))return entry.id.startsWith('beat-fill-');
   if (entry.scopes.some(scope => scope === 'style' || scope === 'bindings') && !/^(?:Ctrl\+|Alt\+|(?:Shift\+)?F\d+$)/.test(key)) return false;
   if (wheelPattern.test(key)) return (entry.id === 'zoom-in' || entry.id === 'zoom-out') && !key.startsWith('Wheel');
   if (!keyPattern.test(key)) return false;
@@ -70,10 +80,15 @@ function validKey(key: string, entry: Shortcut) {
 }
 const namesOverlap = (a: readonly ShortcutScope[], b: readonly ShortcutScope[]) => a.some(name => b.includes(name));
 const overlaps = (a: Shortcut, b: Shortcut) => (a.fixed === 'continuation') === (b.fixed === 'continuation') && namesOverlap(a.scopes, b.scopes);
-const normalizeSearch = (value: string) => value.toLowerCase().replace(/control\b/g, 'ctrl').replace(/\bdel\b/g, 'delete').replace(/\besc\b/g, 'escape');
+export const normalizeSearch = (value: string) => value.toLowerCase()
+  .replace(/\b(?:arrow)?up\b|向上|上键/g,'↑').replace(/\b(?:arrow)?down\b|向下|下键/g,'↓')
+  .replace(/\b(?:arrow)?left\b|向左|左键/g,'←').replace(/\b(?:arrow)?right\b|向右|右键/g,'→')
+  .replace(/\bpageup\b|上翻页/g,'pgup').replace(/\bpagedown\b|下翻页/g,'pgdn')
+  .replace(/\bspace(?:bar)?\b/g,'空格').replace(/退格键?/g,'backspace').replace(/回车/g,'enter')
+  .replace(/\bins\b/g,'insert').replace(/删除/g,'delete').replace(/control\b/g, 'ctrl').replace(/\bdel\b/g, 'delete').replace(/\besc\b/g, 'escape');
 export function shortcutMatches(name: string, keys: string[], query: string) {
-  const contents = normalizeSearch([name, ...keys].join(' '));
-  return normalizeSearch(query).trim().split(/\s+/).every(term => contents.includes(term));
+  const contents = normalizeSearch([name, ...keys, ...keys.map(k=>k.replaceAll('+',' '))].join(' '));
+  return normalizeSearch(query).trim().split(/\s+/).every(term => featureMatch(contents, term)||contents.includes(({上:'↑',下:'↓',左:'←',右:'→'} as Record<string,string>)[term]??term));
 }
 export function parseBindings(text: string, entries: Map<string, Shortcut>) {
   const file = JSON.parse(text);
@@ -188,12 +203,22 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
     change(entry, [...new Set(current)]);
     filter.focus({ preventScroll: true });
   }
+  let tabPrefix=false;
+  captureField.onblur=()=>{tabPrefix=false;};
+  captureField.onkeyup=event=>{
+    if(tabPrefix&&event.key==='Tab'){tabPrefix=false;feedback.textContent='请按住 Tab 再按 1–7、0 或 X。';}
+  };
   captureField.onkeydown = event => {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat || event.isComposing) return;
     const key = shortcutKeys(event)[0];
-    if (key) recordKey(key);
+    if(key==='Tab'&&capture?.id.startsWith('beat-fill-')){tabPrefix=true;return;}
+    if(tabPrefix){
+      tabPrefix=false;
+      if(/^[0-7X]$/.test(event.key.toUpperCase()))recordKey('Tab+'+event.key.toUpperCase());
+      else feedback.textContent='按住 Tab 后可选 1–7、0 或 X。';
+    }else if (key) recordKey(key);
   };
   captureField.addEventListener('wheel', event => {
     const key = wheelShortcut(event);
@@ -201,7 +226,16 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
     event.preventDefault();
     recordKey(key);
   }, { passive: false });
+  onSettingsReload(ids=>{
+    if(!ids.has('shortcuts'))return;
+    bindings={};
+    const value=localStorage.getItem(storageKey)??localStorage.getItem('choral-jianpu-shortcuts-v1');
+    if(value)bindings=parseBindings(value,byId).bindings;
+    changed();
+  });
+  const visible = new Set<Shortcut>();
   function draw() {
+    visible.clear();
     const scroller = get('shortcut-rows').closest<HTMLElement>('.shortcut-scroll')!;
     const top = scroller.scrollTop;
     const groups = groupedRows.flatMap((definition, index) => {
@@ -209,6 +243,7 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
       if (conflictOnly.checked && !slots.some(hasConflict)) return [];
       const values = slots.flatMap(entry => effective(entry, draft));
       if (!slots.length || !shortcutMatches(definition.name, [...values, ...values.map(value => keyName(value))], filter.value)) return [];
+      slots.forEach(item=>visible.add(item));
       const row = document.createElement('tr');
       const title = document.createElement('th'), scope = document.createElement('td');
       const controls = document.createElement('td'), reset = document.createElement('td');
@@ -258,6 +293,7 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
     });
     get('shortcut-rows').replaceChildren(...groups, ...entries.filter(entry => !entry.fixed && (!conflictOnly.checked || hasConflict(entry)) &&
       shortcutMatches(entry.name, effective(entry, draft).flatMap(key => [key, keyName(key, entry.id)]), filter.value)).map(entry => {
+      visible.add(entry);
       const row = document.createElement('tr');
       const name = document.createElement('th'), scope = document.createElement('td');
       const controls = document.createElement('td'), reset = document.createElement('td');
@@ -310,6 +346,18 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
   filter.oninput = () => { get('shortcut-rows').closest<HTMLElement>('.shortcut-scroll')!.scrollTop = 0; draw(); };
   conflictOnly.onchange = filter.oninput;
   get('shortcut-capture-cancel').onclick = () => { endCapture(); filter.focus(); };
+  splitReset(get('shortcut-reset'),[
+    ['恢复全部默认快捷键',()=>get('shortcut-reset').click()],
+    ['恢复当前筛选结果',()=>{
+      endCapture();
+      const next={...draft};
+      for(const entry of visible)delete next[entry.id];
+      for(const entry of visible)if(conflicts(entry,entry.defaults,next).some(m=>!visible.has(m.other))){
+        feedback.textContent='与筛选范围外的绑定冲突，请先解除冲突或扩大筛选范围。';return;
+      }
+      draft=next;draw();feedback.textContent='已在预览中恢复筛选结果。';
+    },()=>!visible.size||!filter.value.trim()&&!conflictOnly.checked]
+  ]);
   get('shortcut-reset').onclick = () => { endCapture(); draft = {}; feedback.textContent = '已在预览中恢复全部默认。'; draw(); };
   get('shortcut-export').onclick = () => download(new Blob([bindingsFile(draft)], { type: 'application/json' }), '数谱快捷键.shupuskeys');
   get('shortcut-import').onclick = () => importInput.click();
@@ -357,12 +405,12 @@ export function mountShortcuts(entries: Shortcut[], download: (blob: Blob, name:
       filter.value = '';
       feedback.textContent = '';
       draw();
-      dialog.showModal();
+      dialog.show();
       filter.focus();
     },
     find(event: KeyboardEvent, scope: ShortcutScope) {
       for (const key of shortcutKeys(event)) {
-        const entry = entries.find(entry => !entry.fixed && entry.scopes.includes(scope) && keys(entry.id).includes(key) && (entry.enabled?.() ?? true));
+        const entry = entries.find(entry => !entry.fixed && entry.scopes.includes(scope) && keys(entry.id).includes(key) && commandEnabled(entry));
         if (entry) return entry;
       }
     }
