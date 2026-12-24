@@ -1623,3 +1623,12 @@ dialog .reset-check input[type=checkbox]{margin:0;flex:none;width:14px;height:14
 :is(#reset-settings,#profile-backup,#reset-review) output:not(:empty){display:block;margin-top:9px;color:#9a2832}
 #reset-review .reset-warning:empty{display:none}
 }
+
+
+/* No-script landing */
+.noscript-intro{position:fixed;inset:0;z-index:9999;overflow:auto;padding:clamp(28px,7vw,88px);background:#f7f3e8;color:#1b4160;font-family:"Noto Serif SC","Source Han Serif SC","Songti SC","SimSun",serif;}
+.noscript-intro__inner{max-width:820px;margin:0 auto;}
+.noscript-intro h1{margin:0 0 16px;font-size:clamp(2rem,6vw,4rem);line-height:1.2;letter-spacing:.04em;}
+.noscript-intro p{margin:0 0 1em;font-size:clamp(1rem,2.2vw,1.25rem);line-height:1.85;}
+.noscript-intro a{color:#a93f2d;font-weight:700;text-underline-offset:.18em;}
+.noscript-intro small{display:block;margin-top:2em;color:#53637a;font-family:system-ui,sans-serif;font-size:.95rem;}

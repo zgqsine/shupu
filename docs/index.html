@@ -3,8 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-FdKF4lh7O9v9GKaN5s4HzAdPdICoLDgV2i3Bw0jsbfQ=' 'sha256-d9kTkgSjntbxCln4MBCxo8jPiRkn5DjGSB3nfRhK22A='; style-src 'sha256-WRwjBteCUS4T0VfYmeekdH1KgZVd2ImE7wU8xlSdV2c='; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
-  <title>数谱 | 简谱工作台</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-FdKF4lh7O9v9GKaN5s4HzAdPdICoLDgV2i3Bw0jsbfQ=' 'sha256-d9kTkgSjntbxCln4MBCxo8jPiRkn5DjGSB3nfRhK22A='; style-src 'sha256-jwsb1xZ3p0Q4x6gm4Bqw7LINMFixmZxGUUlwFi6I48g='; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
+  <title>数谱在线版｜免费开源的多声部简谱打谱软件</title>
+  <meta name="description" content="数谱在线版是一款免费开源的多声部简谱打谱软件，支持简谱录入、歌词、排版、播放试听，以及 MusicXML、PDF、图片和音频导出；浏览器打开即用，无需安装或注册。">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="theme-color" content="#1b4160">
+  <link rel="canonical" href="https://zgqsine.github.io/shupu/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="数谱">
+  <meta property="og:title" content="数谱在线版｜免费开源的多声部简谱打谱软件">
+  <meta property="og:description" content="免费开源的多声部简谱打谱软件，支持简谱录入、歌词、排版、试听及多种格式导出，浏览器打开即用。">
+  <meta property="og:url" content="https://zgqsine.github.io/shupu/">
+  <meta property="og:image" content="https://zgqsine.github.io/shupu/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="数谱在线版：免费开源的多声部简谱打谱软件">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="数谱在线版｜免费开源的多声部简谱打谱软件">
+  <meta name="twitter:description" content="免费开源的多声部简谱打谱软件，支持简谱录入、歌词、排版、试听及多种格式导出，浏览器打开即用。">
+  <meta name="twitter:image" content="https://zgqsine.github.io/shupu/og-image.png">
+  <meta name="twitter:image:alt" content="数谱在线版：免费开源的多声部简谱打谱软件">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="48x48" href="./favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <style>:root {
   font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   color: #232b35;
@@ -1630,12 +1655,31 @@ dialog .reset-check input[type=checkbox]{margin:0;flex:none;width:14px;height:14
 :is(#reset-settings,#profile-backup,#reset-review) output:not(:empty){display:block;margin-top:9px;color:#9a2832}
 #reset-review .reset-warning:empty{display:none}
 }
+
+
+/* No-script landing */
+.noscript-intro{position:fixed;inset:0;z-index:9999;overflow:auto;padding:clamp(28px,7vw,88px);background:#f7f3e8;color:#1b4160;font-family:"Noto Serif SC","Source Han Serif SC","Songti SC","SimSun",serif;}
+.noscript-intro__inner{max-width:820px;margin:0 auto;}
+.noscript-intro h1{margin:0 0 16px;font-size:clamp(2rem,6vw,4rem);line-height:1.2;letter-spacing:.04em;}
+.noscript-intro p{margin:0 0 1em;font-size:clamp(1rem,2.2vw,1.25rem);line-height:1.85;}
+.noscript-intro a{color:#a93f2d;font-weight:700;text-underline-offset:.18em;}
+.noscript-intro small{display:block;margin-top:2em;color:#53637a;font-family:system-ui,sans-serif;font-size:.95rem;}
 </style>
   
 
 
 </head>
 <body>
+  <noscript>
+    <div class="noscript-intro">
+      <div class="noscript-intro__inner">
+        <h1>数谱在线版</h1>
+        <p>数谱是一款免费开源的多声部简谱打谱软件，支持简谱录入、歌词、排版、多声部合唱谱、播放试听，以及 MusicXML、PDF、图片和音频导出。</p>
+        <p>在线打谱工作台需要启用 JavaScript 才能运行。也可以从 <a href="https://github.com/zgqsine/shupu/releases">GitHub Releases</a> 下载离线单文件版本，无需安装和注册。</p>
+        <small>数谱 · 免费、开源的多声部简谱打谱软件</small>
+      </div>
+    </div>
+  </noscript>
   <header class="masthead">
     <div class="identity"><strong>数谱</strong></div>
     <nav class="menu-bar" aria-label="主菜单">
